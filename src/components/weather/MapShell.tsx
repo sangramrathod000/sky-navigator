@@ -152,7 +152,7 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
       {selected && (
         <Marker position={[selected.lat, selected.lon]}>
           <Popup>
-            <div className="font-num text-xs">{selected.lat.toFixed(3)}, {selected.lon.toFixed(3)}</div>
+            <div className="font-num text-xs">{formatDMS(selected.lat, true)}, {formatDMS(selected.lon, false)}</div>
           </Popup>
         </Marker>
       )}
