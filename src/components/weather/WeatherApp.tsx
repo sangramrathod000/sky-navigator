@@ -489,13 +489,22 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 mode={mode}
                 userLocation={userLoc}
                 selected={selected}
-                onSelect={setSelected}
+                onSelect={(p) => {
+                  if (fpPickMode) {
+                    fp.addWaypoint({ ident: "USER", name: `User ${fp.waypoints.length + 1}`, lat: p.lat, lon: p.lon, type: "user" });
+                    setFpPickMode(false);
+                  } else {
+                    setSelected(p);
+                  }
+                }}
                 cityData={cities}
                 airportData={airports}
                 portData={ports}
                 googleMapsApiKey={userKeys.googleMapsApiKey}
                 owmApiKey={userKeys.owmApiKey}
-
+                routeWaypoints={mode === "aviation" ? fp.waypoints : undefined}
+                livePosition={liveMode ? livePos : null}
+                liveHeading={liveHdg}
               />
             </Suspense>
           </ClientOnly>
