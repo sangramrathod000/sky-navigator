@@ -233,7 +233,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       {/* Main */}
       <main className="flex-1 flex relative min-h-0">
         {/* Left sidebar */}
-        <aside className="w-[320px] shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600">
+        {leftOpen && (
+        <aside className="w-[320px] shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600 relative">
+          <button
+            onClick={() => setLeftOpen(false)}
+            title="Collapse panel"
+            className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-secondary text-muted-foreground hover:text-foreground transition z-10"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
           <div className="mb-4">
             <div className="flex items-center gap-2 mb-1">
               <ModeIcon className="h-4 w-4" style={{ color: MODE_META[mode].color }} />
