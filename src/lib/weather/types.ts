@@ -43,11 +43,19 @@ export interface AqiData {
   aqi: number;
 }
 
+export interface WindAltitude {
+  altitudeFt: number;
+  speed: number;       // knots
+  direction: number;   // deg
+  temperature: number; // °C
+}
+
 export interface WindsAloft {
   surface: { speed: number; direction: number };
   low: { speed: number; direction: number };
   mid: { speed: number; direction: number };
   high: { speed: number; direction: number };
+  altitudes: WindAltitude[];
 }
 
 export interface AviationCeiling {

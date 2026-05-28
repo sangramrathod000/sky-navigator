@@ -56,33 +56,55 @@ export const getAviationForecast = createServerFn({ method: "GET" })
   });
 
 
+// Altitude (ft) -> nearest Open-Meteo pressure level (hPa) per ISA
+const ALT_LEVELS: Array<{ ft: number; hPa: number }> = [
+  { ft: 500, hPa: 1000 },
+  { ft: 1000, hPa: 975 },
+  { ft: 2000, hPa: 950 },
+  { ft: 3000, hPa: 925 },
+  { ft: 5000, hPa: 850 },
+  { ft: 8000, hPa: 750 },
+  { ft: 10000, hPa: 700 },
+];
+
 export const getWindsAloft = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => latLonSchema.parse(d))
   .handler(async ({ data }): Promise<WindsAloft> => {
+    const heightVars = [
+      "wind_speed_10m", "wind_direction_10m",
+      "wind_speed_80m", "wind_direction_80m",
+      "wind_speed_120m", "wind_direction_120m",
+      "wind_speed_180m", "wind_direction_180m",
+    ];
+    const pressureVars = ALT_LEVELS.flatMap(({ hPa }) => [
+      `wind_speed_${hPa}hPa`,
+      `wind_direction_${hPa}hPa`,
+      `temperature_${hPa}hPa`,
+    ]);
     const params = new URLSearchParams({
       latitude: String(data.lat),
       longitude: String(data.lon),
-      current: [
-        "wind_speed_10m",
-        "wind_direction_10m",
-        "wind_speed_80m",
-        "wind_direction_80m",
-        "wind_speed_120m",
-        "wind_direction_120m",
-        "wind_speed_180m",
-        "wind_direction_180m",
-      ].join(","),
-      wind_speed_unit: "ms",
+      current: [...heightVars, ...pressureVars].join(","),
+      wind_speed_unit: "kn",
     });
     const res = await fetch(`${OPEN_METEO}?${params}`);
     if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
     const j: any = await res.json();
     const c = j.current ?? {};
+    const altitudes = ALT_LEVELS.map(({ ft, hPa }) => ({
+      altitudeFt: ft,
+      speed: c[`wind_speed_${hPa}hPa`] ?? 0,
+      direction: c[`wind_direction_${hPa}hPa`] ?? 0,
+      temperature: c[`temperature_${hPa}hPa`] ?? 0,
+    }));
+    // Convert 10m kn -> m/s for legacy fields (kept for backward compatibility)
+    const knToMs = (v: number) => v * 0.514444;
     return {
-      surface: { speed: c.wind_speed_10m ?? 0, direction: c.wind_direction_10m ?? 0 },
-      low: { speed: c.wind_speed_80m ?? 0, direction: c.wind_direction_80m ?? 0 },
-      mid: { speed: c.wind_speed_120m ?? 0, direction: c.wind_direction_120m ?? 0 },
-      high: { speed: c.wind_speed_180m ?? 0, direction: c.wind_direction_180m ?? 0 },
+      surface: { speed: knToMs(c.wind_speed_10m ?? 0), direction: c.wind_direction_10m ?? 0 },
+      low: { speed: knToMs(c.wind_speed_80m ?? 0), direction: c.wind_direction_80m ?? 0 },
+      mid: { speed: knToMs(c.wind_speed_120m ?? 0), direction: c.wind_direction_120m ?? 0 },
+      high: { speed: knToMs(c.wind_speed_180m ?? 0), direction: c.wind_direction_180m ?? 0 },
+      altitudes,
     };
   });
 
