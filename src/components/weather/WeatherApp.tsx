@@ -9,7 +9,7 @@ import { INDIA_BOUNDS, AVIATION_STATIONS } from "@/lib/weather/config";
 
 import type { Mode } from "@/lib/weather/types";
 import { useUserKeys } from "@/lib/settings/apiKeys";
-import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Menu, X } from "lucide-react";
 
 
 const MapShell = lazy(() => import("./MapShell"));
