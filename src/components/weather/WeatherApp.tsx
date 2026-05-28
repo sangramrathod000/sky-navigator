@@ -109,6 +109,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     } else if (mode === "aviation") {
       fetchWinds({ data: { lat, lon } }).then(setWinds).catch(console.error);
       fetchCeiling({ data: { lat, lon } }).then(setCeiling).catch(console.error);
+      fetchAvForecast({ data: { lat, lon } }).then(setAvForecast).catch(console.error);
+
     } else if (mode === "marine") {
       fetchWaves({ data: { lat, lon } }).then(setWaves).catch(console.error);
     }
