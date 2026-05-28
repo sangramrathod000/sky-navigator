@@ -148,7 +148,7 @@ export const getRouteWinds = createServerFn({ method: "POST" })
       };
     });
   });
-  });
+
 
 export const getCeiling = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => latLonSchema.parse(d))
