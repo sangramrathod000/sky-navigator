@@ -62,6 +62,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const fetchAirports = useSF(getAirports);
   const fetchWinds = useSF(getWindsAloft);
   const fetchCeiling = useSF(getCeiling);
+  const fetchAvForecast = useSF(getAviationForecast);
+
   const fetchPorts = useSF(getPorts);
   const fetchWaves = useSF(getWaves);
   const fetchCyclones = useSF(getCyclones);
