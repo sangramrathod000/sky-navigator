@@ -63,7 +63,33 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
   const useGoogle = Boolean(googleMapsApiKey);
   const owm = (layer: string) =>
     `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${encodeURIComponent(owmApiKey ?? "")}`;
-  const rainviewerNowcastTs = Math.floor(Date.now() / 600000) * 600; // 10-min bucket
+
+  // RainViewer requires fetching their index to get the latest frame path.
+  const [rvRadarPath, setRvRadarPath] = useState<string | null>(null);
+  const [rvSatPath, setRvSatPath] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const r = await fetch("https://api.rainviewer.com/public/weather-maps.json");
+        if (!r.ok) return;
+        const j = await r.json();
+        const radarFrames = j?.radar?.past ?? [];
+        const satFrames = j?.satellite?.infrared ?? [];
+        if (!cancelled) {
+          if (radarFrames.length) setRvRadarPath(radarFrames[radarFrames.length - 1].path);
+          if (satFrames.length) setRvSatPath(satFrames[satFrames.length - 1].path);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    load();
+    const id = setInterval(load, 5 * 60 * 1000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, []);
+  const rvHost = "https://tilecache.rainviewer.com";
+
   return (
     <MapContainer
       center={[INDIA_BOUNDS.centerLat, INDIA_BOUNDS.centerLon]}
@@ -97,20 +123,27 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
         </LayersControl.BaseLayer>
 
         {/* Weather radar — free, no key */}
-        <LayersControl.Overlay name="🌧 Live radar (RainViewer)">
-          <TileLayer
-            url={`https://tilecache.rainviewer.com/v2/radar/${rainviewerNowcastTs}/256/{z}/{x}/{y}/2/1_1.png`}
-            opacity={0.7}
-            attribution='&copy; RainViewer'
-          />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="🛰 Infrared satellite (RainViewer)">
-          <TileLayer
-            url={`https://tilecache.rainviewer.com/v2/satellite/${rainviewerNowcastTs}/256/{z}/{x}/{y}/0/0_0.png`}
-            opacity={0.6}
-            attribution='&copy; RainViewer'
-          />
-        </LayersControl.Overlay>
+        {rvRadarPath && (
+          <LayersControl.Overlay name="🌧 Live radar (RainViewer)">
+            <TileLayer
+              key={rvRadarPath}
+              url={`${rvHost}${rvRadarPath}/256/{z}/{x}/{y}/2/1_1.png`}
+              opacity={0.75}
+              attribution='&copy; RainViewer'
+            />
+          </LayersControl.Overlay>
+        )}
+        {rvSatPath && (
+          <LayersControl.Overlay name="🛰 Infrared satellite (RainViewer)">
+            <TileLayer
+              key={rvSatPath}
+              url={`${rvHost}${rvSatPath}/256/{z}/{x}/{y}/0/0_0.png`}
+              opacity={0.6}
+              attribution='&copy; RainViewer'
+            />
+          </LayersControl.Overlay>
+        )}
+
 
         {/* OpenWeatherMap overlays — need free OWM key */}
         {owmApiKey && (
