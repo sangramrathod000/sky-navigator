@@ -26,6 +26,16 @@ const WEATHER_LABELS: Record<number, string> = {
   80: "Showers", 81: "Heavy showers", 82: "Violent showers", 95: "Thunderstorm", 96: "T-storm + hail", 99: "Severe T-storm",
 };
 
+function toDMS(value: number, isLat: boolean): string {
+  const hemi = isLat ? (value >= 0 ? "N" : "S") : (value >= 0 ? "E" : "W");
+  const abs = Math.abs(value);
+  const deg = Math.floor(abs);
+  const minFloat = (abs - deg) * 60;
+  const min = Math.floor(minFloat);
+  const sec = ((minFloat - min) * 60).toFixed(1);
+  return `${deg}°${String(min).padStart(2, "0")}′${sec.padStart(4, "0")}″ ${hemi}`;
+}
+
 export function WeatherApp({ mode }: { mode: Mode }) {
   const [selected, setSelected] = useState<{ lat: number; lon: number } | null>({
     lat: INDIA_BOUNDS.centerLat,
@@ -136,10 +146,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <Cloud className="h-4 w-4 text-slate-900" />
           </div>
           <div>
-            <div className="text-sm font-semibold tracking-tight leading-none">India Weather</div>
-            <div className="text-[10px] uppercase tracking-widest text-muted-foreground leading-none mt-0.5">Intelligence Platform</div>
+            <div className="text-sm font-semibold tracking-tight leading-none">Trilok</div>
+            <div className="text-[10px] uppercase tracking-widest text-muted-foreground leading-none mt-0.5">Weather Intelligence</div>
           </div>
         </div>
+
 
         {/* Mode switcher */}
         <nav className="flex items-center bg-secondary rounded-md p-1 gap-1">
@@ -228,7 +239,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </div>
             <h1 className="text-2xl font-semibold tracking-tight">{placeName}</h1>
             <div className="text-xs font-num text-muted-foreground mt-0.5">
-              {selected ? `${selected.lat.toFixed(3)}°N, ${selected.lon.toFixed(3)}°E` : "—"}
+              {selected ? `${toDMS(selected.lat, true)}, ${toDMS(selected.lon, false)}` : "—"}
             </div>
           </div>
 

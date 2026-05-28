@@ -27,6 +27,17 @@ interface Props {
   googleMapsApiKey?: string;
 }
 
+function formatDMS(value: number, isLat: boolean): string {
+  const hemi = isLat ? (value >= 0 ? "N" : "S") : (value >= 0 ? "E" : "W");
+  const abs = Math.abs(value);
+  const deg = Math.floor(abs);
+  const minFloat = (abs - deg) * 60;
+  const min = Math.floor(minFloat);
+  const sec = ((minFloat - min) * 60).toFixed(1);
+  return `${deg}°${String(min).padStart(2, "0")}′${sec.padStart(4, "0")}″ ${hemi}`;
+}
+
+
 function ClickHandler({ onSelect }: { onSelect: (p: { lat: number; lon: number }) => void }) {
   useMapEvents({
     click(e) {
@@ -152,7 +163,7 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
       {selected && (
         <Marker position={[selected.lat, selected.lon]}>
           <Popup>
-            <div className="font-num text-xs">{selected.lat.toFixed(3)}, {selected.lon.toFixed(3)}</div>
+            <div className="font-num text-xs">{formatDMS(selected.lat, true)}, {formatDMS(selected.lon, false)}</div>
           </Popup>
         </Marker>
       )}
