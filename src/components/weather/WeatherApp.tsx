@@ -8,7 +8,7 @@ import { geocode, reverseGeocode } from "@/lib/weather/geo.functions";
 import { INDIA_BOUNDS } from "@/lib/weather/config";
 import type { Mode } from "@/lib/weather/types";
 import { useUserKeys } from "@/lib/settings/apiKeys";
-import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings } from "lucide-react";
+import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 
 
 const MapShell = lazy(() => import("./MapShell"));
@@ -47,6 +47,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [placeName, setPlaceName] = useState<string>("India");
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
 
   const userKeys = useUserKeys();
 
