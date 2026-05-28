@@ -1,67 +1,98 @@
-## Goal
+## Aviation flight-planning module
 
-Keep all current free APIs (Open-Meteo, Nominatim, aviationweather.gov, IMD RSS, WAQI) as the default data sources, and add a **Settings** panel where you can plug in your own private API keys (IMD API, Google Maps, and room for more later). When a private key is present, the app prefers it; otherwise it silently falls back to the free source.
+Add a dedicated flight-planning workflow to the existing **Aviation** mode. Users will pick an aircraft, build a route from airports/waypoints, see computed flight metrics, then enter a "live flying" view that follows progress along the route with weather + performance parameters.
 
-## What gets built
+---
 
-### 1. Settings store (client-side, no backend secrets)
-- New file `src/lib/settings/apiKeys.ts` — a tiny Zustand store persisted to `localStorage` under key `wx.apiKeys`.
-- Shape:
-  ```ts
-  {
-    imdApiKey?: string;
-    imdApiBaseUrl?: string;   // optional, defaults to IMD public endpoint
-    googleMapsApiKey?: string;
-    waqiToken?: string;       // bonus slot, also free-tier
-  }
-  ```
-- Helpers: `getApiKeys()`, `setApiKey(name, value)`, `clearApiKey(name)`, `hasKey(name)`.
-- Keys live only in the browser (localStorage). They are sent per-request to our TanStack server functions as a typed `userKeys` payload — never persisted server-side, never logged.
+### 1. Aircraft catalog
 
-### 2. Settings UI
-- New route `src/routes/settings.tsx` — accessible from a gear icon added to the top bar in `WeatherApp.tsx`.
-- Sections:
-  1. **Private APIs** — cards for each provider with: label, description, "where to get this key" link, masked input (show/hide toggle), Save, Clear, and a green "Active" / gray "Using free fallback" status pill.
-     - IMD API (key + optional base URL)
-     - Google Maps Platform (key)
-     - WAQI token (optional)
-  2. **Data source status** — read-only list showing, for each feature (forecast, alerts, geocoding, map tiles, AQI), which provider is currently active.
-  3. **Privacy note** — short paragraph clarifying keys are stored locally in your browser only.
+Create `src/lib/weather/aircraft.ts` with a typed catalog of common GA, turboprop, jet and helicopter models used in India:
 
-### 3. Server-function changes (provider routing)
-Each relevant server function gains an optional `userKeys` input field and picks the provider at runtime:
+```ts
+{ id, name, category: "GA"|"Turboprop"|"Jet"|"Helo",
+  cruiseKts, climbFpm, descentFpm, serviceCeilingFt,
+  fuelBurnGph, fuelCapacityGal, range_nm, vne, vno,
+  maxCrosswindKts, icingCapable, pressurized }
+```
 
-- `geo.functions.ts` → `searchPlaces` / `reverseGeocode`
-  - If `userKeys.googleMapsApiKey` present → call Google Geocoding API via the user's key.
-  - Else → current Nominatim path.
-- `ground.functions.ts` → `getGroundAlerts`
-  - If `userKeys.imdApiKey` present → call IMD API (using provided base URL or default).
-  - Else → current IMD RSS parser.
-- `ground.functions.ts` → `getAirQuality`
-  - If `userKeys.waqiToken` present → WAQI with that token.
-  - Else → Open-Meteo AQI (current behavior).
-- Forecast, marine, aviation, winds aloft → unchanged (already free, no private equivalent requested).
+Models: C172, PA-28, DA40, C208 Caravan, King Air B200, ATR 72, Q400, A320, B737-800, Bell 407, AW139, helicopters, 
 
-All inputs validated with Zod; keys are never echoed back in responses or error messages.
+### 2. Flight-plan store
 
-### 4. Map tiles (Google Maps option)
-- `MapShell.tsx` stays on Leaflet + CARTO dark tiles by default.
-- If `googleMapsApiKey` is set in settings, swap the tile layer to Google Raster Tiles (via the Map Tiles API) using that key. No SDK swap, no rewrite — just a different `TileLayer` URL chosen at render time. Falls back automatically if the key is missing/invalid.
+`src/lib/weather/flightPlan.ts` — small zustand/Context store holding:
 
-### 5. Wiring
-- A small `useUserKeys()` hook reads the store and passes `userKeys` into every `useServerFn` call site that supports it (search bar, alerts panel, AQI panel).
-- No env vars, no Lovable Cloud, no secrets tool — this is fully user-supplied at runtime.
+- selected `aircraftId`
+- `waypoints[]` — array of `{ id, ident, name, lat, lon, type: "airport"|"vor"|"fix"|"user", altitudeFt? }`
+- derived `legs[]` — distance (nm, great-circle), magnetic bearing, ETE at cruise, fuel burn, cumulative time & fuel
+- `totals` — distance, ETE, fuel required + 45-min reserve check
 
-## Out of scope
-- Server-side storage of keys (would require auth + DB).
-- Replacing aviationweather.gov / Open-Meteo forecast with paid equivalents.
-- Validating keys by pinging the provider on save (can add later if you want).
+Pure functions for: haversine distance, initial bearing, magnetic variation approximation (IGRF lookup table for India bbox or simple constant), wind-corrected groundspeed (using closest winds-aloft sample).
 
-## File checklist
-- create `src/lib/settings/apiKeys.ts`
-- create `src/routes/settings.tsx`
-- edit `src/components/weather/WeatherApp.tsx` (gear icon + link)
-- edit `src/components/weather/MapShell.tsx` (conditional Google tile layer)
-- edit `src/lib/weather/geo.functions.ts` (Google geocoding branch)
-- edit `src/lib/weather/ground.functions.ts` (IMD API + WAQI branches)
-- edit `src/lib/weather/types.ts` (add `UserKeys` type)
+### 3. Server function — winds-along-route
+
+`getRouteWinds(waypoints, altitudeFt)` — for each leg midpoint, fetch winds at the chosen cruise altitude (reuse Open-Meteo pressure-level call from `getWindsAloft`). Returns headwind/tailwind component and crosswind per leg.
+
+### 4. UI: Flight Plan panel
+
+New collapsible right-hand panel (aviation mode only), opens via a "✈ Flight Plan" floating button on the map:
+
+- **Aircraft picker** — dropdown of catalog with key specs preview
+- **Cruise altitude** — slider 500–10000 ft snapped to the 7 levels we already fetch
+- **Waypoint list** — add by clicking map / searching airport ICAO / picking VOR. Reorder, delete. Drag-to-reorder.
+- **Leg table** — From → To, distance, true course, mag course, wind, GS, ETE, fuel
+- **Totals card** — total distance, total ETE, fuel required, reserve OK indicator, max altitude vs ceiling
+- **Warnings** — crosswind > aircraft limit, alt > service ceiling, fuel > capacity-reserve, icing risk if freezing level < cruise alt
+
+### 5. Map integration
+
+- Draw `Polyline` connecting waypoints (great-circle approximated by 32 segments per leg)
+- Numbered waypoint markers
+- Map-click in "add waypoint" mode appends a user waypoint
+- Clicking an airport/VOR marker offers "Add to flight plan"
+
+### 6. Live-flying view
+
+"▶ Start flight" button switches the right panel into a live HUD:
+
+- Simulated progress along the route at `cruiseKts` (×N speed multiplier slider) — purely client-side timer
+- Position marker glides along the polyline
+- HUD shows: current waypoint, next waypoint, distance to next, time to next, ETA destination, current altitude, GS (cruise ± wind component at current leg), heading, fuel remaining, fuel flow, OAT (from winds-aloft temperature at altitude), wind, crosswind component vs nearest runway
+- Auto-pans map to follow position
+- "Pause / Reset" controls
+
+### 7. Persistence
+
+Save current flight plan + selected aircraft to `localStorage` under `trilok.flightPlan.v1` so a reload restores it.
+
+---
+
+### Technical notes
+
+- All math is pure TS in `src/lib/weather/flightMath.ts` (haversine, bearing, wind triangle solving for ground speed/heading).
+- The live HUD uses `requestAnimationFrame` + a `useRef` start-time, not setInterval, to stay smooth.
+- Reuse existing `getWindsAloft` server fn — no new external API needed.
+- Aircraft catalog is static (no backend). Future: let users add custom aircraft.
+- Polyline uses `react-leaflet` `Polyline` already shipped with the leaflet bundle.
+
+### Files added
+
+- `src/lib/weather/aircraft.ts`
+- `src/lib/weather/flightMath.ts`
+- `src/lib/weather/flightPlan.ts` (store + hook)
+- `src/components/weather/FlightPlanPanel.tsx`
+- `src/components/weather/LiveFlightHUD.tsx`
+- `src/components/weather/RouteLayer.tsx` (Polyline + numbered markers)
+
+### Files edited
+
+- `src/lib/weather/aviation.functions.ts` — add `getRouteWinds`
+- `src/components/weather/WeatherApp.tsx` — mount FlightPlanPanel / LiveFlightHUD when `mode === "aviation"`, add floating "✈ Flight Plan" button
+- `src/components/weather/MapShell.tsx` — render `<RouteLayer />` and support add-waypoint click mode
+
+### Out of scope (can come later)
+
+- Real NOTAM / TFR overlays
+- Filing a flight plan with AAI
+- Multi-aircraft fleet management
+- Weight & balance calculator
+- Vertical profile chart
