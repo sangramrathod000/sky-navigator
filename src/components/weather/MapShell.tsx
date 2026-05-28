@@ -7,6 +7,7 @@ import { INDIA_BOUNDS, INDIA_CITIES, AVIATION_STATIONS, COASTAL_POINTS, INDIA_WA
 
 import { interpolateColor, SCALES, type ScaleKey } from "@/lib/weather/scales";
 import type { Mode } from "@/lib/weather/types";
+import RouteLayer from "./RouteLayer";
 
 // Fix default marker icons (Vite asset URLs)
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
