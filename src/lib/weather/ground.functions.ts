@@ -139,9 +139,49 @@ export const getGroundGrid = createServerFn({ method: "GET" }).handler(
   },
 );
 
+const userKeysSchema = z
+  .object({
+    imdApiKey: z.string().min(1).max(500).optional(),
+    imdApiBaseUrl: z.string().url().max(500).optional(),
+    waqiToken: z.string().min(1).max(200).optional(),
+  })
+  .optional();
+
 export const getAqi = createServerFn({ method: "GET" })
-  .inputValidator((d: unknown) => latLonSchema.parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        lat: z.number().min(-90).max(90),
+        lon: z.number().min(-180).max(180),
+        userKeys: userKeysSchema,
+      })
+      .parse(d),
+  )
   .handler(async ({ data }): Promise<AqiData> => {
+    // Try WAQI first if user supplied a token
+    if (data.userKeys?.waqiToken) {
+      try {
+        const res = await fetch(
+          `https://api.waqi.info/feed/geo:${data.lat};${data.lon}/?token=${encodeURIComponent(data.userKeys.waqiToken)}`,
+        );
+        if (res.ok) {
+          const j: any = await res.json();
+          if (j.status === "ok" && j.data) {
+            const iaqi = j.data.iaqi ?? {};
+            return {
+              pm25: iaqi.pm25?.v ?? 0,
+              pm10: iaqi.pm10?.v ?? 0,
+              no2: iaqi.no2?.v ?? 0,
+              co: iaqi.co?.v ?? 0,
+              o3: iaqi.o3?.v ?? 0,
+              aqi: j.data.aqi ?? 0,
+            };
+          }
+        }
+      } catch {
+        /* fall through */
+      }
+    }
     const params = new URLSearchParams({
       latitude: String(data.lat),
       longitude: String(data.lon),
@@ -163,9 +203,51 @@ export const getAqi = createServerFn({ method: "GET" })
     };
   });
 
-export const getGroundAlerts = createServerFn({ method: "GET" }).handler(
-  async (): Promise<Alert[]> => {
-    // IMD doesn't expose a stable open RSS; try the public mausam.imd.gov.in RSS
+async function fetchImdApi(key: string, baseUrl?: string): Promise<Alert[] | null> {
+  // Generic JSON IMD endpoint — users can override base URL.
+  // Expected shape (best-effort): { warnings: [{ title, description, severity, pubDate }] }
+  const base = (baseUrl ?? "https://api.imd.gov.in/v1/warnings").replace(/\/+$/, "");
+  try {
+    const res = await fetch(base, {
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "X-API-Key": key,
+        Accept: "application/json",
+      },
+    });
+    if (!res.ok) return null;
+    const j: any = await res.json();
+    const arr: any[] = j?.warnings ?? j?.data ?? j?.items ?? (Array.isArray(j) ? j : []);
+    if (!Array.isArray(arr)) return null;
+    return arr.slice(0, 20).map((it: any) => {
+      const sev = String(it.severity ?? it.color ?? "").toLowerCase();
+      const severity: Alert["severity"] =
+        sev.includes("red") || sev.includes("severe") ? "severe"
+        : sev.includes("orange") || sev.includes("warning") ? "warning"
+        : "info";
+      return {
+        title: String(it.title ?? it.headline ?? it.event ?? "IMD Warning"),
+        description: String(it.description ?? it.desc ?? it.message ?? ""),
+        severity,
+        pubDate: it.pubDate ?? it.issued ?? it.timestamp,
+      };
+    });
+  } catch {
+    return null;
+  }
+}
+
+export const getGroundAlerts = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) =>
+    z.object({ userKeys: userKeysSchema }).parse(d ?? {}),
+  )
+  .handler(async ({ data }): Promise<Alert[]> => {
+    // Prefer private IMD API if user supplied a key
+    if (data.userKeys?.imdApiKey) {
+      const r = await fetchImdApi(data.userKeys.imdApiKey, data.userKeys.imdApiBaseUrl);
+      if (r && r.length > 0) return r;
+    }
+    // Fallback: public IMD RSS
     try {
       const res = await fetch("https://mausam.imd.gov.in/responsive/rss/AllIndiaWarningsRSS.xml", {
         headers: { "user-agent": "weather-app/1.0" },
@@ -192,5 +274,4 @@ export const getGroundAlerts = createServerFn({ method: "GET" }).handler(
     } catch {
       return [];
     }
-  },
-);
+  });

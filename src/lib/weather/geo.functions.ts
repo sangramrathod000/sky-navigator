@@ -2,33 +2,115 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { GeocodeResult } from "./types";
 
+const userKeysSchema = z
+  .object({
+    googleMapsApiKey: z.string().min(1).max(200).optional(),
+  })
+  .optional();
+
+async function googleGeocode(q: string, key: string): Promise<GeocodeResult[]> {
+  const params = new URLSearchParams({
+    address: q,
+    components: "country:IN",
+    key,
+  });
+  const res = await fetch(
+    `https://maps.googleapis.com/maps/api/geocode/json?${params}`,
+  );
+  if (!res.ok) return [];
+  const j: any = await res.json();
+  if (j.status !== "OK" || !Array.isArray(j.results)) return [];
+  return j.results.slice(0, 8).map((r: any) => ({
+    name:
+      r.address_components?.find((c: any) =>
+        c.types?.includes("locality") || c.types?.includes("administrative_area_level_2"),
+      )?.long_name ?? r.formatted_address?.split(",")[0] ?? "",
+    displayName: r.formatted_address ?? "",
+    lat: r.geometry?.location?.lat ?? 0,
+    lon: r.geometry?.location?.lng ?? 0,
+  }));
+}
+
+async function nominatimGeocode(q: string): Promise<GeocodeResult[]> {
+  const params = new URLSearchParams({
+    q,
+    format: "json",
+    countrycodes: "in",
+    limit: "8",
+  });
+  const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
+    headers: { "user-agent": "india-weather-platform/1.0" },
+  });
+  if (!res.ok) return [];
+  const j: any = await res.json();
+  return (Array.isArray(j) ? j : []).map((r: any) => ({
+    name: r.display_name?.split(",")[0] ?? r.name ?? "",
+    displayName: r.display_name ?? "",
+    lat: parseFloat(r.lat),
+    lon: parseFloat(r.lon),
+  }));
+}
+
 export const geocode = createServerFn({ method: "GET" })
-  .inputValidator((d: unknown) => z.object({ q: z.string().min(1).max(200) }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        q: z.string().min(1).max(200),
+        userKeys: userKeysSchema,
+      })
+      .parse(d),
+  )
   .handler(async ({ data }): Promise<GeocodeResult[]> => {
-    const params = new URLSearchParams({
-      q: data.q,
-      format: "json",
-      countrycodes: "in",
-      limit: "8",
-    });
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
-      headers: { "user-agent": "india-weather-platform/1.0" },
-    });
-    if (!res.ok) return [];
-    const j: any = await res.json();
-    return (Array.isArray(j) ? j : []).map((r: any) => ({
-      name: r.display_name?.split(",")[0] ?? r.name ?? "",
-      displayName: r.display_name ?? "",
-      lat: parseFloat(r.lat),
-      lon: parseFloat(r.lon),
-    }));
+    if (data.userKeys?.googleMapsApiKey) {
+      try {
+        const r = await googleGeocode(data.q, data.userKeys.googleMapsApiKey);
+        if (r.length > 0) return r;
+      } catch {
+        /* fall through */
+      }
+    }
+    return nominatimGeocode(data.q);
   });
 
 export const reverseGeocode = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) =>
-    z.object({ lat: z.number(), lon: z.number() }).parse(d),
+    z
+      .object({
+        lat: z.number(),
+        lon: z.number(),
+        userKeys: userKeysSchema,
+      })
+      .parse(d),
   )
   .handler(async ({ data }): Promise<GeocodeResult | null> => {
+    if (data.userKeys?.googleMapsApiKey) {
+      try {
+        const params = new URLSearchParams({
+          latlng: `${data.lat},${data.lon}`,
+          key: data.userKeys.googleMapsApiKey,
+        });
+        const res = await fetch(
+          `https://maps.googleapis.com/maps/api/geocode/json?${params}`,
+        );
+        if (res.ok) {
+          const j: any = await res.json();
+          const first = j.results?.[0];
+          if (first) {
+            const locality = first.address_components?.find((c: any) =>
+              c.types?.includes("locality") || c.types?.includes("administrative_area_level_2"),
+            );
+            return {
+              name: locality?.long_name ?? first.formatted_address?.split(",")[0] ?? "",
+              displayName: first.formatted_address ?? "",
+              lat: data.lat,
+              lon: data.lon,
+            };
+          }
+        }
+      } catch {
+        /* fall through */
+      }
+    }
     const params = new URLSearchParams({
       lat: String(data.lat),
       lon: String(data.lon),

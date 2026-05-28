@@ -113,3 +113,11 @@ export interface GeocodeResult {
   lat: number;
   lon: number;
 }
+
+export interface UserKeys {
+  imdApiKey?: string;
+  imdApiBaseUrl?: string;
+  googleMapsApiKey?: string;
+  waqiToken?: string;
+}
+
