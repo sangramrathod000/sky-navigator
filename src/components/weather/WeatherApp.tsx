@@ -233,8 +233,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       {/* Main */}
       <main className="flex-1 flex relative min-h-0">
         {/* Left sidebar */}
-        {leftOpen && (
-        <aside className="w-[320px] shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600 relative">
+        <aside className={`${leftOpen ? "w-[320px]" : "hidden"} shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600 relative`}>
           <button
             onClick={() => setLeftOpen(false)}
             title="Collapse panel"
@@ -350,7 +349,6 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </div>
           )}
         </aside>
-        )}
         {!leftOpen && (
           <button
             onClick={() => setLeftOpen(true)}
