@@ -231,7 +231,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       {/* Main */}
       <main className="flex-1 flex relative min-h-0">
         {/* Left sidebar */}
-        <aside className="w-[320px] shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll">
+        <aside className="w-[320px] shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600">
           <div className="mb-4">
             <div className="flex items-center gap-2 mb-1">
               <ModeIcon className="h-4 w-4" style={{ color: MODE_META[mode].color }} />
