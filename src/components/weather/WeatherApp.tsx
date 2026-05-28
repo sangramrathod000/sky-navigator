@@ -601,6 +601,37 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <PanelRightOpen className="h-4 w-4" />
           </button>
         )}
+
+        {/* Flight Plan — aviation mode */}
+        {mode === "aviation" && !fpOpen && !liveMode && (
+          <button
+            onClick={() => setFpOpen(true)}
+            title="Flight plan"
+            className="absolute top-3 right-3 z-[500] h-9 px-3 flex items-center gap-1.5 rounded-md bg-aviation text-slate-900 text-xs font-semibold shadow-lg hover:opacity-90 transition"
+          >
+            <Plane className="h-3.5 w-3.5" />Flight Plan
+          </button>
+        )}
+        {mode === "aviation" && fpOpen && !liveMode && (
+          <Suspense fallback={null}>
+            <FlightPlanPanel
+              fp={fp}
+              addPickMode={fpPickMode}
+              onTogglePickMode={() => setFpPickMode((v) => !v)}
+              onStartFlight={() => { setLiveMode(true); setFpOpen(false); }}
+              onClose={() => setFpOpen(false)}
+            />
+          </Suspense>
+        )}
+        {mode === "aviation" && liveMode && (
+          <Suspense fallback={null}>
+            <LiveFlightHUD
+              fp={fp}
+              onPosition={(p, h) => { setLivePos(p); setLiveHdg(h); }}
+              onExit={() => { setLiveMode(false); setLivePos(null); }}
+            />
+          </Suspense>
+        )}
       </main>
     </div>
   );
