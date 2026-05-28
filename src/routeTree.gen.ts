@@ -9,8 +9,26 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as MarineRouteImport } from './routes/marine'
+import { Route as GroundRouteImport } from './routes/ground'
+import { Route as AviationRouteImport } from './routes/aviation'
 import { Route as IndexRouteImport } from './routes/index'
 
+const MarineRoute = MarineRouteImport.update({
+  id: '/marine',
+  path: '/marine',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GroundRoute = GroundRouteImport.update({
+  id: '/ground',
+  path: '/ground',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AviationRoute = AviationRouteImport.update({
+  id: '/aviation',
+  path: '/aviation',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -19,28 +37,61 @@ const IndexRoute = IndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/aviation': typeof AviationRoute
+  '/ground': typeof GroundRoute
+  '/marine': typeof MarineRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/aviation': typeof AviationRoute
+  '/ground': typeof GroundRoute
+  '/marine': typeof MarineRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/aviation': typeof AviationRoute
+  '/ground': typeof GroundRoute
+  '/marine': typeof MarineRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/aviation' | '/ground' | '/marine'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/aviation' | '/ground' | '/marine'
+  id: '__root__' | '/' | '/aviation' | '/ground' | '/marine'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AviationRoute: typeof AviationRoute
+  GroundRoute: typeof GroundRoute
+  MarineRoute: typeof MarineRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/marine': {
+      id: '/marine'
+      path: '/marine'
+      fullPath: '/marine'
+      preLoaderRoute: typeof MarineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ground': {
+      id: '/ground'
+      path: '/ground'
+      fullPath: '/ground'
+      preLoaderRoute: typeof GroundRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/aviation': {
+      id: '/aviation'
+      path: '/aviation'
+      fullPath: '/aviation'
+      preLoaderRoute: typeof AviationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -53,7 +104,20 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AviationRoute: AviationRoute,
+  GroundRoute: GroundRoute,
+  MarineRoute: MarineRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

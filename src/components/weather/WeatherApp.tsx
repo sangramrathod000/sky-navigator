@@ -1,0 +1,378 @@
+import { useState, useEffect, lazy, Suspense } from "react";
+import { ClientOnly, Link, useLocation } from "@tanstack/react-router";
+import { useQuery, useServerFn } from "@tanstack/react-query" with { /* placeholder */ };
+import { useServerFn as useSF } from "@tanstack/react-start";
+import { getGroundCurrent, getGroundForecast, getGroundGrid, getGroundAlerts, getAqi } from "@/lib/weather/ground.functions";
+import { getAirports, getWindsAloft, getCeiling } from "@/lib/weather/aviation.functions";
+import { getPorts, getWaves, getCyclones } from "@/lib/weather/marine.functions";
+import { geocode, reverseGeocode } from "@/lib/weather/geo.functions";
+import { INDIA_BOUNDS } from "@/lib/weather/config";
+import type { Mode } from "@/lib/weather/types";
+import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle } from "lucide-react";
+
+const MapShell = lazy(() => import("./MapShell"));
+
+const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
+  ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
+  aviation: { label: "Aviation", icon: Plane, color: "var(--aviation)", path: "/aviation" },
+  marine: { label: "Marine", icon: Anchor, color: "var(--marine)", path: "/marine" },
+};
+
+const WEATHER_LABELS: Record<number, string> = {
+  0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+  45: "Fog", 48: "Rime fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
+  61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow",
+  80: "Showers", 81: "Heavy showers", 82: "Violent showers", 95: "Thunderstorm", 96: "T-storm + hail", 99: "Severe T-storm",
+};
+
+export function WeatherApp({ mode }: { mode: Mode }) {
+  const [selected, setSelected] = useState<{ lat: number; lon: number } | null>({
+    lat: INDIA_BOUNDS.centerLat,
+    lon: INDIA_BOUNDS.centerLon,
+  });
+  const [userLoc, setUserLoc] = useState<{ lat: number; lon: number } | null>(null);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Array<{ name: string; displayName: string; lat: number; lon: number }>>([]);
+  const [searching, setSearching] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [placeName, setPlaceName] = useState<string>("India");
+
+  // Server fn wrappers
+  const fetchGroundCurrent = useSF(getGroundCurrent);
+  const fetchGroundForecast = useSF(getGroundForecast);
+  const fetchGroundGrid = useSF(getGroundGrid);
+  const fetchAlerts = useSF(getGroundAlerts);
+  const fetchAqi = useSF(getAqi);
+  const fetchAirports = useSF(getAirports);
+  const fetchWinds = useSF(getWindsAloft);
+  const fetchCeiling = useSF(getCeiling);
+  const fetchPorts = useSF(getPorts);
+  const fetchWaves = useSF(getWaves);
+  const fetchCyclones = useSF(getCyclones);
+  const fetchGeocode = useSF(geocode);
+  const fetchReverse = useSF(reverseGeocode);
+
+  // Data state
+  const [current, setCurrent] = useState<any>(null);
+  const [forecast, setForecast] = useState<any>(null);
+  const [aqi, setAqi] = useState<any>(null);
+  const [cities, setCities] = useState<any[]>([]);
+  const [airports, setAirports] = useState<any[]>([]);
+  const [ports, setPorts] = useState<any[]>([]);
+  const [winds, setWinds] = useState<any>(null);
+  const [ceiling, setCeiling] = useState<any>(null);
+  const [waves, setWaves] = useState<any>(null);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [cyclones, setCyclones] = useState<any[]>([]);
+
+  // Load grids by mode
+  useEffect(() => {
+    if (mode === "ground") {
+      fetchGroundGrid().then(setCities).catch(console.error);
+      fetchAlerts().then(setAlerts).catch(console.error);
+    } else if (mode === "aviation") {
+      fetchAirports().then(setAirports).catch(console.error);
+    } else if (mode === "marine") {
+      fetchPorts().then(setPorts).catch(console.error);
+      fetchCyclones().then(setCyclones).catch(console.error);
+    }
+  }, [mode]);
+
+  // Load point data on selection change
+  useEffect(() => {
+    if (!selected) return;
+    const { lat, lon } = selected;
+    if (mode === "ground") {
+      fetchGroundCurrent({ data: { lat, lon } }).then(setCurrent).catch(console.error);
+      fetchGroundForecast({ data: { lat, lon } }).then(setForecast).catch(console.error);
+      fetchAqi({ data: { lat, lon } }).then(setAqi).catch(console.error);
+    } else if (mode === "aviation") {
+      fetchWinds({ data: { lat, lon } }).then(setWinds).catch(console.error);
+      fetchCeiling({ data: { lat, lon } }).then(setCeiling).catch(console.error);
+    } else if (mode === "marine") {
+      fetchWaves({ data: { lat, lon } }).then(setWaves).catch(console.error);
+    }
+    fetchReverse({ data: { lat, lon } }).then((r) => r && setPlaceName(r.name || r.displayName.split(",")[0])).catch(() => {});
+  }, [selected, mode]);
+
+  const handleSearch = async (q: string) => {
+    if (q.length < 2) { setResults([]); return; }
+    setSearching(true);
+    try {
+      const r = await fetchGeocode({ data: { q } });
+      setResults(r);
+    } finally { setSearching(false); }
+  };
+
+  const handleGPS = () => {
+    if (!navigator.geolocation) return;
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        setUserLoc({ lat, lon });
+        setSelected({ lat, lon });
+        setLocating(false);
+      },
+      (err) => { console.error(err); setLocating(false); },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const ModeIcon = MODE_META[mode].icon;
+  const severeAlert = alerts.find((a) => a.severity === "severe") || cyclones[0];
+
+  return (
+    <div className="flex flex-col h-screen w-screen bg-background text-foreground overflow-hidden">
+      {/* Top bar */}
+      <header className="flex items-center gap-3 px-4 h-14 border-b border-border bg-panel backdrop-blur-md z-[1000]">
+        <div className="flex items-center gap-2 mr-4">
+          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-gradient-to-br from-saffron via-white to-india-green">
+            <Cloud className="h-4 w-4 text-slate-900" />
+          </div>
+          <div>
+            <div className="text-sm font-semibold tracking-tight leading-none">India Weather</div>
+            <div className="text-[10px] uppercase tracking-widest text-muted-foreground leading-none mt-0.5">Intelligence Platform</div>
+          </div>
+        </div>
+
+        {/* Mode switcher */}
+        <nav className="flex items-center bg-secondary rounded-md p-1 gap-1">
+          {(Object.keys(MODE_META) as Mode[]).map((m) => {
+            const meta = MODE_META[m];
+            const Icon = meta.icon;
+            const active = m === mode;
+            return (
+              <Link
+                key={m}
+                to={meta.path}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-all ${
+                  active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+                style={active ? { boxShadow: `0 0 0 1px ${meta.color}55, 0 0 12px ${meta.color}33` } : {}}
+              >
+                <Icon className="h-3.5 w-3.5" style={{ color: active ? meta.color : undefined }} />
+                {meta.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Search */}
+        <div className="relative flex-1 max-w-md ml-auto">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <input
+            value={query}
+            onChange={(e) => { setQuery(e.target.value); handleSearch(e.target.value); }}
+            placeholder="Search a city, port, airport in India…"
+            className="w-full pl-8 pr-8 h-9 rounded-md bg-input border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+          {searching && <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+          {results.length > 0 && (
+            <div className="absolute top-full mt-1 left-0 right-0 bg-popover border border-border rounded-md shadow-xl max-h-80 overflow-auto panel-scroll z-50">
+              {results.map((r, i) => (
+                <button
+                  key={i}
+                  onClick={() => { setSelected({ lat: r.lat, lon: r.lon }); setResults([]); setQuery(r.name); }}
+                  className="w-full text-left px-3 py-2 hover:bg-accent text-sm border-b border-border/50 last:border-0"
+                >
+                  <div className="font-medium">{r.name}</div>
+                  <div className="text-xs text-muted-foreground truncate">{r.displayName}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button
+          onClick={handleGPS}
+          disabled={locating}
+          className="flex items-center gap-1.5 px-3 h-9 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition disabled:opacity-50"
+        >
+          {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />}
+          My Location
+        </button>
+      </header>
+
+      {/* Alert banner */}
+      {severeAlert && (
+        <div className="flex items-center gap-2 px-4 py-2 bg-severe/20 border-b border-severe/40 text-sm">
+          <AlertTriangle className="h-4 w-4 text-severe shrink-0" />
+          <span className="font-medium text-severe">IMD Alert:</span>
+          <span className="truncate text-foreground/90">{severeAlert.title}</span>
+        </div>
+      )}
+
+      {/* Main */}
+      <main className="flex-1 flex relative min-h-0">
+        {/* Left sidebar */}
+        <aside className="w-[320px] shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll">
+          <div className="mb-4">
+            <div className="flex items-center gap-2 mb-1">
+              <ModeIcon className="h-4 w-4" style={{ color: MODE_META[mode].color }} />
+              <h2 className="text-xs uppercase tracking-widest text-muted-foreground">{MODE_META[mode].label} mode</h2>
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight">{placeName}</h1>
+            <div className="text-xs font-num text-muted-foreground mt-0.5">
+              {selected ? `${selected.lat.toFixed(3)}°N, ${selected.lon.toFixed(3)}°E` : "—"}
+            </div>
+          </div>
+
+          {mode === "ground" && current && (
+            <div className="space-y-4">
+              <div className="rounded-lg bg-card p-4 border border-border">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-5xl font-num font-semibold">{Math.round(current.temperature)}</span>
+                  <span className="text-xl text-muted-foreground">°C</span>
+                </div>
+                <div className="text-sm text-muted-foreground mt-1">
+                  Feels like <span className="font-num">{Math.round(current.apparentTemperature)}°</span> · {WEATHER_LABELS[current.weatherCode] ?? "—"}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Stat label="Wind" value={`${current.windSpeed?.toFixed(1)} m/s`} sub={`${Math.round(current.windDirection)}°`} />
+                <Stat label="Humidity" value={`${Math.round(current.humidity)}%`} />
+                <Stat label="Pressure" value={`${Math.round(current.pressure)}`} sub="hPa" />
+                <Stat label="Clouds" value={`${Math.round(current.cloudCover)}%`} />
+                <Stat label="Visibility" value={`${(current.visibility / 1000).toFixed(1)}`} sub="km" />
+                <Stat label="UV" value={`${current.uvIndex?.toFixed(1) ?? "—"}`} />
+              </div>
+
+              {aqi && (
+                <div className="rounded-lg bg-card p-3 border border-border">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs uppercase tracking-wider text-muted-foreground">Air Quality</span>
+                    <span className="text-lg font-num font-semibold">{aqi.aqi}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground font-num">
+                    PM2.5 {aqi.pm25?.toFixed(1)} · PM10 {aqi.pm10?.toFixed(1)} · NO₂ {aqi.no2?.toFixed(1)}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {mode === "aviation" && (winds || ceiling) && (
+            <div className="space-y-4">
+              {winds && (
+                <div className="rounded-lg bg-card p-4 border border-border">
+                  <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Winds Aloft</div>
+                  {[
+                    ["Surface (10m)", winds.surface],
+                    ["Low (80m)", winds.low],
+                    ["Mid (120m)", winds.mid],
+                    ["High (180m)", winds.high],
+                  ].map(([label, w]: any) => (
+                    <div key={label} className="flex justify-between items-center py-1 border-b border-border/40 last:border-0">
+                      <span className="text-xs text-muted-foreground">{label}</span>
+                      <span className="font-num text-sm">{w.speed?.toFixed(1)} m/s · {Math.round(w.direction)}°</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {ceiling && (
+                <div className="grid grid-cols-2 gap-2">
+                  <Stat label="Visibility" value={`${(ceiling.visibility / 1000).toFixed(1)}`} sub="km" />
+                  <Stat label="Freezing Lvl" value={`${Math.round(ceiling.freezingLevel)}`} sub="m" />
+                  <Stat label="Clouds Low" value={`${Math.round(ceiling.cloudLow)}%`} />
+                  <Stat label="Dew Point" value={`${Math.round(ceiling.dewPoint)}°C`} />
+                </div>
+              )}
+            </div>
+          )}
+
+          {mode === "marine" && waves && (
+            <div className="space-y-4">
+              <div className="rounded-lg bg-card p-4 border border-border">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-4xl font-num font-semibold">{waves.waveHeight?.toFixed(1)}</span>
+                  <span className="text-lg text-muted-foreground">m</span>
+                </div>
+                <div className="text-xs text-muted-foreground mt-1">
+                  Wave dir {Math.round(waves.waveDirection)}° · Period {waves.wavePeriod?.toFixed(1)}s
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Stat label="Swell" value={`${waves.swellHeight?.toFixed(1)} m`} sub={`${Math.round(waves.swellDirection)}°`} />
+                <Stat label="Wind wave" value={`${waves.windWaveHeight?.toFixed(1)} m`} />
+                <Stat label="Sea temp" value={`${waves.sst?.toFixed(1)}°C`} />
+                <Stat label="Swell period" value={`${waves.swellPeriod?.toFixed(1)}s`} />
+              </div>
+            </div>
+          )}
+
+          {mode === "ground" && alerts.length > 0 && (
+            <div className="mt-4">
+              <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">IMD Alerts ({alerts.length})</div>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto panel-scroll">
+                {alerts.slice(0, 5).map((a, i) => (
+                  <div key={i} className="text-xs p-2 rounded bg-card border border-border">
+                    <div className="font-medium truncate">{a.title}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </aside>
+
+        {/* Map */}
+        <div className="flex-1 relative">
+          <ClientOnly fallback={<div className="h-full w-full flex items-center justify-center text-muted-foreground">Loading map…</div>}>
+            <Suspense fallback={<div className="h-full w-full flex items-center justify-center text-muted-foreground">Loading map…</div>}>
+              <MapShell
+                mode={mode}
+                userLocation={userLoc}
+                selected={selected}
+                onSelect={setSelected}
+                cityData={cities}
+                airportData={airports}
+                portData={ports}
+              />
+            </Suspense>
+          </ClientOnly>
+        </div>
+
+        {/* Right panel — forecast (ground only) */}
+        {mode === "ground" && forecast && (
+          <aside className="w-[280px] shrink-0 border-l border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll">
+            <div className="text-xs uppercase tracking-widest text-muted-foreground mb-3">7-day forecast</div>
+            <div className="space-y-1.5">
+              {forecast.time.map((day: string, i: number) => (
+                <div key={day} className="flex items-center justify-between rounded-md bg-card p-2.5 border border-border">
+                  <div>
+                    <div className="text-sm font-medium">
+                      {new Date(day).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">{WEATHER_LABELS[forecast.weatherCode[i]] ?? "—"}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-num text-sm">
+                      <span className="font-semibold">{Math.round(forecast.tempMax[i])}°</span>
+                      <span className="text-muted-foreground"> / {Math.round(forecast.tempMin[i])}°</span>
+                    </div>
+                    {forecast.precipitation[i] > 0 && (
+                      <div className="text-[10px] text-primary font-num">{forecast.precipitation[i].toFixed(1)}mm</div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </aside>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-md bg-card p-2.5 border border-border">
+      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="font-num text-base font-semibold mt-0.5">
+        {value} {sub && <span className="text-xs text-muted-foreground font-normal">{sub}</span>}
+      </div>
+    </div>
+  );
+}
