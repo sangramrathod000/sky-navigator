@@ -107,27 +107,86 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
         </CircleMarker>
       ))}
 
-      {mode === "aviation" && (airportData ?? AVIATION_STATIONS.map(a => ({ ...a, category: "VFR" }))).map((a) => (
+      {mode === "aviation" && (airportData ?? AVIATION_STATIONS.map(a => ({ ...a, category: "VFR" }))).map((a: any) => {
+        const ref = AVIATION_STATIONS.find((s) => s.icao === a.icao);
+        return (
+          <CircleMarker
+            key={a.icao}
+            center={[a.lat, a.lon]}
+            radius={9}
+            pathOptions={{
+              color: CATEGORY_COLORS[a.category] ?? "#22c55e",
+              fillColor: CATEGORY_COLORS[a.category] ?? "#22c55e",
+              fillOpacity: 0.9,
+              weight: 2,
+            }}
+            eventHandlers={{ click: () => onSelect({ lat: a.lat, lon: a.lon }) }}
+          >
+            <Popup>
+              <div className="font-display text-sm min-w-[180px]">
+                <div className="font-semibold">{a.icao} — {a.name}</div>
+                {ref?.city && <div className="text-xs opacity-70">{ref.city}</div>}
+                <div className="font-num mt-1">Category: <b>{a.category}</b></div>
+                {a.windSpeed != null && (
+                  <div className="font-num text-xs mt-0.5">Wind {Math.round(a.windSpeed)}kt · {Math.round(a.windDirection ?? 0)}°</div>
+                )}
+                {a.visibility != null && (
+                  <div className="font-num text-xs">Vis {a.visibility?.toFixed(1)}mi · Ceil {Math.round(a.ceiling ?? 0)}ft</div>
+                )}
+                {ref?.elevation != null && <div className="text-xs mt-1">Elev: {ref.elevation} ft AMSL</div>}
+                {ref?.runways && <div className="text-xs">Runways: {ref.runways.join(", ")}</div>}
+                {ref?.terminals && <div className="text-xs">Terminals: {ref.terminals.join(", ")}</div>}
+              </div>
+            </Popup>
+          </CircleMarker>
+        );
+      })}
+
+      {mode === "aviation" && INDIA_WAYPOINTS.map((w) => (
         <CircleMarker
-          key={a.icao}
-          center={[a.lat, a.lon]}
-          radius={9}
+          key={`wp-${w.ident}`}
+          center={[w.lat, w.lon]}
+          radius={5}
           pathOptions={{
-            color: CATEGORY_COLORS[a.category] ?? "#22c55e",
-            fillColor: CATEGORY_COLORS[a.category] ?? "#22c55e",
-            fillOpacity: 0.9,
+            color: w.type === "VOR" ? "#a78bfa" : "#64748b",
+            fillColor: w.type === "VOR" ? "#a78bfa" : "transparent",
+            fillOpacity: 0.6,
             weight: 2,
+            dashArray: w.type === "FIX" ? "2,2" : undefined,
           }}
-          eventHandlers={{ click: () => onSelect({ lat: a.lat, lon: a.lon }) }}
+          eventHandlers={{ click: () => onSelect({ lat: w.lat, lon: w.lon }) }}
         >
           <Popup>
-            <div className="font-display text-sm">
-              <div className="font-semibold">{a.icao} — {a.name}</div>
-              <div className="font-num mt-1">Category: {a.category}</div>
+            <div className="font-display text-xs">
+              <div className="font-semibold">{w.ident} <span className="opacity-60">({w.type})</span></div>
+              <div className="opacity-70">{w.name}</div>
             </div>
           </Popup>
         </CircleMarker>
       ))}
+
+      {mode === "aviation" && INDIA_HELIPADS.map((h) => (
+        <CircleMarker
+          key={`hp-${h.name}`}
+          center={[h.lat, h.lon]}
+          radius={6}
+          pathOptions={{
+            color: "#06b6d4",
+            fillColor: "#0e7490",
+            fillOpacity: 0.85,
+            weight: 2,
+          }}
+          eventHandlers={{ click: () => onSelect({ lat: h.lat, lon: h.lon }) }}
+        >
+          <Popup>
+            <div className="font-display text-xs">
+              <div className="font-semibold">🚁 {h.name}</div>
+              <div className="opacity-70">{h.city}</div>
+            </div>
+          </Popup>
+        </CircleMarker>
+      ))}
+
 
       {mode === "marine" && (portData ?? COASTAL_POINTS.map(p => ({ ...p, beaufort: 0, beaufortLabel: "Calm" }))).map((p) => (
         <CircleMarker
