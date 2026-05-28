@@ -2,10 +2,11 @@ import { useState, useEffect, lazy, Suspense } from "react";
 import { ClientOnly, Link } from "@tanstack/react-router";
 import { useServerFn as useSF } from "@tanstack/react-start";
 import { getGroundCurrent, getGroundForecast, getGroundGrid, getGroundAlerts, getAqi } from "@/lib/weather/ground.functions";
-import { getAirports, getWindsAloft, getCeiling } from "@/lib/weather/aviation.functions";
+import { getAirports, getWindsAloft, getCeiling, getAviationForecast } from "@/lib/weather/aviation.functions";
 import { getPorts, getWaves, getCyclones } from "@/lib/weather/marine.functions";
 import { geocode, reverseGeocode } from "@/lib/weather/geo.functions";
-import { INDIA_BOUNDS } from "@/lib/weather/config";
+import { INDIA_BOUNDS, AVIATION_STATIONS } from "@/lib/weather/config";
+
 import type { Mode } from "@/lib/weather/types";
 import { useUserKeys } from "@/lib/settings/apiKeys";
 import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
