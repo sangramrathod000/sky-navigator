@@ -105,7 +105,48 @@ export const getWindsAloft = createServerFn({ method: "GET" })
       mid: { speed: knToMs(c.wind_speed_120m ?? 0), direction: c.wind_direction_120m ?? 0 },
       high: { speed: knToMs(c.wind_speed_180m ?? 0), direction: c.wind_direction_180m ?? 0 },
       altitudes,
-    };
+  });
+
+const ALT_TO_PRESSURE: Record<number, number> = {
+  500: 1000, 1000: 975, 2000: 950, 3000: 925,
+  5000: 850, 8000: 750, 10000: 700,
+};
+
+const routeWindsSchema = z.object({
+  altitudeFt: z.number().int(),
+  legs: z.array(z.object({ lat: z.number(), lon: z.number() })).min(2).max(50),
+});
+
+export const getRouteWinds = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => routeWindsSchema.parse(d))
+  .handler(async ({ data }) => {
+    const hPa = ALT_TO_PRESSURE[data.altitudeFt] ?? 850;
+    // sample at midpoints of each leg
+    const mids: Array<{ lat: number; lon: number }> = [];
+    for (let i = 0; i < data.legs.length - 1; i++) {
+      const a = data.legs[i], b = data.legs[i + 1];
+      mids.push({ lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 });
+    }
+    if (mids.length === 0) return [];
+    const params = new URLSearchParams({
+      latitude: mids.map((m) => m.lat).join(","),
+      longitude: mids.map((m) => m.lon).join(","),
+      current: [`wind_speed_${hPa}hPa`, `wind_direction_${hPa}hPa`, `temperature_${hPa}hPa`].join(","),
+      wind_speed_unit: "kn",
+    });
+    const res = await fetch(`${OPEN_METEO}?${params}`);
+    if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
+    const j: any = await res.json();
+    const list = Array.isArray(j) ? j : [j];
+    return list.map((row: any) => {
+      const c = row?.current ?? {};
+      return {
+        speedKts: c[`wind_speed_${hPa}hPa`] ?? 0,
+        dirFromTrue: c[`wind_direction_${hPa}hPa`] ?? 0,
+        tempC: c[`temperature_${hPa}hPa`] ?? 0,
+      };
+    });
+  });
   });
 
 export const getCeiling = createServerFn({ method: "GET" })
