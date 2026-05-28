@@ -105,6 +105,7 @@ export const getWindsAloft = createServerFn({ method: "GET" })
       mid: { speed: knToMs(c.wind_speed_120m ?? 0), direction: c.wind_direction_120m ?? 0 },
       high: { speed: knToMs(c.wind_speed_180m ?? 0), direction: c.wind_direction_180m ?? 0 },
       altitudes,
+    };
   });
 
 const ALT_TO_PRESSURE: Record<number, number> = {
