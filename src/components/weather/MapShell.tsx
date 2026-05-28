@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
-import { MapContainer, TileLayer, Marker, CircleMarker, Popup, useMapEvents } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, CircleMarker, Popup, useMapEvents, LayersControl } from "react-leaflet";
+
 import { INDIA_BOUNDS, INDIA_CITIES, AVIATION_STATIONS, COASTAL_POINTS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
 
 import { interpolateColor, SCALES, type ScaleKey } from "@/lib/weather/scales";
@@ -26,7 +27,9 @@ interface Props {
   airportData?: Array<{ icao: string; name: string; lat: number; lon: number; category: string }>;
   portData?: Array<{ name: string; lat: number; lon: number; beaufort: number; beaufortLabel: string }>;
   googleMapsApiKey?: string;
+  owmApiKey?: string;
 }
+
 
 function formatDMS(value: number, isLat: boolean): string {
   const hemi = isLat ? (value >= 0 ? "N" : "S") : (value >= 0 ? "E" : "W");
@@ -56,9 +59,11 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 const BEAUFORT_COLORS = ["#22c55e","#22c55e","#22c55e","#22c55e","#eab308","#eab308","#f97316","#f97316","#ef4444","#ef4444","#a855f7","#a855f7","#a855f7"];
-
-export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData, googleMapsApiKey }: Props) {
+export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData, googleMapsApiKey, owmApiKey }: Props) {
   const useGoogle = Boolean(googleMapsApiKey);
+  const owm = (layer: string) =>
+    `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${encodeURIComponent(owmApiKey ?? "")}`;
+  const rainviewerNowcastTs = Math.floor(Date.now() / 600000) * 600; // 10-min bucket
   return (
     <MapContainer
       center={[INDIA_BOUNDS.centerLat, INDIA_BOUNDS.centerLon]}
@@ -70,18 +75,71 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
       zoomControl={true}
       attributionControl={true}
     >
-      {useGoogle ? (
-        <TileLayer
-          url={`https://mt{s}.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}&key=${encodeURIComponent(googleMapsApiKey!)}`}
-          subdomains={["0", "1", "2", "3"]}
-          attribution='&copy; Google &middot; Weather: Open-Meteo'
-        />
-      ) : (
-        <TileLayer
-          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-          attribution='&copy; OSM &copy; CARTO &middot; Weather: Open-Meteo'
-        />
-      )}
+      <LayersControl position="topright" collapsed={false}>
+        <LayersControl.BaseLayer checked={!useGoogle} name="Dark (Carto)">
+          <TileLayer
+            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+            attribution='&copy; OSM &copy; CARTO'
+          />
+        </LayersControl.BaseLayer>
+        <LayersControl.BaseLayer checked={useGoogle} name="Google Roads">
+          <TileLayer
+            url={`https://mt{s}.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}&key=${encodeURIComponent(googleMapsApiKey ?? "")}`}
+            subdomains={["0", "1", "2", "3"]}
+            attribution='&copy; Google'
+          />
+        </LayersControl.BaseLayer>
+        <LayersControl.BaseLayer name="Satellite (Esri)">
+          <TileLayer
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+            attribution='&copy; Esri'
+          />
+        </LayersControl.BaseLayer>
+
+        {/* Weather radar — free, no key */}
+        <LayersControl.Overlay name="🌧 Live radar (RainViewer)">
+          <TileLayer
+            url={`https://tilecache.rainviewer.com/v2/radar/${rainviewerNowcastTs}/256/{z}/{x}/{y}/2/1_1.png`}
+            opacity={0.7}
+            attribution='&copy; RainViewer'
+          />
+        </LayersControl.Overlay>
+        <LayersControl.Overlay name="🛰 Infrared satellite (RainViewer)">
+          <TileLayer
+            url={`https://tilecache.rainviewer.com/v2/satellite/${rainviewerNowcastTs}/256/{z}/{x}/{y}/0/0_0.png`}
+            opacity={0.6}
+            attribution='&copy; RainViewer'
+          />
+        </LayersControl.Overlay>
+
+        {/* OpenWeatherMap overlays — need free OWM key */}
+        {owmApiKey && (
+          <>
+            <LayersControl.Overlay name="💨 Wind (OWM)">
+              <TileLayer url={owm("wind_new")} opacity={0.6} attribution='&copy; OpenWeatherMap' />
+            </LayersControl.Overlay>
+            <LayersControl.Overlay name="🌡 Temperature (OWM)">
+              <TileLayer url={owm("temp_new")} opacity={0.6} attribution='&copy; OpenWeatherMap' />
+            </LayersControl.Overlay>
+            <LayersControl.Overlay name="☁ Clouds (OWM)">
+              <TileLayer url={owm("clouds_new")} opacity={0.6} attribution='&copy; OpenWeatherMap' />
+            </LayersControl.Overlay>
+            <LayersControl.Overlay name="🌧 Precipitation (OWM)">
+              <TileLayer url={owm("precipitation_new")} opacity={0.7} attribution='&copy; OpenWeatherMap' />
+            </LayersControl.Overlay>
+            <LayersControl.Overlay name="📊 Pressure (OWM)">
+              <TileLayer url={owm("pressure_new")} opacity={0.5} attribution='&copy; OpenWeatherMap' />
+            </LayersControl.Overlay>
+            <LayersControl.Overlay name="❄ Snow (OWM)">
+              <TileLayer url={owm("snow")} opacity={0.6} attribution='&copy; OpenWeatherMap' />
+            </LayersControl.Overlay>
+          </>
+        )}
+      </LayersControl>
+
+      <ClickHandler onSelect={onSelect} />
+
+
 
       <ClickHandler onSelect={onSelect} />
 

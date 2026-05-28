@@ -64,7 +64,19 @@ const FIELDS: KeyFieldDef[] = [
     feature: "Air quality (AQI)",
     fallback: "Open-Meteo AQI",
   },
+  {
+    id: "owmApiKey",
+    label: "OpenWeatherMap key",
+    description:
+      "Free OWM API key unlocks Windy-style overlay tiles on the map: wind, temperature, pressure, clouds, precipitation. RainViewer radar works without any key.",
+    helpUrl: "https://home.openweathermap.org/api_keys",
+    helpLabel: "Get a free key",
+    placeholder: "32-char OWM key",
+    feature: "Map weather overlays",
+    fallback: "RainViewer radar only",
+  },
 ];
+
 
 function SettingsPage() {
   const { keys, update, clearOne } = useApiKeysEditor();
