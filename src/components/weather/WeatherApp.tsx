@@ -26,6 +26,16 @@ const WEATHER_LABELS: Record<number, string> = {
   80: "Showers", 81: "Heavy showers", 82: "Violent showers", 95: "Thunderstorm", 96: "T-storm + hail", 99: "Severe T-storm",
 };
 
+function toDMS(value: number, isLat: boolean): string {
+  const hemi = isLat ? (value >= 0 ? "N" : "S") : (value >= 0 ? "E" : "W");
+  const abs = Math.abs(value);
+  const deg = Math.floor(abs);
+  const minFloat = (abs - deg) * 60;
+  const min = Math.floor(minFloat);
+  const sec = ((minFloat - min) * 60).toFixed(1);
+  return `${deg}°${String(min).padStart(2, "0")}′${sec.padStart(4, "0")}″ ${hemi}`;
+}
+
 export function WeatherApp({ mode }: { mode: Mode }) {
   const [selected, setSelected] = useState<{ lat: number; lon: number } | null>({
     lat: INDIA_BOUNDS.centerLat,
