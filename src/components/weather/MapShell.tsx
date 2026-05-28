@@ -322,6 +322,10 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
           </Popup>
         </Marker>
       )}
+
+      {routeWaypoints && routeWaypoints.length > 0 && (
+        <RouteLayer waypoints={routeWaypoints} currentPosition={livePosition ?? null} headingDeg={liveHeading ?? 0} />
+      )}
     </MapContainer>
   );
 }
