@@ -239,7 +239,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </div>
             <h1 className="text-2xl font-semibold tracking-tight">{placeName}</h1>
             <div className="text-xs font-num text-muted-foreground mt-0.5">
-              {selected ? `${selected.lat.toFixed(3)}°N, ${selected.lon.toFixed(3)}°E` : "—"}
+              {selected ? `${toDMS(selected.lat, true)}, ${toDMS(selected.lon, false)}` : "—"}
             </div>
           </div>
 
