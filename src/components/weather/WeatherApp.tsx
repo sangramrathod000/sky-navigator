@@ -48,8 +48,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [placeName, setPlaceName] = useState<string>("India");
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(false);
+  const [rightOpen, setRightOpen] = useState(false);
+  const [headerOpen, setHeaderOpen] = useState(false);
 
   const userKeys = useUserKeys();
 
