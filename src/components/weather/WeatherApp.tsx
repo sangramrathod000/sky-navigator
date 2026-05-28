@@ -381,9 +381,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         </div>
 
         {/* Right panel — forecast (ground only) */}
-        {mode === "ground" && forecast && (
-          <aside className="w-[280px] shrink-0 border-l border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll">
-            <div className="text-xs uppercase tracking-widest text-muted-foreground mb-3">7-day forecast</div>
+        {mode === "ground" && forecast && rightOpen && (
+          <aside className="w-[280px] shrink-0 border-l border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll relative">
+            <button
+              onClick={() => setRightOpen(false)}
+              title="Collapse panel"
+              className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-secondary text-muted-foreground hover:text-foreground transition z-10"
+            >
+              <PanelRightClose className="h-4 w-4" />
+            </button>
+            <div className="text-xs uppercase tracking-widest text-muted-foreground mb-3 pr-8">7-day forecast</div>
             <div className="space-y-1.5">
               {forecast.time.map((day: string, i: number) => (
                 <div key={day} className="flex items-center justify-between rounded-md bg-card p-2.5 border border-border">
