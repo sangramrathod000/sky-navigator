@@ -13,6 +13,11 @@ import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings,
 
 
 const MapShell = lazy(() => import("./MapShell"));
+const FlightPlanPanel = lazy(() => import("./FlightPlanPanel"));
+const LiveFlightHUD = lazy(() => import("./LiveFlightHUD"));
+
+import { useFlightPlan } from "@/lib/weather/flightPlan";
+import type { Pt } from "@/lib/weather/flightMath";
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
