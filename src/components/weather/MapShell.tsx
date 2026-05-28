@@ -62,7 +62,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 const BEAUFORT_COLORS = ["#22c55e","#22c55e","#22c55e","#22c55e","#eab308","#eab308","#f97316","#f97316","#ef4444","#ef4444","#a855f7","#a855f7","#a855f7"];
-export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData, googleMapsApiKey, owmApiKey }: Props) {
+export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData, googleMapsApiKey, owmApiKey, routeWaypoints, livePosition, liveHeading }: Props) {
   const useGoogle = Boolean(googleMapsApiKey);
   const owm = (layer: string) =>
     `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${encodeURIComponent(owmApiKey ?? "")}`;
