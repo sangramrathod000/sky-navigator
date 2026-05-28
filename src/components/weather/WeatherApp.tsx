@@ -7,7 +7,9 @@ import { getPorts, getWaves, getCyclones } from "@/lib/weather/marine.functions"
 import { geocode, reverseGeocode } from "@/lib/weather/geo.functions";
 import { INDIA_BOUNDS } from "@/lib/weather/config";
 import type { Mode } from "@/lib/weather/types";
-import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle } from "lucide-react";
+import { useUserKeys } from "@/lib/settings/apiKeys";
+import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings } from "lucide-react";
+
 
 const MapShell = lazy(() => import("./MapShell"));
 
@@ -35,6 +37,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [placeName, setPlaceName] = useState<string>("India");
+
+  const userKeys = useUserKeys();
 
   // Server fn wrappers
   const fetchGroundCurrent = useSF(getGroundCurrent);
@@ -68,14 +72,14 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   useEffect(() => {
     if (mode === "ground") {
       fetchGroundGrid().then(setCities).catch(console.error);
-      fetchAlerts().then(setAlerts).catch(console.error);
+      fetchAlerts({ data: { userKeys } }).then(setAlerts).catch(console.error);
     } else if (mode === "aviation") {
       fetchAirports().then(setAirports).catch(console.error);
     } else if (mode === "marine") {
       fetchPorts().then(setPorts).catch(console.error);
       fetchCyclones().then(setCyclones).catch(console.error);
     }
-  }, [mode]);
+  }, [mode, userKeys.imdApiKey, userKeys.imdApiBaseUrl]);
 
   // Load point data on selection change
   useEffect(() => {
@@ -84,24 +88,25 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     if (mode === "ground") {
       fetchGroundCurrent({ data: { lat, lon } }).then(setCurrent).catch(console.error);
       fetchGroundForecast({ data: { lat, lon } }).then(setForecast).catch(console.error);
-      fetchAqi({ data: { lat, lon } }).then(setAqi).catch(console.error);
+      fetchAqi({ data: { lat, lon, userKeys } }).then(setAqi).catch(console.error);
     } else if (mode === "aviation") {
       fetchWinds({ data: { lat, lon } }).then(setWinds).catch(console.error);
       fetchCeiling({ data: { lat, lon } }).then(setCeiling).catch(console.error);
     } else if (mode === "marine") {
       fetchWaves({ data: { lat, lon } }).then(setWaves).catch(console.error);
     }
-    fetchReverse({ data: { lat, lon } }).then((r) => r && setPlaceName(r.name || r.displayName.split(",")[0])).catch(() => {});
-  }, [selected, mode]);
+    fetchReverse({ data: { lat, lon, userKeys } }).then((r) => r && setPlaceName(r.name || r.displayName.split(",")[0])).catch(() => {});
+  }, [selected, mode, userKeys.googleMapsApiKey, userKeys.waqiToken]);
 
   const handleSearch = async (q: string) => {
     if (q.length < 2) { setResults([]); return; }
     setSearching(true);
     try {
-      const r = await fetchGeocode({ data: { q } });
+      const r = await fetchGeocode({ data: { q, userKeys } });
       setResults(r);
     } finally { setSearching(false); }
   };
+
 
   const handleGPS = () => {
     if (!navigator.geolocation) return;
@@ -192,7 +197,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />}
           My Location
         </button>
+
+        <Link
+          to="/settings"
+          title="API key settings"
+          className="flex items-center justify-center h-9 w-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground transition"
+        >
+          <Settings className="h-4 w-4" />
+        </Link>
       </header>
+
 
       {/* Alert banner */}
       {severeAlert && (
@@ -328,7 +342,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 cityData={cities}
                 airportData={airports}
                 portData={ports}
+                googleMapsApiKey={userKeys.googleMapsApiKey}
               />
+
             </Suspense>
           </ClientOnly>
         </div>

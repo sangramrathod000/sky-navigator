@@ -24,6 +24,7 @@ interface Props {
   cityData?: Array<{ name: string; lat: number; lon: number; temperature: number; windSpeed: number }>;
   airportData?: Array<{ icao: string; name: string; lat: number; lon: number; category: string }>;
   portData?: Array<{ name: string; lat: number; lon: number; beaufort: number; beaufortLabel: string }>;
+  googleMapsApiKey?: string;
 }
 
 function ClickHandler({ onSelect }: { onSelect: (p: { lat: number; lon: number }) => void }) {
@@ -44,7 +45,8 @@ const CATEGORY_COLORS: Record<string, string> = {
 
 const BEAUFORT_COLORS = ["#22c55e","#22c55e","#22c55e","#22c55e","#eab308","#eab308","#f97316","#f97316","#ef4444","#ef4444","#a855f7","#a855f7","#a855f7"];
 
-export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData }: Props) {
+export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData, googleMapsApiKey }: Props) {
+  const useGoogle = Boolean(googleMapsApiKey);
   return (
     <MapContainer
       center={[INDIA_BOUNDS.centerLat, INDIA_BOUNDS.centerLon]}
@@ -56,10 +58,19 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
       zoomControl={true}
       attributionControl={true}
     >
-      <TileLayer
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        attribution='&copy; OSM &copy; CARTO &middot; Weather: Open-Meteo'
-      />
+      {useGoogle ? (
+        <TileLayer
+          url={`https://mt{s}.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}&key=${encodeURIComponent(googleMapsApiKey!)}`}
+          subdomains={["0", "1", "2", "3"]}
+          attribution='&copy; Google &middot; Weather: Open-Meteo'
+        />
+      ) : (
+        <TileLayer
+          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+          attribution='&copy; OSM &copy; CARTO &middot; Weather: Open-Meteo'
+        />
+      )}
+
       <ClickHandler onSelect={onSelect} />
 
       {mode === "ground" && cityData?.map((c) => (

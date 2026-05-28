@@ -9,11 +9,17 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as MarineRouteImport } from './routes/marine'
 import { Route as GroundRouteImport } from './routes/ground'
 import { Route as AviationRouteImport } from './routes/aviation'
 import { Route as IndexRouteImport } from './routes/index'
 
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MarineRoute = MarineRouteImport.update({
   id: '/marine',
   path: '/marine',
@@ -40,12 +46,14 @@ export interface FileRoutesByFullPath {
   '/aviation': typeof AviationRoute
   '/ground': typeof GroundRoute
   '/marine': typeof MarineRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/aviation': typeof AviationRoute
   '/ground': typeof GroundRoute
   '/marine': typeof MarineRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,14 @@ export interface FileRoutesById {
   '/aviation': typeof AviationRoute
   '/ground': typeof GroundRoute
   '/marine': typeof MarineRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/aviation' | '/ground' | '/marine'
+  fullPaths: '/' | '/aviation' | '/ground' | '/marine' | '/settings'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/aviation' | '/ground' | '/marine'
-  id: '__root__' | '/' | '/aviation' | '/ground' | '/marine'
+  to: '/' | '/aviation' | '/ground' | '/marine' | '/settings'
+  id: '__root__' | '/' | '/aviation' | '/ground' | '/marine' | '/settings'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,10 +76,18 @@ export interface RootRouteChildren {
   AviationRoute: typeof AviationRoute
   GroundRoute: typeof GroundRoute
   MarineRoute: typeof MarineRoute
+  SettingsRoute: typeof SettingsRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/marine': {
       id: '/marine'
       path: '/marine'
@@ -107,6 +124,7 @@ const rootRouteChildren: RootRouteChildren = {
   AviationRoute: AviationRoute,
   GroundRoute: GroundRoute,
   MarineRoute: MarineRoute,
+  SettingsRoute: SettingsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
