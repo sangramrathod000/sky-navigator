@@ -28,6 +28,9 @@ interface Props {
   portData?: Array<{ name: string; lat: number; lon: number; beaufort: number; beaufortLabel: string }>;
   googleMapsApiKey?: string;
   owmApiKey?: string;
+  routeWaypoints?: Array<{ id: string; ident: string; name: string; lat: number; lon: number }>;
+  livePosition?: { lat: number; lon: number } | null;
+  liveHeading?: number;
 }
 
 
