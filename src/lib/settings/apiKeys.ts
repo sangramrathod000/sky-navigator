@@ -5,7 +5,9 @@ export interface UserApiKeys {
   imdApiBaseUrl?: string;
   googleMapsApiKey?: string;
   waqiToken?: string;
+  owmApiKey?: string;
 }
+
 
 const STORAGE_KEY = "wx.apiKeys";
 const EVENT_NAME = "wx-apikeys-change";
