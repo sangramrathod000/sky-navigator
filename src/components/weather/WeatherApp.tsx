@@ -352,18 +352,27 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
                 {winds && (
                   <div className="rounded-lg bg-card p-4 border border-border">
-                    <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Winds Aloft</div>
-                    {[
-                      ["Surface (10m)", winds.surface],
-                      ["Low (80m)", winds.low],
-                      ["Mid (120m)", winds.mid],
-                      ["High (180m)", winds.high],
-                    ].map(([label, w]: any) => (
-                      <div key={label} className="flex justify-between items-center py-1 border-b border-border/40 last:border-0">
-                        <span className="text-xs text-muted-foreground">{label}</span>
-                        <span className="font-num text-sm">{w.speed?.toFixed(1)} m/s · {Math.round(w.direction)}°</span>
-                      </div>
-                    ))}
+                    <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Winds Aloft (by altitude)</div>
+                    <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 gap-y-1 text-[11px] font-num">
+                      <div className="text-muted-foreground">ALT</div>
+                      <div className="text-muted-foreground">DIR</div>
+                      <div className="text-muted-foreground text-right">SPD</div>
+                      <div className="text-muted-foreground text-right">TEMP</div>
+                      {(winds.altitudes ?? []).map((a: any) => (
+                        <Fragment key={a.altitudeFt}>
+                          <div className="font-semibold">{a.altitudeFt.toLocaleString()}ft</div>
+                          <div className="flex items-center gap-1">
+                            <span
+                              className="inline-block"
+                              style={{ transform: `rotate(${a.direction}deg)` }}
+                            >↑</span>
+                            <span>{Math.round(a.direction)}°</span>
+                          </div>
+                          <div className="text-right">{Math.round(a.speed)}kt</div>
+                          <div className="text-right">{Math.round(a.temperature)}°C</div>
+                        </Fragment>
+                      ))}
+                    </div>
                   </div>
                 )}
                 {ceiling && (
