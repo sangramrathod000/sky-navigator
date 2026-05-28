@@ -25,7 +25,17 @@ interface Props {
   airportData?: Array<{ icao: string; name: string; lat: number; lon: number; category: string }>;
   portData?: Array<{ name: string; lat: number; lon: number; beaufort: number; beaufortLabel: string }>;
   googleMapsApiKey?: string;
+
+function formatDMS(value: number, isLat: boolean): string {
+  const hemi = isLat ? (value >= 0 ? "N" : "S") : (value >= 0 ? "E" : "W");
+  const abs = Math.abs(value);
+  const deg = Math.floor(abs);
+  const minFloat = (abs - deg) * 60;
+  const min = Math.floor(minFloat);
+  const sec = ((minFloat - min) * 60).toFixed(1);
+  return `${deg}°${String(min).padStart(2, "0")}′${sec.padStart(4, "0")}″ ${hemi}`;
 }
+
 
 function ClickHandler({ onSelect }: { onSelect: (p: { lat: number; lon: number }) => void }) {
   useMapEvents({
