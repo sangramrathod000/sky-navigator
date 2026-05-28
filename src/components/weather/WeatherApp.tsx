@@ -414,6 +414,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </div>
           </aside>
         )}
+        {mode === "ground" && forecast && !rightOpen && (
+          <button
+            onClick={() => setRightOpen(true)}
+            title="Open forecast"
+            className="absolute top-3 right-3 z-[500] h-9 w-9 flex items-center justify-center rounded-md bg-panel backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+          >
+            <PanelRightOpen className="h-4 w-4" />
+          </button>
+        )}
       </main>
     </div>
   );
