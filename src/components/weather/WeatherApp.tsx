@@ -294,34 +294,89 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </div>
           )}
 
-          {mode === "aviation" && (winds || ceiling) && (
-            <div className="space-y-4">
-              {winds && (
-                <div className="rounded-lg bg-card p-4 border border-border">
-                  <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Winds Aloft</div>
-                  {[
-                    ["Surface (10m)", winds.surface],
-                    ["Low (80m)", winds.low],
-                    ["Mid (120m)", winds.mid],
-                    ["High (180m)", winds.high],
-                  ].map(([label, w]: any) => (
-                    <div key={label} className="flex justify-between items-center py-1 border-b border-border/40 last:border-0">
-                      <span className="text-xs text-muted-foreground">{label}</span>
-                      <span className="font-num text-sm">{w.speed?.toFixed(1)} m/s · {Math.round(w.direction)}°</span>
+          {mode === "aviation" && (winds || ceiling) && (() => {
+            const nearAirport = selected
+              ? AVIATION_STATIONS.map((a) => ({
+                  a,
+                  d: Math.hypot(a.lat - selected.lat, a.lon - selected.lon),
+                })).sort((x, y) => x.d - y.d)[0]
+              : null;
+            const matched = airports.find((x: any) => nearAirport && x.icao === nearAirport.a.icao);
+            const showAirport = nearAirport && nearAirport.d < 0.3; // ~30km
+            return (
+              <div className="space-y-4">
+                {showAirport && nearAirport && (
+                  <div className="rounded-lg bg-card p-3 border border-border">
+                    <div className="flex items-center justify-between mb-1">
+                      <div>
+                        <div className="text-sm font-semibold">{nearAirport.a.icao} · {nearAirport.a.name}</div>
+                        <div className="text-[11px] text-muted-foreground">{nearAirport.a.city}</div>
+                      </div>
+                      {matched && (
+                        <span
+                          className="text-[10px] font-bold px-2 py-0.5 rounded"
+                          style={{ background: ({ VFR: "#22c55e", MVFR: "#3b82f6", IFR: "#ef4444", LIFR: "#a855f7" } as any)[matched.category] + "30", color: ({ VFR: "#22c55e", MVFR: "#3b82f6", IFR: "#ef4444", LIFR: "#a855f7" } as any)[matched.category] }}
+                        >
+                          {matched.category}
+                        </span>
+                      )}
                     </div>
-                  ))}
-                </div>
-              )}
-              {ceiling && (
-                <div className="grid grid-cols-2 gap-2">
-                  <Stat label="Visibility" value={`${(ceiling.visibility / 1000).toFixed(1)}`} sub="km" />
-                  <Stat label="Freezing Lvl" value={`${Math.round(ceiling.freezingLevel)}`} sub="m" />
-                  <Stat label="Clouds Low" value={`${Math.round(ceiling.cloudLow)}%`} />
-                  <Stat label="Dew Point" value={`${Math.round(ceiling.dewPoint)}°C`} />
-                </div>
-              )}
-            </div>
-          )}
+                    <div className="grid grid-cols-2 gap-1 text-[11px] font-num mt-2">
+                      <div>Elev: <b>{nearAirport.a.elevation ?? "—"}</b> ft</div>
+                      <div>Rwy: <b>{nearAirport.a.runways?.join(", ") ?? "—"}</b></div>
+                      <div className="col-span-2">Terminals: <b>{nearAirport.a.terminals?.join(", ") ?? "—"}</b></div>
+                      {matched && <div>Wind: <b>{Math.round(matched.windSpeed)}</b>kt @ {Math.round(matched.windDirection)}°</div>}
+                      {matched && <div>Vis: <b>{matched.visibility?.toFixed(1)}</b>mi</div>}
+                    </div>
+                  </div>
+                )}
+
+                {winds && (
+                  <div className="rounded-lg bg-card p-4 border border-border">
+                    <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Winds Aloft</div>
+                    {[
+                      ["Surface (10m)", winds.surface],
+                      ["Low (80m)", winds.low],
+                      ["Mid (120m)", winds.mid],
+                      ["High (180m)", winds.high],
+                    ].map(([label, w]: any) => (
+                      <div key={label} className="flex justify-between items-center py-1 border-b border-border/40 last:border-0">
+                        <span className="text-xs text-muted-foreground">{label}</span>
+                        <span className="font-num text-sm">{w.speed?.toFixed(1)} m/s · {Math.round(w.direction)}°</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {ceiling && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Stat label="Visibility" value={`${(ceiling.visibility / 1000).toFixed(1)}`} sub="km" />
+                    <Stat label="Freezing Lvl" value={`${Math.round(ceiling.freezingLevel)}`} sub="m" />
+                    <Stat label="Clouds Low" value={`${Math.round(ceiling.cloudLow)}%`} />
+                    <Stat label="Dew Point" value={`${Math.round(ceiling.dewPoint)}°C`} />
+                  </div>
+                )}
+
+                {avForecast && avForecast.length > 0 && (
+                  <div className="rounded-lg bg-card p-3 border border-border">
+                    <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Next 12 Hours</div>
+                    <div className="space-y-1 max-h-64 overflow-y-auto panel-scroll">
+                      {avForecast.map((f, i) => (
+                        <div key={i} className="flex items-center justify-between text-[11px] font-num border-b border-border/30 last:border-0 py-1">
+                          <span className="w-10 text-muted-foreground">{new Date(f.time).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+                          <span className="w-12">{Math.round(f.temperature)}°C</span>
+                          <span className="w-20">{Math.round(f.windSpeed)}kt {Math.round(f.windDirection)}°</span>
+                          <span className="w-14">{(f.visibility / 1609).toFixed(1)}mi</span>
+                          <span className="w-10 text-right" style={{ color: f.cloudLow > 60 ? "#ef4444" : f.cloudLow > 30 ? "#eab308" : "#22c55e" }}>{Math.round(f.cloudCover)}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+
 
           {mode === "marine" && waves && (
             <div className="space-y-4">
