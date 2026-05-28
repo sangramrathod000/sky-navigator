@@ -575,3 +575,87 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
     </div>
   );
 }
+
+const LEGENDS: Record<string, { label: string; unit: string; stops: Array<{ v: string; c: string }> }> = {
+  temp: {
+    label: "Temperature", unit: "°C",
+    stops: [
+      { v: "-20", c: "#3b4cca" }, { v: "0", c: "#22d3ee" }, { v: "15", c: "#22c55e" },
+      { v: "25", c: "#eab308" }, { v: "35", c: "#f97316" }, { v: "45", c: "#ef4444" },
+    ],
+  },
+  wind: {
+    label: "Wind speed", unit: "kt",
+    stops: [
+      { v: "0", c: "#1e3a8a" }, { v: "10", c: "#3b82f6" }, { v: "20", c: "#22c55e" },
+      { v: "30", c: "#eab308" }, { v: "40", c: "#f97316" }, { v: "60+", c: "#ef4444" },
+    ],
+  },
+  precip: {
+    label: "Precipitation", unit: "mm/h",
+    stops: [
+      { v: "0.1", c: "#bae6fd" }, { v: "1", c: "#38bdf8" }, { v: "5", c: "#0ea5e9" },
+      { v: "15", c: "#1e40af" }, { v: "30+", c: "#7e22ce" },
+    ],
+  },
+  clouds: {
+    label: "Cloud cover", unit: "%",
+    stops: [
+      { v: "20", c: "#e2e8f0" }, { v: "50", c: "#94a3b8" }, { v: "80", c: "#475569" }, { v: "100", c: "#1e293b" },
+    ],
+  },
+  pressure: {
+    label: "Pressure", unit: "hPa",
+    stops: [
+      { v: "980", c: "#7e22ce" }, { v: "1000", c: "#3b82f6" }, { v: "1013", c: "#22c55e" },
+      { v: "1025", c: "#eab308" }, { v: "1040", c: "#ef4444" },
+    ],
+  },
+};
+
+function MapLegend() {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState<keyof typeof LEGENDS>("temp");
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        title="Show legend"
+        className="absolute bottom-3 right-3 z-[500] h-9 px-3 flex items-center gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition text-xs font-semibold"
+      >
+        🎚 Legend
+      </button>
+    );
+  }
+  const cur = LEGENDS[active];
+  return (
+    <div className="absolute bottom-3 right-3 z-[500] w-[240px] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg p-3 text-xs">
+      <div className="flex items-center justify-between mb-2">
+        <span className="font-semibold">Layer legend</span>
+        <button onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground">✕</button>
+      </div>
+      <div className="flex flex-wrap gap-1 mb-2">
+        {(Object.keys(LEGENDS) as Array<keyof typeof LEGENDS>).map((k) => (
+          <button
+            key={k}
+            onClick={() => setActive(k)}
+            className={`px-2 py-0.5 rounded text-[10px] uppercase tracking-wider transition ${
+              k === active ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {LEGENDS[k].label.split(" ")[0]}
+          </button>
+        ))}
+      </div>
+      <div className="font-medium mb-1">{cur.label} <span className="text-muted-foreground font-normal">({cur.unit})</span></div>
+      <div className="flex h-3 rounded overflow-hidden">
+        {cur.stops.map((s, i) => (
+          <div key={i} className="flex-1" style={{ background: s.c }} />
+        ))}
+      </div>
+      <div className="flex justify-between mt-1 font-num text-[10px] text-muted-foreground">
+        {cur.stops.map((s, i) => <span key={i}>{s.v}</span>)}
+      </div>
+    </div>
+  );
+}
