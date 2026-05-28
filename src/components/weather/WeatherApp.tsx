@@ -57,6 +57,33 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [rightOpen, setRightOpen] = useState(false);
   const [headerOpen, setHeaderOpen] = useState(false);
 
+  // Flight planning state
+  const fp = useFlightPlan();
+  const [fpOpen, setFpOpen] = useState(false);
+  const [fpPickMode, setFpPickMode] = useState(false);
+  const [liveMode, setLiveMode] = useState(false);
+  const [livePos, setLivePos] = useState<Pt | null>(null);
+  const [liveHdg, setLiveHdg] = useState(0);
+  const fetchRouteWinds = useSF(getRouteWinds);
+
+  // Fetch winds for each leg whenever route or cruise alt changes
+  useEffect(() => {
+    if (fp.waypoints.length < 2) return;
+    fetchRouteWinds({
+      data: {
+        altitudeFt: fp.cruiseAltFt,
+        legs: fp.waypoints.map((w) => ({ lat: w.lat, lon: w.lon })),
+      },
+    })
+      .then((rows) => {
+        const map: Record<number, { speedKts: number; dirFromTrue: number; tempC: number }> = {};
+        rows.forEach((r: any, i: number) => { map[i] = r; });
+        fp.setLegWinds(map);
+      })
+      .catch(console.error);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fp.waypoints, fp.cruiseAltFt]);
+
   const userKeys = useUserKeys();
 
   // Server fn wrappers
