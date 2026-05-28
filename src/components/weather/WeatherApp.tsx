@@ -516,7 +516,6 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           {/* Layer legend overlay */}
           <MapLegend />
         </div>
-        </div>
 
         {/* Right panel — forecast (ground only) */}
         {mode === "ground" && forecast && rightOpen && (
