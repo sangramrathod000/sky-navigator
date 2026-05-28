@@ -235,6 +235,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <Settings className="h-4 w-4" />
         </Link>
       </header>
+      )}
+      {!headerOpen && (
+        <button
+          onClick={() => setHeaderOpen(true)}
+          title="Show top bar"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-[1100] h-9 w-9 flex items-center justify-center rounded-md bg-panel backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+      )}
 
 
       {/* Alert banner */}
