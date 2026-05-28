@@ -197,7 +197,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />}
           My Location
         </button>
+
+        <Link
+          to="/settings"
+          title="API key settings"
+          className="flex items-center justify-center h-9 w-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground transition"
+        >
+          <Settings className="h-4 w-4" />
+        </Link>
       </header>
+
 
       {/* Alert banner */}
       {severeAlert && (
@@ -333,7 +342,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 cityData={cities}
                 airportData={airports}
                 portData={ports}
+                googleMapsApiKey={userKeys.googleMapsApiKey}
               />
+
             </Suspense>
           </ClientOnly>
         </div>
