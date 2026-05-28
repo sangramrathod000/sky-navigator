@@ -150,7 +150,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   return (
     <div className="flex flex-col h-screen w-screen bg-background text-foreground overflow-hidden">
       {/* Top bar */}
+      {headerOpen && (
       <header className="flex items-center gap-3 px-4 h-14 border-b border-border bg-panel backdrop-blur-md z-[1000]">
+        <button
+          onClick={() => setHeaderOpen(false)}
+          title="Hide top bar"
+          className="flex items-center justify-center h-9 w-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground transition shrink-0"
+        >
+          <X className="h-4 w-4" />
+        </button>
         <div className="flex items-center gap-2 mr-4">
           <div className="flex h-8 w-8 items-center justify-center rounded-md bg-gradient-to-br from-saffron via-white to-india-green">
             <Cloud className="h-4 w-4 text-slate-900" />
