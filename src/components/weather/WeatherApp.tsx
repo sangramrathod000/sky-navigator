@@ -465,9 +465,57 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 owmApiKey={userKeys.owmApiKey}
 
               />
-
             </Suspense>
           </ClientOnly>
+
+          {/* Selected point info overlay */}
+          {selected && (
+            <div className="absolute bottom-3 left-3 z-[500] max-w-[280px] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg p-3 text-xs">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-semibold truncate pr-2">📍 {placeName}</span>
+                <span className="text-[10px] font-num text-muted-foreground">
+                  {selected.lat.toFixed(3)}, {selected.lon.toFixed(3)}
+                </span>
+              </div>
+              {mode === "ground" && current && (
+                <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
+                  <div>🌡 {Math.round(current.temperature)}°C</div>
+                  <div>💨 {current.windSpeed?.toFixed(1)} m/s · {Math.round(current.windDirection)}°</div>
+                  <div>💧 {Math.round(current.humidity)}%</div>
+                  <div>📊 {Math.round(current.pressure)} hPa</div>
+                  <div>☁ {Math.round(current.cloudCover)}%</div>
+                  <div>👁 {(current.visibility / 1000).toFixed(1)} km</div>
+                </div>
+              )}
+              {mode === "aviation" && winds?.altitudes && (
+                <div className="space-y-0.5 font-num">
+                  <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 text-[10px] text-muted-foreground uppercase">
+                    <span>Alt</span><span>Dir</span><span className="text-right">Spd</span><span className="text-right">T</span>
+                  </div>
+                  {winds.altitudes.map((a: any) => (
+                    <div key={a.altitudeFt} className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2">
+                      <span className="font-semibold">{a.altitudeFt.toLocaleString()}ft</span>
+                      <span>{Math.round(a.direction)}°</span>
+                      <span className="text-right">{Math.round(a.speed)}kt</span>
+                      <span className="text-right">{Math.round(a.temperature)}°</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {mode === "marine" && waves && (
+                <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
+                  <div>🌊 {waves.waveHeight?.toFixed(1)} m</div>
+                  <div>↗ {Math.round(waves.waveDirection)}°</div>
+                  <div>⏱ {waves.wavePeriod?.toFixed(1)} s</div>
+                  <div>🌡 {waves.sst?.toFixed(1)}°C</div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Layer legend overlay */}
+          <MapLegend />
+        </div>
         </div>
 
         {/* Right panel — forecast (ground only) */}
