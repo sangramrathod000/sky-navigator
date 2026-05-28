@@ -8,7 +8,7 @@ import { geocode, reverseGeocode } from "@/lib/weather/geo.functions";
 import { INDIA_BOUNDS } from "@/lib/weather/config";
 import type { Mode } from "@/lib/weather/types";
 import { useUserKeys } from "@/lib/settings/apiKeys";
-import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings } from "lucide-react";
+import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 
 
 const MapShell = lazy(() => import("./MapShell"));
@@ -47,6 +47,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [placeName, setPlaceName] = useState<string>("India");
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
 
   const userKeys = useUserKeys();
 
@@ -231,7 +233,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       {/* Main */}
       <main className="flex-1 flex relative min-h-0">
         {/* Left sidebar */}
-        <aside className="w-[320px] shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600">
+        {leftOpen && (
+        <aside className="w-[320px] shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600 relative">
+          <button
+            onClick={() => setLeftOpen(false)}
+            title="Collapse panel"
+            className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-secondary text-muted-foreground hover:text-foreground transition z-10"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
           <div className="mb-4">
             <div className="flex items-center gap-2 mb-1">
               <ModeIcon className="h-4 w-4" style={{ color: MODE_META[mode].color }} />
@@ -340,6 +350,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </div>
           )}
         </aside>
+        )}
+        {!leftOpen && (
+          <button
+            onClick={() => setLeftOpen(true)}
+            title="Open panel"
+            className="absolute top-3 left-3 z-[500] h-9 w-9 flex items-center justify-center rounded-md bg-panel backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        )}
 
         {/* Map */}
         <div className="flex-1 relative">
@@ -361,9 +381,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         </div>
 
         {/* Right panel — forecast (ground only) */}
-        {mode === "ground" && forecast && (
-          <aside className="w-[280px] shrink-0 border-l border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll">
-            <div className="text-xs uppercase tracking-widest text-muted-foreground mb-3">7-day forecast</div>
+        {mode === "ground" && forecast && rightOpen && (
+          <aside className="w-[280px] shrink-0 border-l border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll relative">
+            <button
+              onClick={() => setRightOpen(false)}
+              title="Collapse panel"
+              className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-secondary text-muted-foreground hover:text-foreground transition z-10"
+            >
+              <PanelRightClose className="h-4 w-4" />
+            </button>
+            <div className="text-xs uppercase tracking-widest text-muted-foreground mb-3 pr-8">7-day forecast</div>
             <div className="space-y-1.5">
               {forecast.time.map((day: string, i: number) => (
                 <div key={day} className="flex items-center justify-between rounded-md bg-card p-2.5 border border-border">
@@ -386,6 +413,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               ))}
             </div>
           </aside>
+        )}
+        {mode === "ground" && forecast && !rightOpen && (
+          <button
+            onClick={() => setRightOpen(true)}
+            title="Open forecast"
+            className="absolute top-3 right-3 z-[500] h-9 w-9 flex items-center justify-center rounded-md bg-panel backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+          >
+            <PanelRightOpen className="h-4 w-4" />
+          </button>
         )}
       </main>
     </div>
