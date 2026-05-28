@@ -16,6 +16,46 @@ const latLonSchema = z.object({
 const OPEN_METEO = "https://api.open-meteo.com/v1/forecast";
 const AVWX_BASE = "https://aviationweather.gov/api/data";
 
+export const getAviationForecast = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => latLonSchema.parse(d))
+  .handler(async ({ data }) => {
+    const params = new URLSearchParams({
+      latitude: String(data.lat),
+      longitude: String(data.lon),
+      hourly: [
+        "temperature_2m",
+        "wind_speed_10m",
+        "wind_direction_10m",
+        "wind_gusts_10m",
+        "visibility",
+        "cloud_cover",
+        "cloud_cover_low",
+        "precipitation",
+        "weather_code",
+      ].join(","),
+      wind_speed_unit: "kn",
+      forecast_hours: "12",
+    });
+    const res = await fetch(`${OPEN_METEO}?${params}`);
+    if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
+    const j: any = await res.json();
+    const h = j.hourly ?? {};
+    const times: string[] = h.time ?? [];
+    return times.map((t: string, i: number) => ({
+      time: t,
+      temperature: h.temperature_2m?.[i] ?? 0,
+      windSpeed: h.wind_speed_10m?.[i] ?? 0,
+      windDirection: h.wind_direction_10m?.[i] ?? 0,
+      windGust: h.wind_gusts_10m?.[i] ?? 0,
+      visibility: h.visibility?.[i] ?? 0,
+      cloudCover: h.cloud_cover?.[i] ?? 0,
+      cloudLow: h.cloud_cover_low?.[i] ?? 0,
+      precipitation: h.precipitation?.[i] ?? 0,
+      weatherCode: h.weather_code?.[i] ?? 0,
+    }));
+  });
+
+
 export const getWindsAloft = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => latLonSchema.parse(d))
   .handler(async ({ data }): Promise<WindsAloft> => {

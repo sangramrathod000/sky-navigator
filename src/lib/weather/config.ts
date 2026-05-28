@@ -70,33 +70,91 @@ export interface AirportRef {
   name: string;
   lat: number;
   lon: number;
+  city?: string;
+  elevation?: number; // ft AMSL
+  runways?: string[];
+  terminals?: string[];
 }
 
 export const AVIATION_STATIONS: AirportRef[] = [
-  { icao: "VIDP", name: "Delhi IGI", lat: 28.5562, lon: 77.1 },
-  { icao: "VABB", name: "Mumbai CSIA", lat: 19.0896, lon: 72.8656 },
-  { icao: "VOMM", name: "Chennai", lat: 12.99, lon: 80.1693 },
-  { icao: "VECC", name: "Kolkata", lat: 22.6546, lon: 88.4467 },
-  { icao: "VOBL", name: "Bangalore Kempegowda", lat: 13.1986, lon: 77.7066 },
-  { icao: "VOHS", name: "Hyderabad Shamshabad", lat: 17.2403, lon: 78.4294 },
-  { icao: "VAAH", name: "Ahmedabad", lat: 23.0772, lon: 72.6347 },
-  { icao: "VOCI", name: "Kochi", lat: 10.152, lon: 76.4019 },
-  { icao: "VOTV", name: "Trivandrum", lat: 8.4821, lon: 76.92 },
-  { icao: "VAPO", name: "Pune", lat: 18.5821, lon: 73.9197 },
-  { icao: "VEGT", name: "Guwahati", lat: 26.1061, lon: 91.5859 },
-  { icao: "VEBS", name: "Bhubaneswar", lat: 20.2444, lon: 85.8178 },
-  { icao: "VOTR", name: "Tiruchirappalli", lat: 10.7654, lon: 78.7097 },
-  { icao: "VIJP", name: "Jaipur", lat: 26.8242, lon: 75.8122 },
-  { icao: "VILK", name: "Lucknow", lat: 26.7606, lon: 80.8893 },
-  { icao: "VOML", name: "Mangalore", lat: 12.9613, lon: 74.89 },
-  { icao: "VEPT", name: "Patna", lat: 25.591, lon: 85.088 },
-  { icao: "VANP", name: "Nagpur", lat: 21.0922, lon: 79.0472 },
-  { icao: "VIAR", name: "Amritsar", lat: 31.7096, lon: 74.7973 },
-  { icao: "VOGO", name: "Goa Dabolim", lat: 15.3808, lon: 73.8314 },
-  { icao: "VEPB", name: "Port Blair", lat: 11.6412, lon: 92.7297 },
-  { icao: "VISR", name: "Srinagar", lat: 33.9871, lon: 74.7742 },
-  { icao: "VILD", name: "Ludhiana", lat: 30.8547, lon: 75.9526 },
+  { icao: "VIDP", name: "Delhi IGI", city: "Delhi", lat: 28.5562, lon: 77.1, elevation: 777, runways: ["10/28", "11R/29L", "11L/29R"], terminals: ["T1", "T2", "T3"] },
+  { icao: "VABB", name: "Mumbai CSIA", city: "Mumbai", lat: 19.0896, lon: 72.8656, elevation: 39, runways: ["09/27", "14/32"], terminals: ["T1", "T2"] },
+  { icao: "VOMM", name: "Chennai", city: "Chennai", lat: 12.99, lon: 80.1693, elevation: 52, runways: ["07/25", "12/30"], terminals: ["T1", "T2", "T3", "T4"] },
+  { icao: "VECC", name: "Kolkata NSCBI", city: "Kolkata", lat: 22.6546, lon: 88.4467, elevation: 17, runways: ["01L/19R", "01R/19L"], terminals: ["Integrated"] },
+  { icao: "VOBL", name: "Bangalore Kempegowda", city: "Bangalore", lat: 13.1986, lon: 77.7066, elevation: 3000, runways: ["09L/27R", "09R/27L"], terminals: ["T1", "T2"] },
+  { icao: "VOHS", name: "Hyderabad Shamshabad", city: "Hyderabad", lat: 17.2403, lon: 78.4294, elevation: 2024, runways: ["09L/27R", "09R/27L"], terminals: ["Integrated"] },
+  { icao: "VAAH", name: "Ahmedabad SVPI", city: "Ahmedabad", lat: 23.0772, lon: 72.6347, elevation: 189, runways: ["05/23"], terminals: ["T1", "T2"] },
+  { icao: "VOCI", name: "Kochi CIAL", city: "Kochi", lat: 10.152, lon: 76.4019, elevation: 30, runways: ["09/27"], terminals: ["T1", "T2", "T3"] },
+  { icao: "VOTV", name: "Trivandrum", city: "Thiruvananthapuram", lat: 8.4821, lon: 76.92, elevation: 15, runways: ["14/32"], terminals: ["T1", "T2"] },
+  { icao: "VAPO", name: "Pune", city: "Pune", lat: 18.5821, lon: 73.9197, elevation: 1942, runways: ["10/28"], terminals: ["Integrated"] },
+  { icao: "VEGT", name: "Guwahati LGBI", city: "Guwahati", lat: 26.1061, lon: 91.5859, elevation: 162, runways: ["02/20"], terminals: ["Integrated"] },
+  { icao: "VEBS", name: "Bhubaneswar", city: "Bhubaneswar", lat: 20.2444, lon: 85.8178, elevation: 138, runways: ["14/32"], terminals: ["T1", "T2"] },
+  { icao: "VOTR", name: "Tiruchirappalli", city: "Trichy", lat: 10.7654, lon: 78.7097, elevation: 288, runways: ["09/27"], terminals: ["Integrated"] },
+  { icao: "VIJP", name: "Jaipur", city: "Jaipur", lat: 26.8242, lon: 75.8122, elevation: 1263, runways: ["09/27"], terminals: ["T1", "T2"] },
+  { icao: "VILK", name: "Lucknow CCS", city: "Lucknow", lat: 26.7606, lon: 80.8893, elevation: 410, runways: ["09/27"], terminals: ["T1", "T2"] },
+  { icao: "VOML", name: "Mangalore", city: "Mangalore", lat: 12.9613, lon: 74.89, elevation: 337, runways: ["09/27"], terminals: ["Integrated"] },
+  { icao: "VEPT", name: "Patna JP", city: "Patna", lat: 25.591, lon: 85.088, elevation: 170, runways: ["07/25"], terminals: ["Integrated"] },
+  { icao: "VANP", name: "Nagpur BAB", city: "Nagpur", lat: 21.0922, lon: 79.0472, elevation: 1033, runways: ["14/32"], terminals: ["Integrated"] },
+  { icao: "VIAR", name: "Amritsar SGRDJI", city: "Amritsar", lat: 31.7096, lon: 74.7973, elevation: 756, runways: ["16/34"], terminals: ["Integrated"] },
+  { icao: "VOGO", name: "Goa Dabolim", city: "Goa", lat: 15.3808, lon: 73.8314, elevation: 150, runways: ["08/26"], terminals: ["Integrated"] },
+  { icao: "VEPB", name: "Port Blair VSI", city: "Port Blair", lat: 11.6412, lon: 92.7297, elevation: 14, runways: ["04/22"], terminals: ["Integrated"] },
+  { icao: "VISR", name: "Srinagar SXR", city: "Srinagar", lat: 33.9871, lon: 74.7742, elevation: 5429, runways: ["13/31"], terminals: ["Integrated"] },
+  { icao: "VILD", name: "Ludhiana", city: "Ludhiana", lat: 30.8547, lon: 75.9526, elevation: 833, runways: ["10/28"], terminals: ["Integrated"] },
 ];
+
+export interface WaypointRef {
+  ident: string;
+  name: string;
+  type: "VOR" | "FIX" | "NDB";
+  lat: number;
+  lon: number;
+}
+
+// Major Indian airway waypoints / VORs
+export const INDIA_WAYPOINTS: WaypointRef[] = [
+  { ident: "DPN", name: "Delhi VOR", type: "VOR", lat: 28.5662, lon: 77.1031 },
+  { ident: "BBB", name: "Mumbai VOR", type: "VOR", lat: 19.0887, lon: 72.8679 },
+  { ident: "MMV", name: "Chennai VOR", type: "VOR", lat: 12.9942, lon: 80.1803 },
+  { ident: "CEA", name: "Kolkata VOR", type: "VOR", lat: 22.6541, lon: 88.4475 },
+  { ident: "BIA", name: "Bangalore VOR", type: "VOR", lat: 13.2031, lon: 77.7064 },
+  { ident: "HYD", name: "Hyderabad VOR", type: "VOR", lat: 17.2511, lon: 78.4292 },
+  { ident: "AAE", name: "Ahmedabad VOR", type: "VOR", lat: 23.0769, lon: 72.6342 },
+  { ident: "NAG", name: "Nagpur VOR", type: "VOR", lat: 21.0922, lon: 79.0472 },
+  { ident: "GOI", name: "Goa VOR", type: "VOR", lat: 15.3808, lon: 73.8314 },
+  { ident: "BHO", name: "Bhopal VOR", type: "VOR", lat: 23.2875, lon: 77.3374 },
+  { ident: "TULNA", name: "TULNA FIX", type: "FIX", lat: 23.0, lon: 75.0 },
+  { ident: "PARAR", name: "PARAR FIX", type: "FIX", lat: 20.5, lon: 80.0 },
+  { ident: "ASLUM", name: "ASLUM FIX", type: "FIX", lat: 16.0, lon: 76.0 },
+  { ident: "RIXEN", name: "RIXEN FIX", type: "FIX", lat: 26.0, lon: 82.0 },
+  { ident: "ELGAL", name: "ELGAL FIX", type: "FIX", lat: 11.5, lon: 79.5 },
+  { ident: "GUNIP", name: "GUNIP FIX", type: "FIX", lat: 18.5, lon: 73.5 },
+];
+
+export interface HelipadRef {
+  name: string;
+  city: string;
+  lat: number;
+  lon: number;
+}
+
+export const INDIA_HELIPADS: HelipadRef[] = [
+  { name: "Juhu Aerodrome (HLP)", city: "Mumbai", lat: 19.0975, lon: 72.8347 },
+  { name: "AIIMS Helipad", city: "Delhi", lat: 28.5672, lon: 77.2100 },
+  { name: "Rashtrapati Bhavan", city: "Delhi", lat: 28.6143, lon: 77.1996 },
+  { name: "Mantralaya Helipad", city: "Mumbai", lat: 18.9252, lon: 72.8328 },
+  { name: "Bandra Kurla Complex", city: "Mumbai", lat: 19.0686, lon: 72.8688 },
+  { name: "HAL Old Airport", city: "Bangalore", lat: 12.9499, lon: 77.6681 },
+  { name: "Begumpet Helipad", city: "Hyderabad", lat: 17.4531, lon: 78.4673 },
+  { name: "Race Course Helipad", city: "Chennai", lat: 13.0640, lon: 80.2300 },
+  { name: "Behala Flying Club", city: "Kolkata", lat: 22.5009, lon: 88.3147 },
+  { name: "Kedarnath Helipad", city: "Kedarnath", lat: 30.7350, lon: 79.0670 },
+  { name: "Vaishno Devi (Sanjichhat)", city: "Katra", lat: 33.0530, lon: 74.9450 },
+  { name: "Tirupati Helipad", city: "Tirumala", lat: 13.6750, lon: 79.3500 },
+  { name: "Pawan Hans Rohini", city: "Delhi", lat: 28.7400, lon: 77.0700 },
+  { name: "Sahar Helipad", city: "Mumbai", lat: 19.1100, lon: 72.8650 },
+  { name: "ONGC Sagar Samrat", city: "Mumbai High", lat: 19.4500, lon: 71.4500 },
+];
+
 
 export interface PortRef {
   name: string;
