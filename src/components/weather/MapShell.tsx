@@ -27,7 +27,9 @@ interface Props {
   airportData?: Array<{ icao: string; name: string; lat: number; lon: number; category: string }>;
   portData?: Array<{ name: string; lat: number; lon: number; beaufort: number; beaufortLabel: string }>;
   googleMapsApiKey?: string;
+  owmApiKey?: string;
 }
+
 
 function formatDMS(value: number, isLat: boolean): string {
   const hemi = isLat ? (value >= 0 ? "N" : "S") : (value >= 0 ? "E" : "W");
