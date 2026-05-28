@@ -350,6 +350,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </div>
           )}
         </aside>
+        )}
+        {!leftOpen && (
+          <button
+            onClick={() => setLeftOpen(true)}
+            title="Open panel"
+            className="absolute top-3 left-3 z-[500] h-9 w-9 flex items-center justify-center rounded-md bg-panel backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        )}
 
         {/* Map */}
         <div className="flex-1 relative">
