@@ -80,6 +80,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [winds, setWinds] = useState<any>(null);
   const [ceiling, setCeiling] = useState<any>(null);
   const [waves, setWaves] = useState<any>(null);
+  const [avForecast, setAvForecast] = useState<any[] | null>(null);
+
   const [alerts, setAlerts] = useState<any[]>([]);
   const [cyclones, setCyclones] = useState<any[]>([]);
 
