@@ -1,0 +1,200 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { Pause, Play, RotateCcw, X } from "lucide-react";
+import { haversineNm, initialBearing, interpolate, formatHM, type Pt } from "@/lib/weather/flightMath";
+import type { UseFlightPlan, ComputedLeg } from "@/lib/weather/flightPlan";
+import type { Aircraft } from "@/lib/weather/aircraft";
+
+interface Props {
+  fp: UseFlightPlan;
+  onPosition: (p: Pt | null, headingDeg: number) => void;
+  onExit: () => void;
+}
+
+export default function LiveFlightHUD({ fp, onPosition, onExit }: Props) {
+  const { legs, aircraft, cruiseAltFt, totals } = fp;
+  const [legIdx, setLegIdx] = useState(0);
+  const [legFrac, setLegFrac] = useState(0); // 0..1 along current leg
+  const [running, setRunning] = useState(true);
+  const [speedMult, setSpeedMult] = useState(60); // simulated time multiplier
+  const lastTickRef = useRef<number>(0);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!running) {
+      lastTickRef.current = 0;
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      return;
+    }
+    const tick = (now: number) => {
+      if (!lastTickRef.current) lastTickRef.current = now;
+      const dtSec = (now - lastTickRef.current) / 1000;
+      lastTickRef.current = now;
+      // simulated hours elapsed this frame
+      const dtHours = (dtSec * speedMult) / 3600;
+      setLegIdx((curIdx) => {
+        setLegFrac((curFrac) => {
+          let idx = curIdx;
+          let frac = curFrac;
+          let remaining = dtHours;
+          while (remaining > 0 && idx < legs.length) {
+            const leg = legs[idx];
+            const legHoursLeft = leg.eteHours * (1 - frac);
+            if (remaining < legHoursLeft) {
+              frac += remaining / leg.eteHours;
+              remaining = 0;
+            } else {
+              remaining -= legHoursLeft;
+              idx += 1;
+              frac = 0;
+            }
+          }
+          if (idx >= legs.length) {
+            // flight complete
+            setRunning(false);
+            return 1;
+          }
+          // schedule next idx
+          if (idx !== curIdx) queueMicrotask(() => setLegIdx(idx));
+          return frac;
+        });
+        return curIdx;
+      });
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [running, speedMult, legs]);
+
+  // Compute current position and report up
+  const safeIdx = Math.min(legIdx, Math.max(0, legs.length - 1));
+  const curLeg: ComputedLeg | undefined = legs[safeIdx];
+  let pos: Pt | null = null;
+  let heading = 0;
+  let distRemainingLeg = 0;
+  if (curLeg) {
+    pos = interpolate(curLeg.from, curLeg.to, Math.min(1, legFrac));
+    heading = initialBearing(pos, curLeg.to);
+    distRemainingLeg = curLeg.distanceNm * (1 - legFrac);
+  }
+  useEffect(() => {
+    onPosition(pos, heading);
+    return () => onPosition(null, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pos?.lat, pos?.lon, heading]);
+
+  // Elapsed and remaining
+  const elapsedH = legs.slice(0, safeIdx).reduce((s, l) => s + l.eteHours, 0) + (curLeg ? curLeg.eteHours * legFrac : 0);
+  const remainingH = Math.max(0, totals.eteH - elapsedH);
+  const fuelUsed = legs.slice(0, safeIdx).reduce((s, l) => s + l.fuelGal, 0) + (curLeg ? curLeg.fuelGal * legFrac : 0);
+  const fuelRemaining = Math.max(0, aircraft.fuelCapacityGal - fuelUsed);
+  const oatC = curLeg?.wind?.tempC ?? estimateOAT(cruiseAltFt);
+
+  const reset = () => { setLegIdx(0); setLegFrac(0); setRunning(false); };
+
+  return (
+    <aside className="w-[340px] shrink-0 border-l border-border bg-gradient-to-b from-slate-950 to-slate-900 p-3 overflow-y-auto panel-scroll relative text-xs text-cyan-100">
+      <button onClick={onExit} className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-slate-800 text-cyan-300 hover:text-white z-10">
+        <X className="h-4 w-4" />
+      </button>
+      <div className="flex items-center gap-2 mb-3">
+        <span className="text-aviation animate-pulse">●</span>
+        <h2 className="font-semibold uppercase tracking-widest text-cyan-200">Live Flight HUD</h2>
+      </div>
+
+      <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 mb-3">
+        <div className="text-[10px] uppercase tracking-wider text-cyan-400/70">Aircraft</div>
+        <div className="font-semibold text-sm">{aircraft.name}</div>
+      </div>
+
+      {/* Primary flight readout */}
+      <div className="grid grid-cols-2 gap-2 mb-3 font-num">
+        <HudStat label="GS" value={`${Math.round(curLeg?.groundSpeedKts ?? aircraft.cruiseKts)}`} unit="kt" />
+        <HudStat label="TAS" value={`${aircraft.cruiseKts}`} unit="kt" />
+        <HudStat label="ALT" value={cruiseAltFt.toLocaleString()} unit="ft" />
+        <HudStat label="HDG" value={`${Math.round(heading)}°`} />
+        <HudStat label="OAT" value={`${Math.round(oatC)}°C`} />
+        <HudStat label="VS" value={`0`} unit="fpm" />
+      </div>
+
+      {/* Wind / cross */}
+      {curLeg?.wind && (
+        <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 mb-3 font-num">
+          <div className="text-[10px] uppercase tracking-wider text-cyan-400/70 mb-1">Wind @ {cruiseAltFt.toLocaleString()}ft</div>
+          <div className="flex justify-between text-sm">
+            <span>{Math.round(curLeg.wind.dirFromTrue)}° / {Math.round(curLeg.wind.speedKts)}kt</span>
+            <span className={curLeg.crosswindKts > aircraft.maxCrosswindKts ? "text-severe" : ""}>
+              XW {Math.round(curLeg.crosswindKts)}kt
+            </span>
+          </div>
+          <div className="text-[10px] text-cyan-400/70 mt-0.5">
+            {curLeg.headwindKts >= 0 ? `Headwind ${Math.round(curLeg.headwindKts)}kt` : `Tailwind ${Math.round(-curLeg.headwindKts)}kt`}
+          </div>
+        </div>
+      )}
+
+      {/* Progress */}
+      <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 mb-3 font-num">
+        <div className="text-[10px] uppercase tracking-wider text-cyan-400/70 mb-2">Progress</div>
+        {curLeg && (
+          <>
+            <div className="flex justify-between text-[11px] mb-1">
+              <span className="font-semibold">{curLeg.from.ident}</span>
+              <span className="opacity-70">leg {safeIdx + 1}/{legs.length}</span>
+              <span className="font-semibold">{curLeg.to.ident}</span>
+            </div>
+            <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden mb-2">
+              <div className="h-full bg-cyan-400" style={{ width: `${legFrac * 100}%` }} />
+            </div>
+            <div className="grid grid-cols-2 gap-1 text-[11px]">
+              <div><span className="opacity-70">Next:</span> {Math.round(distRemainingLeg)}nm</div>
+              <div><span className="opacity-70">in</span> {formatHM(distRemainingLeg / Math.max(1, curLeg.groundSpeedKts))}</div>
+            </div>
+          </>
+        )}
+        <div className="mt-2 pt-2 border-t border-cyan-500/20 grid grid-cols-2 gap-1 text-[11px]">
+          <div><span className="opacity-70">Elapsed</span><br /><b>{formatHM(elapsedH)}</b></div>
+          <div><span className="opacity-70">Remaining</span><br /><b>{formatHM(remainingH)}</b></div>
+          <div><span className="opacity-70">Fuel rem</span><br /><b>{fuelRemaining.toFixed(1)} gal</b></div>
+          <div><span className="opacity-70">Burn</span><br /><b>{aircraft.fuelBurnGph} gph</b></div>
+        </div>
+      </div>
+
+      {/* Sim controls */}
+      <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 font-num">
+        <div className="text-[10px] uppercase tracking-wider text-cyan-400/70 mb-2">Simulation</div>
+        <div className="flex gap-1.5 mb-2">
+          <button onClick={() => setRunning((r) => !r)} className="flex-1 h-8 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 flex items-center justify-center gap-1 text-[11px]">
+            {running ? <><Pause className="h-3 w-3" />Pause</> : <><Play className="h-3 w-3" />Resume</>}
+          </button>
+          <button onClick={reset} className="flex-1 h-8 rounded bg-slate-800 hover:bg-slate-700 text-cyan-200 flex items-center justify-center gap-1 text-[11px]">
+            <RotateCcw className="h-3 w-3" />Reset
+          </button>
+        </div>
+        <label className="text-[10px] opacity-70">Time × {speedMult}</label>
+        <input type="range" min={1} max={600} step={1} value={speedMult}
+          onChange={(e) => setSpeedMult(Number(e.target.value))}
+          className="w-full accent-cyan-400" />
+      </div>
+    </aside>
+  );
+}
+
+function HudStat({ label, value, unit }: { label: string; value: string; unit?: string }) {
+  return (
+    <div className="rounded-md bg-slate-900/70 border border-cyan-500/30 p-2">
+      <div className="text-[10px] uppercase text-cyan-400/70 tracking-wider">{label}</div>
+      <div className="text-lg font-bold leading-tight">{value}<span className="text-[10px] opacity-70 ml-0.5">{unit ?? ""}</span></div>
+    </div>
+  );
+}
+
+// ISA: temp decreases ~1.98°C per 1000ft from 15°C at sea level
+function estimateOAT(altFt: number): number {
+  return 15 - (altFt / 1000) * 1.98;
+}
+
+// reference to keep haversine usage available if needed later
+void haversineNm;
