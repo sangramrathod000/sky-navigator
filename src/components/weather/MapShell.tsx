@@ -75,7 +75,7 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
       zoomControl={true}
       attributionControl={true}
     >
-      <LayersControl position="topright" collapsed={false}>
+      <LayersControl position="topright" collapsed={true}>
         <LayersControl.BaseLayer checked={!useGoogle} name="Dark (Carto)">
           <TileLayer
             url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
