@@ -434,6 +434,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 airportData={airports}
                 portData={ports}
                 googleMapsApiKey={userKeys.googleMapsApiKey}
+                owmApiKey={userKeys.owmApiKey}
+
               />
 
             </Suspense>
