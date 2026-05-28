@@ -139,6 +139,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <div className="text-sm font-semibold tracking-tight leading-none">Trilok</div>
             <div className="text-[10px] uppercase tracking-widest text-muted-foreground leading-none mt-0.5">Weather Intelligence</div>
           </div>
+        </div>
+
 
         {/* Mode switcher */}
         <nav className="flex items-center bg-secondary rounded-md p-1 gap-1">
