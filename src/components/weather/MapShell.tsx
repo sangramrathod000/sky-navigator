@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import { MapContainer, TileLayer, Marker, CircleMarker, Popup, useMapEvents } from "react-leaflet";
-import { INDIA_BOUNDS, INDIA_CITIES, AVIATION_STATIONS, COASTAL_POINTS } from "@/lib/weather/config";
+import { INDIA_BOUNDS, INDIA_CITIES, AVIATION_STATIONS, COASTAL_POINTS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
+
 import { interpolateColor, SCALES, type ScaleKey } from "@/lib/weather/scales";
 import type { Mode } from "@/lib/weather/types";
 
