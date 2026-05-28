@@ -1,7 +1,9 @@
 @import "tailwindcss" source(none);
-@source "../src";
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap");
 @import "tw-animate-css";
 @import "leaflet/dist/leaflet.css";
+
+@source "../src";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -159,5 +161,3 @@
   border-radius: 3px;
 }
 
-/* Load Space Grotesk + JetBrains Mono from Google */
-@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap");
