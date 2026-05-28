@@ -136,10 +136,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <Cloud className="h-4 w-4 text-slate-900" />
           </div>
           <div>
-            <div className="text-sm font-semibold tracking-tight leading-none">India Weather</div>
-            <div className="text-[10px] uppercase tracking-widest text-muted-foreground leading-none mt-0.5">Intelligence Platform</div>
+            <div className="text-sm font-semibold tracking-tight leading-none">Trilok</div>
+            <div className="text-[10px] uppercase tracking-widest text-muted-foreground leading-none mt-0.5">Weather Intelligence</div>
           </div>
-        </div>
 
         {/* Mode switcher */}
         <nav className="flex items-center bg-secondary rounded-md p-1 gap-1">
