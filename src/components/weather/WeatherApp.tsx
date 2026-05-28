@@ -9,7 +9,7 @@ import { INDIA_BOUNDS, AVIATION_STATIONS } from "@/lib/weather/config";
 
 import type { Mode } from "@/lib/weather/types";
 import { useUserKeys } from "@/lib/settings/apiKeys";
-import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Menu, X } from "lucide-react";
 
 
 const MapShell = lazy(() => import("./MapShell"));
@@ -48,8 +48,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [placeName, setPlaceName] = useState<string>("India");
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(false);
+  const [rightOpen, setRightOpen] = useState(false);
+  const [headerOpen, setHeaderOpen] = useState(false);
 
   const userKeys = useUserKeys();
 
@@ -149,7 +150,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   return (
     <div className="flex flex-col h-screen w-screen bg-background text-foreground overflow-hidden">
       {/* Top bar */}
+      {headerOpen && (
       <header className="flex items-center gap-3 px-4 h-14 border-b border-border bg-panel backdrop-blur-md z-[1000]">
+        <button
+          onClick={() => setHeaderOpen(false)}
+          title="Hide top bar"
+          className="flex items-center justify-center h-9 w-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground transition shrink-0"
+        >
+          <X className="h-4 w-4" />
+        </button>
         <div className="flex items-center gap-2 mr-4">
           <div className="flex h-8 w-8 items-center justify-center rounded-md bg-gradient-to-br from-saffron via-white to-india-green">
             <Cloud className="h-4 w-4 text-slate-900" />
@@ -226,6 +235,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <Settings className="h-4 w-4" />
         </Link>
       </header>
+      )}
+      {!headerOpen && (
+        <button
+          onClick={() => setHeaderOpen(true)}
+          title="Show top bar"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-[1100] h-9 w-9 flex items-center justify-center rounded-md bg-panel backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+      )}
 
 
       {/* Alert banner */}
