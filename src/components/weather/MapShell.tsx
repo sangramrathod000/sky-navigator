@@ -123,20 +123,27 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
         </LayersControl.BaseLayer>
 
         {/* Weather radar — free, no key */}
-        <LayersControl.Overlay name="🌧 Live radar (RainViewer)">
-          <TileLayer
-            url={`https://tilecache.rainviewer.com/v2/radar/${rainviewerNowcastTs}/256/{z}/{x}/{y}/2/1_1.png`}
-            opacity={0.7}
-            attribution='&copy; RainViewer'
-          />
-        </LayersControl.Overlay>
-        <LayersControl.Overlay name="🛰 Infrared satellite (RainViewer)">
-          <TileLayer
-            url={`https://tilecache.rainviewer.com/v2/satellite/${rainviewerNowcastTs}/256/{z}/{x}/{y}/0/0_0.png`}
-            opacity={0.6}
-            attribution='&copy; RainViewer'
-          />
-        </LayersControl.Overlay>
+        {rvRadarPath && (
+          <LayersControl.Overlay name="🌧 Live radar (RainViewer)">
+            <TileLayer
+              key={rvRadarPath}
+              url={`${rvHost}${rvRadarPath}/256/{z}/{x}/{y}/2/1_1.png`}
+              opacity={0.75}
+              attribution='&copy; RainViewer'
+            />
+          </LayersControl.Overlay>
+        )}
+        {rvSatPath && (
+          <LayersControl.Overlay name="🛰 Infrared satellite (RainViewer)">
+            <TileLayer
+              key={rvSatPath}
+              url={`${rvHost}${rvSatPath}/256/{z}/{x}/{y}/0/0_0.png`}
+              opacity={0.6}
+              attribution='&copy; RainViewer'
+            />
+          </LayersControl.Overlay>
+        )}
+
 
         {/* OpenWeatherMap overlays — need free OWM key */}
         {owmApiKey && (
