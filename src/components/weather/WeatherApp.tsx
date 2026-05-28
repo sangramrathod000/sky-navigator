@@ -2,7 +2,7 @@ import { useState, useEffect, lazy, Suspense, Fragment } from "react";
 import { ClientOnly, Link } from "@tanstack/react-router";
 import { useServerFn as useSF } from "@tanstack/react-start";
 import { getGroundCurrent, getGroundForecast, getGroundGrid, getGroundAlerts, getAqi } from "@/lib/weather/ground.functions";
-import { getAirports, getWindsAloft, getCeiling, getAviationForecast } from "@/lib/weather/aviation.functions";
+import { getAirports, getWindsAloft, getCeiling, getAviationForecast, getRouteWinds } from "@/lib/weather/aviation.functions";
 import { getPorts, getWaves, getCyclones } from "@/lib/weather/marine.functions";
 import { geocode, reverseGeocode } from "@/lib/weather/geo.functions";
 import { INDIA_BOUNDS, AVIATION_STATIONS } from "@/lib/weather/config";
@@ -13,6 +13,11 @@ import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings,
 
 
 const MapShell = lazy(() => import("./MapShell"));
+const FlightPlanPanel = lazy(() => import("./FlightPlanPanel"));
+const LiveFlightHUD = lazy(() => import("./LiveFlightHUD"));
+
+import { useFlightPlan } from "@/lib/weather/flightPlan";
+import type { Pt } from "@/lib/weather/flightMath";
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
@@ -51,6 +56,33 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
   const [headerOpen, setHeaderOpen] = useState(false);
+
+  // Flight planning state
+  const fp = useFlightPlan();
+  const [fpOpen, setFpOpen] = useState(false);
+  const [fpPickMode, setFpPickMode] = useState(false);
+  const [liveMode, setLiveMode] = useState(false);
+  const [livePos, setLivePos] = useState<Pt | null>(null);
+  const [liveHdg, setLiveHdg] = useState(0);
+  const fetchRouteWinds = useSF(getRouteWinds);
+
+  // Fetch winds for each leg whenever route or cruise alt changes
+  useEffect(() => {
+    if (fp.waypoints.length < 2) return;
+    fetchRouteWinds({
+      data: {
+        altitudeFt: fp.cruiseAltFt,
+        legs: fp.waypoints.map((w) => ({ lat: w.lat, lon: w.lon })),
+      },
+    })
+      .then((rows) => {
+        const map: Record<number, { speedKts: number; dirFromTrue: number; tempC: number }> = {};
+        rows.forEach((r: any, i: number) => { map[i] = r; });
+        fp.setLegWinds(map);
+      })
+      .catch(console.error);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fp.waypoints, fp.cruiseAltFt]);
 
   const userKeys = useUserKeys();
 
@@ -457,13 +489,22 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 mode={mode}
                 userLocation={userLoc}
                 selected={selected}
-                onSelect={setSelected}
+                onSelect={(p) => {
+                  if (fpPickMode) {
+                    fp.addWaypoint({ ident: "USER", name: `User ${fp.waypoints.length + 1}`, lat: p.lat, lon: p.lon, type: "user" });
+                    setFpPickMode(false);
+                  } else {
+                    setSelected(p);
+                  }
+                }}
                 cityData={cities}
                 airportData={airports}
                 portData={ports}
                 googleMapsApiKey={userKeys.googleMapsApiKey}
                 owmApiKey={userKeys.owmApiKey}
-
+                routeWaypoints={mode === "aviation" ? fp.waypoints : undefined}
+                livePosition={liveMode ? livePos : null}
+                liveHeading={liveHdg}
               />
             </Suspense>
           </ClientOnly>
@@ -559,6 +600,37 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           >
             <PanelRightOpen className="h-4 w-4" />
           </button>
+        )}
+
+        {/* Flight Plan — aviation mode */}
+        {mode === "aviation" && !fpOpen && !liveMode && (
+          <button
+            onClick={() => setFpOpen(true)}
+            title="Flight plan"
+            className="absolute top-3 right-3 z-[500] h-9 px-3 flex items-center gap-1.5 rounded-md bg-aviation text-slate-900 text-xs font-semibold shadow-lg hover:opacity-90 transition"
+          >
+            <Plane className="h-3.5 w-3.5" />Flight Plan
+          </button>
+        )}
+        {mode === "aviation" && fpOpen && !liveMode && (
+          <Suspense fallback={null}>
+            <FlightPlanPanel
+              fp={fp}
+              addPickMode={fpPickMode}
+              onTogglePickMode={() => setFpPickMode((v) => !v)}
+              onStartFlight={() => { setLiveMode(true); setFpOpen(false); }}
+              onClose={() => setFpOpen(false)}
+            />
+          </Suspense>
+        )}
+        {mode === "aviation" && liveMode && (
+          <Suspense fallback={null}>
+            <LiveFlightHUD
+              fp={fp}
+              onPosition={(p, h) => { setLivePos(p); setLiveHdg(h); }}
+              onExit={() => { setLiveMode(false); setLivePos(null); }}
+            />
+          </Suspense>
         )}
       </main>
     </div>

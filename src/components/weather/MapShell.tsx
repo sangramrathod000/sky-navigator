@@ -7,6 +7,7 @@ import { INDIA_BOUNDS, INDIA_CITIES, AVIATION_STATIONS, COASTAL_POINTS, INDIA_WA
 
 import { interpolateColor, SCALES, type ScaleKey } from "@/lib/weather/scales";
 import type { Mode } from "@/lib/weather/types";
+import RouteLayer from "./RouteLayer";
 
 // Fix default marker icons (Vite asset URLs)
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
@@ -28,6 +29,9 @@ interface Props {
   portData?: Array<{ name: string; lat: number; lon: number; beaufort: number; beaufortLabel: string }>;
   googleMapsApiKey?: string;
   owmApiKey?: string;
+  routeWaypoints?: Array<{ id: string; ident: string; name: string; lat: number; lon: number }>;
+  livePosition?: { lat: number; lon: number } | null;
+  liveHeading?: number;
 }
 
 
@@ -59,7 +63,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 const BEAUFORT_COLORS = ["#22c55e","#22c55e","#22c55e","#22c55e","#eab308","#eab308","#f97316","#f97316","#ef4444","#ef4444","#a855f7","#a855f7","#a855f7"];
-export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData, googleMapsApiKey, owmApiKey }: Props) {
+export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData, googleMapsApiKey, owmApiKey, routeWaypoints, livePosition, liveHeading }: Props) {
   const useGoogle = Boolean(googleMapsApiKey);
   const owm = (layer: string) =>
     `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${encodeURIComponent(owmApiKey ?? "")}`;
@@ -317,6 +321,10 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
             <div className="font-num text-xs">{formatDMS(selected.lat, true)}, {formatDMS(selected.lon, false)}</div>
           </Popup>
         </Marker>
+      )}
+
+      {routeWaypoints && routeWaypoints.length > 0 && (
+        <RouteLayer waypoints={routeWaypoints} currentPosition={livePosition ?? null} headingDeg={liveHeading ?? 0} />
       )}
     </MapContainer>
   );
