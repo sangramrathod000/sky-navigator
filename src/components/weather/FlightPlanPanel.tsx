@@ -22,6 +22,11 @@ import {
   Pencil,
   Radio,
   Navigation,
+  PlusCircle,
+  Star,
+  Crosshair,
+  Loader2,
+  Compass,
 } from "lucide-react";
 import { AIRCRAFT } from "@/lib/weather/aircraft";
 import { AVIATION_STATIONS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
@@ -41,6 +46,8 @@ interface Props {
   onClose: () => void;
   /** Called whenever the active aircraft params change so HUD/Sim stay in sync */
   onAircraftChange?: (params: AircraftParams) => void;
+  /** Current GPS position from simulator or real GPS – used for proximity waypoints */
+  currentPosition?: { lat: number; lon: number } | null;
 }
 
 function cbRisk(tempC: number | undefined): "low" | "moderate" | "high" {
@@ -181,6 +188,7 @@ function toParams(a: (typeof AIRCRAFT)[0]): AircraftParams {
 
 const CUSTOM_ID_PREFIX = "custom_";
 const LS_KEY = "skyNavigator_customAircraft";
+const LS_MARKERS_KEY = "skyNavigator_customMarkers";
 
 function loadCustomAircraft(): AircraftParams[] {
   if (typeof window === "undefined") return [];
@@ -196,7 +204,51 @@ function saveCustomAircraft(list: AircraftParams[]) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Geo helpers — point-to-segment distance in nm
+// Custom Marker / User Waypoint types
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type MarkerKind = "helipad" | "airport" | "fix" | "obstacle" | "custom";
+
+export interface CustomMarker {
+  id: string;
+  name: string;
+  ident: string;
+  kind: MarkerKind;
+  lat: number;
+  lon: number;
+  elevFt: number | null;       // auto-fetched or pilot-set
+  approachDir?: number;        // magnetic degrees
+  takeoffDir?: number;         // magnetic degrees
+  surfaceType?: string;        // concrete / grass / unpaved
+  notes?: string;
+  pilotNotes?: string;
+  addedAt: number;
+  // auto-fetched weather snapshot
+  weather?: {
+    tempC?: number;
+    windDirT?: number;
+    windKts?: number;
+    visKm?: number;
+    desc?: string;
+    fetchedAt?: number;
+  } | null;
+}
+
+function loadCustomMarkers(): CustomMarker[] {
+  if (typeof window === "undefined") return [];
+  try {
+    return JSON.parse(localStorage.getItem(LS_MARKERS_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+function saveCustomMarkers(list: CustomMarker[]) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(LS_MARKERS_KEY, JSON.stringify(list));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Geo helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
 function toRad(d: number) {
@@ -204,42 +256,34 @@ function toRad(d: number) {
 }
 
 function haversineNm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 3440.065; // nm
+  const R = 3440.065;
   const dLat = toRad(lat2 - lat1),
     dLon = toRad(lon2 - lon1);
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-/** Minimum distance from point P to segment AB in nm */
 function distPointToSegmentNm(
-  pLat: number,
-  pLon: number,
-  aLat: number,
-  aLon: number,
-  bLat: number,
-  bLon: number,
+  pLat: number, pLon: number,
+  aLat: number, aLon: number,
+  bLat: number, bLon: number,
 ): number {
-  // Project in simple Mercator (good enough for <500nm)
   const scale = Math.cos(toRad((aLat + bLat) / 2));
-  const px = (pLon - aLon) * scale,
-    py = pLat - aLat;
-  const dx = (bLon - aLon) * scale,
-    dy = bLat - aLat;
+  const px = (pLon - aLon) * scale, py = pLat - aLat;
+  const dx = (bLon - aLon) * scale, dy = bLat - aLat;
   const lenSq = dx * dx + dy * dy;
-  let t = lenSq > 0 ? Math.max(0, Math.min(1, (px * dx + py * dy) / lenSq)) : 0;
-  const closestLat = aLat + t * (bLat - aLat);
-  const closestLon = aLon + t * (bLon - aLon);
-  return haversineNm(pLat, pLon, closestLat, closestLon);
+  const t = lenSq > 0 ? Math.max(0, Math.min(1, (px * dx + py * dy) / lenSq)) : 0;
+  return haversineNm(pLat, pLon, aLat + t * (bLat - aLat), aLon + t * (bLon - aLon));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Route corridor POI collection
+// Route corridor POIs
 // ─────────────────────────────────────────────────────────────────────────────
 
-const CORRIDOR_NM = 25; // show POIs within this nm of any leg
+const CORRIDOR_NM = 25;
+const PROXIMITY_NM = 10; // near-aircraft radius
 
-type PoiKind = "airport" | "helipad" | "vor" | "fix";
+type PoiKind = "airport" | "helipad" | "vor" | "fix" | "user";
 interface RoutePoi {
   ident: string;
   name: string;
@@ -247,18 +291,19 @@ interface RoutePoi {
   lat: number;
   lon: number;
   kind: PoiKind;
-  distNm: number; // min distance to any leg
+  distNm: number;
+  markerId?: string; // for user markers
 }
 
 function collectRoutePois(
   legs: { from: { lat: number; lon: number }; to: { lat: number; lon: number } }[],
+  customMarkers: CustomMarker[],
 ): RoutePoi[] {
   if (legs.length === 0) return [];
-
   const pois: RoutePoi[] = [];
   const seen = new Set<string>();
 
-  const tryAdd = (ident: string, name: string, lat: number, lon: number, kind: PoiKind, city?: string) => {
+  const tryAdd = (ident: string, name: string, lat: number, lon: number, kind: PoiKind, city?: string, markerId?: string) => {
     const key = `${kind}:${ident}:${lat.toFixed(3)}:${lon.toFixed(3)}`;
     if (seen.has(key)) return;
     let minDist = Infinity;
@@ -268,13 +313,41 @@ function collectRoutePois(
     }
     if (minDist <= CORRIDOR_NM) {
       seen.add(key);
-      pois.push({ ident, name, city, lat, lon, kind, distNm: minDist });
+      pois.push({ ident, name, city, lat, lon, kind, distNm: minDist, markerId });
     }
   };
 
   AVIATION_STATIONS.forEach((a) => tryAdd(a.icao, a.name, a.lat, a.lon, "airport", a.city));
   INDIA_HELIPADS.forEach((h) => tryAdd(h.name.slice(0, 8).toUpperCase(), h.name, h.lat, h.lon, "helipad", h.city));
   INDIA_WAYPOINTS.forEach((w) => tryAdd(w.ident, w.name, w.lat, w.lon, w.type === "VOR" ? "vor" : "fix"));
+  customMarkers.forEach((m) => tryAdd(m.ident, m.name, m.lat, m.lon, "user", undefined, m.id));
+
+  return pois.sort((a, b) => a.distNm - b.distNm);
+}
+
+/** Collect all waypoints within PROXIMITY_NM of the aircraft's current position */
+function collectProximityPois(
+  pos: { lat: number; lon: number } | null | undefined,
+  customMarkers: CustomMarker[],
+): RoutePoi[] {
+  if (!pos) return [];
+  const pois: RoutePoi[] = [];
+  const seen = new Set<string>();
+
+  const tryAdd = (ident: string, name: string, lat: number, lon: number, kind: PoiKind, city?: string, markerId?: string) => {
+    const key = `${kind}:${ident}`;
+    if (seen.has(key)) return;
+    const d = haversineNm(pos.lat, pos.lon, lat, lon);
+    if (d <= PROXIMITY_NM) {
+      seen.add(key);
+      pois.push({ ident, name, city, lat, lon, kind, distNm: d, markerId });
+    }
+  };
+
+  AVIATION_STATIONS.forEach((a) => tryAdd(a.icao, a.name, a.lat, a.lon, "airport", a.city));
+  INDIA_HELIPADS.forEach((h) => tryAdd(h.name.slice(0, 8).toUpperCase(), h.name, h.lat, h.lon, "helipad", h.city));
+  INDIA_WAYPOINTS.forEach((w) => tryAdd(w.ident, w.name, w.lat, w.lon, w.type === "VOR" ? "vor" : "fix"));
+  customMarkers.forEach((m) => tryAdd(m.ident, m.name, m.lat, m.lon, "user", undefined, m.id));
 
   return pois.sort((a, b) => a.distNm - b.distNm);
 }
@@ -288,7 +361,93 @@ const POI_STYLE: Record<PoiKind, { color: string; bg: string; label: string }> =
   helipad: { color: "#34d399", bg: "rgba(52,211,153,0.12)", label: "HLP" },
   vor: { color: "#f59e0b", bg: "rgba(245,158,11,0.12)", label: "VOR" },
   fix: { color: "#a78bfa", bg: "rgba(167,139,250,0.12)", label: "FIX" },
+  user: { color: "#f472b6", bg: "rgba(244,114,182,0.12)", label: "MRK" },
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Elevation fetch helper (open-elevation.com — free, no key needed)
+// ─────────────────────────────────────────────────────────────────────────────
+
+async function fetchElevationFt(lat: number, lon: number): Promise<number | null> {
+  try {
+    const res = await fetch(
+      `https://api.open-elevation.com/api/v1/lookup?locations=${lat.toFixed(6)},${lon.toFixed(6)}`,
+    );
+    const data = await res.json();
+    const elev = data?.results?.[0]?.elevation;
+    return elev != null ? Math.round(elev * 3.28084) : null; // m → ft
+  } catch {
+    return null;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Weather fetch helper (Open-Meteo — free, no key needed)
+// ─────────────────────────────────────────────────────────────────────────────
+
+async function fetchMarkerWeather(lat: number, lon: number): Promise<CustomMarker["weather"]> {
+  try {
+    const url =
+      `https://api.open-meteo.com/v1/forecast` +
+      `?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
+      `&current_weather=true&hourly=temperature_2m,visibility,windspeed_10m,winddirection_10m` +
+      `&forecast_days=1&timezone=auto`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const cw = data?.current_weather;
+    const h = data?.hourly;
+    const idx = 0; // first hourly slot is ~now
+    return {
+      tempC: h?.temperature_2m?.[idx] ?? cw?.temperature,
+      windDirT: cw?.winddirection,
+      windKts: cw?.windspeed ? Math.round(cw.windspeed * 0.539957) : undefined,
+      visKm: h?.visibility?.[idx] != null ? h.visibility[idx] / 1000 : undefined,
+      desc: cw?.weathercode != null ? wmoDescription(cw.weathercode) : undefined,
+      fetchedAt: Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function wmoDescription(code: number): string {
+  if (code === 0) return "Clear";
+  if (code <= 3) return "Partly cloudy";
+  if (code <= 9) return "Fog";
+  if (code <= 19) return "Drizzle";
+  if (code <= 29) return "Rain";
+  if (code <= 39) return "Snow";
+  if (code <= 49) return "Fog";
+  if (code <= 59) return "Drizzle";
+  if (code <= 69) return "Rain";
+  if (code <= 79) return "Snow";
+  if (code <= 84) return "Rain showers";
+  if (code <= 94) return "Snow showers";
+  return "Thunderstorm";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Blank marker template
+// ─────────────────────────────────────────────────────────────────────────────
+
+function blankMarker(): CustomMarker {
+  return {
+    id: `marker_${Date.now()}`,
+    name: "",
+    ident: "",
+    kind: "helipad",
+    lat: 0,
+    lon: 0,
+    elevFt: null,
+    approachDir: undefined,
+    takeoffDir: undefined,
+    surfaceType: "concrete",
+    notes: "",
+    pilotNotes: "",
+    addedAt: Date.now(),
+    weather: null,
+  };
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Main component
@@ -301,12 +460,14 @@ export default function FlightPlanPanel({
   onStartFlight,
   onClose,
   onAircraftChange,
+  currentPosition,
 }: Props) {
   const [search, setSearch] = useState("");
   const [expandedLegs, setExpandedLegs] = useState<Record<number, boolean>>({});
   const [windEdits, setWindEdits] = useState<Record<number, WindEdit>>({});
-  const [poiFilter, setPoiFilter] = useState<PoiKind[]>(["airport", "helipad", "vor", "fix"]);
+  const [poiFilter, setPoiFilter] = useState<PoiKind[]>(["airport", "helipad", "vor", "fix", "user"]);
   const [poiExpanded, setPoiExpanded] = useState(true);
+  const [proximityExpanded, setProximityExpanded] = useState(true);
 
   // Aircraft settings modal
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -315,18 +476,39 @@ export default function FlightPlanPanel({
   const [isAddingNew, setIsAddingNew] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
 
+  // Custom marker modal
+  const [markerModalOpen, setMarkerModalOpen] = useState(false);
+  const [customMarkers, setCustomMarkers] = useState<CustomMarker[]>(() => loadCustomMarkers());
+  const [editMarker, setEditMarker] = useState<CustomMarker | null>(null);
+  const [markerElevLoading, setMarkerElevLoading] = useState(false);
+  const [markerWeatherLoading, setMarkerWeatherLoading] = useState(false);
+  const [markerIsEditing, setMarkerIsEditing] = useState(false); // true = editing existing
+
   const builtInParams = AIRCRAFT.map(toParams);
   const allAircraft = [...builtInParams, ...customList];
 
   const [paramOverrides, setParamOverrides] = useState<Record<string, Partial<AircraftParams>>>({});
+
+  // ── FIX 1: Aircraft sync — resolve full params every render, not just on mount
+  // The bug was that onAircraftChange only received partial overrides.
+  // Now we always spread the full resolved params object.
   const activeBase = allAircraft.find((a) => a.id === fp.aircraftId) ?? builtInParams[0];
   const activeParams: AircraftParams = { ...activeBase, ...(paramOverrides[fp.aircraftId] ?? {}) };
 
-  // ── FIX 1: Notify parent whenever active aircraft params change ──────────
+  const prevAircraftRef = useRef<string>("");
+  const prevParamsRef = useRef<string>("");
+
   useEffect(() => {
-    onAircraftChange?.(activeParams);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fp.aircraftId, JSON.stringify(paramOverrides[fp.aircraftId] ?? {})]);
+    const paramsKey = JSON.stringify(activeParams);
+    const idChanged = prevAircraftRef.current !== fp.aircraftId;
+    const paramsChanged = prevParamsRef.current !== paramsKey;
+    if (idChanged || paramsChanged) {
+      prevAircraftRef.current = fp.aircraftId;
+      prevParamsRef.current = paramsKey;
+      // Always emit the *fully resolved* params object — simulator/HUD get correct data
+      onAircraftChange?.(activeParams);
+    }
+  });
 
   // Push perf overrides into fp calculation engine
   useEffect(() => {
@@ -359,22 +541,27 @@ export default function FlightPlanPanel({
         ...INDIA_HELIPADS.filter((h) => h.name.toUpperCase().includes(q) || h.city.toUpperCase().includes(q)).map(
           (h) => ({ ident: "HLP", name: h.name, lat: h.lat, lon: h.lon, type: "helipad" as const }),
         ),
+        // Also search user markers
+        ...customMarkers
+          .filter((m) => m.name.toUpperCase().includes(q) || m.ident.toUpperCase().includes(q))
+          .map((m) => ({ ident: m.ident, name: m.name, lat: m.lat, lon: m.lon, type: "fix" as const })),
       ].slice(0, 8)
     : [];
 
   const { aircraft, totals, legs, waypoints, cruiseAltFt, cruiseLevels } = fp;
 
-  // ── FIX 2: Route corridor POIs ───────────────────────────────────────────
-  const routePois = collectRoutePois(legs);
+  // ── Route corridor POIs ───────────────────────────────────────────────────
+  const routePois = collectRoutePois(legs, customMarkers);
   const filteredPois = routePois.filter((p) => poiFilter.includes(p.kind));
+
+  // ── FIX 2: Proximity waypoints — waypoints near the aircraft's current position
+  const proximityPois = collectProximityPois(currentPosition, customMarkers);
 
   // ── Wind helpers ──────────────────────────────────────────────────────────
   const applyWindEdit = (i: number) => {
     const e = windEdits[i];
     if (!e) return;
-    const dir = parseFloat(e.dir),
-      spd = parseFloat(e.spd),
-      temp = parseFloat(e.temp);
+    const dir = parseFloat(e.dir), spd = parseFloat(e.spd), temp = parseFloat(e.temp);
     if (isNaN(dir) || isNaN(spd)) return;
     const newWinds: Record<number, { dirFromTrue: number; speedKts: number; tempC: number }> = {};
     legs.forEach((l, idx) => {
@@ -392,12 +579,14 @@ export default function FlightPlanPanel({
     };
     fp.setLegWinds(newWinds);
   };
+
   const resetWindEdit = (i: number) =>
     setWindEdits((prev) => {
       const n = { ...prev };
       delete n[i];
       return n;
     });
+
   const setWindField = (i: number, field: keyof WindEdit, value: string, l: (typeof legs)[0]) =>
     setWindEdits((prev) => ({
       ...prev,
@@ -487,10 +676,82 @@ export default function FlightPlanPanel({
   const togglePoiKind = (k: PoiKind) =>
     setPoiFilter((prev) => (prev.includes(k) ? (prev.length > 1 ? prev.filter((x) => x !== k) : prev) : [...prev, k]));
 
+  // ── Custom Marker helpers ─────────────────────────────────────────────────
+
+  const openAddMarker = () => {
+    const m = blankMarker();
+    // Pre-fill with current GPS position if available
+    if (currentPosition) {
+      m.lat = parseFloat(currentPosition.lat.toFixed(6));
+      m.lon = parseFloat(currentPosition.lon.toFixed(6));
+    }
+    setEditMarker(m);
+    setMarkerIsEditing(false);
+    setMarkerModalOpen(true);
+  };
+
+  const openEditMarker = (m: CustomMarker) => {
+    setEditMarker({ ...m });
+    setMarkerIsEditing(true);
+    setMarkerModalOpen(true);
+  };
+
+  const autoFetchElevation = useCallback(async () => {
+    if (!editMarker || !editMarker.lat || !editMarker.lon) return;
+    setMarkerElevLoading(true);
+    const ft = await fetchElevationFt(editMarker.lat, editMarker.lon);
+    setEditMarker((prev) => (prev ? { ...prev, elevFt: ft } : null));
+    setMarkerElevLoading(false);
+  }, [editMarker?.lat, editMarker?.lon]);
+
+  const autoFetchWeather = useCallback(async () => {
+    if (!editMarker || !editMarker.lat || !editMarker.lon) return;
+    setMarkerWeatherLoading(true);
+    const weather = await fetchMarkerWeather(editMarker.lat, editMarker.lon);
+    setEditMarker((prev) => (prev ? { ...prev, weather } : null));
+    setMarkerWeatherLoading(false);
+  }, [editMarker?.lat, editMarker?.lon]);
+
+  const saveMarker = async () => {
+    if (!editMarker || !editMarker.name || !editMarker.lat || !editMarker.lon) return;
+    // Auto-generate ident if empty
+    const ident = editMarker.ident.trim() || editMarker.name.slice(0, 6).toUpperCase().replace(/\s+/g, "");
+    const toSave = { ...editMarker, ident };
+
+    let updated: CustomMarker[];
+    if (markerIsEditing) {
+      updated = customMarkers.map((m) => (m.id === toSave.id ? toSave : m));
+    } else {
+      updated = [...customMarkers, toSave];
+    }
+    setCustomMarkers(updated);
+    saveCustomMarkers(updated);
+    setMarkerModalOpen(false);
+    setEditMarker(null);
+  };
+
+  const deleteMarker = (id: string) => {
+    const updated = customMarkers.filter((m) => m.id !== id);
+    setCustomMarkers(updated);
+    saveCustomMarkers(updated);
+  };
+
+  const setMarkerField = <K extends keyof CustomMarker>(key: K, value: CustomMarker[K]) => {
+    setEditMarker((prev) => (prev ? { ...prev, [key]: value } : null));
+  };
+
+  const MARKER_KIND_LABELS: Record<MarkerKind, string> = {
+    helipad: "Helipad",
+    airport: "Airstrip / Airport",
+    fix: "Reporting Fix",
+    obstacle: "Obstacle",
+    custom: "Custom Point",
+  };
+
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <>
-      {/* ── Aircraft Settings Modal (portal) ─────────────────────────────── */}
+      {/* ── Aircraft Settings Modal ────────────────────────────────────────── */}
       {settingsOpen &&
         editParams &&
         typeof document !== "undefined" &&
@@ -519,29 +780,11 @@ export default function FlightPlanPanel({
               {/* Auto-calc bar */}
               {(computedEndurance || computedRange || computedPayload) && (
                 <div className="flex items-center flex-wrap gap-3 px-4 py-2 bg-aviation/10 border-b border-aviation/20 text-[10px] font-num">
-                  <span className="text-aviation font-semibold uppercase tracking-wider text-[9px]">
-                    Auto-Calculated
-                  </span>
-                  {computedEndurance && (
-                    <span>
-                      Endurance <strong>{computedEndurance} hr</strong>
-                    </span>
-                  )}
-                  {computedRange && (
-                    <span>
-                      Range <strong>{computedRange} nm</strong>
-                    </span>
-                  )}
-                  {computedPayload && (
-                    <span>
-                      Payload <strong>{computedPayload} kg</strong>
-                    </span>
-                  )}
-                  {computedFuelWeight && (
-                    <span>
-                      Fuel wt <strong>~{computedFuelWeight} kg</strong>
-                    </span>
-                  )}
+                  <span className="text-aviation font-semibold uppercase tracking-wider text-[9px]">Auto-Calculated</span>
+                  {computedEndurance && <span>Endurance <strong>{computedEndurance} hr</strong></span>}
+                  {computedRange && <span>Range <strong>{computedRange} nm</strong></span>}
+                  {computedPayload && <span>Payload <strong>{computedPayload} kg</strong></span>}
+                  {computedFuelWeight && <span>Fuel wt <strong>~{computedFuelWeight} kg</strong></span>}
                 </div>
               )}
 
@@ -556,21 +799,14 @@ export default function FlightPlanPanel({
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         {fields.map((f) => (
-                          <div
-                            key={String(f.key)}
-                            className={f.key === "name" || f.key === "notes" ? "col-span-2" : ""}
-                          >
+                          <div key={String(f.key)} className={f.key === "name" || f.key === "notes" ? "col-span-2" : ""}>
                             <div className="text-[10px] text-muted-foreground mb-0.5">
                               {f.label} {f.unit && <span className="opacity-60">({f.unit})</span>}
                             </div>
                             <div className="relative">
                               <input
                                 type={f.type}
-                                value={
-                                  editParams[f.key] !== undefined && editParams[f.key] !== null
-                                    ? String(editParams[f.key])
-                                    : ""
-                                }
+                                value={editParams[f.key] !== undefined && editParams[f.key] !== null ? String(editParams[f.key]) : ""}
                                 onChange={(e) => setField(f.key, e.target.value)}
                                 placeholder={f.placeholder ?? (f.type === "number" ? "—" : "")}
                                 className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-aviation/60 focus:outline-none transition"
@@ -590,9 +826,7 @@ export default function FlightPlanPanel({
                 {editParams.oatLimitHigh !== undefined && (
                   <div className="rounded bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[10px] text-amber-400 flex items-start gap-2">
                     <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
-                    <span>
-                      OAT limits are placeholders. Always verify against your RFM/AFM, especially for hot-and-high ops.
-                    </span>
+                    <span>OAT limits are placeholders. Always verify against your RFM/AFM, especially for hot-and-high ops.</span>
                   </div>
                 )}
               </div>
@@ -601,10 +835,7 @@ export default function FlightPlanPanel({
               <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-card/80">
                 {!isAddingNew && editParams.id.startsWith(CUSTOM_ID_PREFIX) ? (
                   <button
-                    onClick={() => {
-                      deleteCustom(editParams.id);
-                      setSettingsOpen(false);
-                    }}
+                    onClick={() => { deleteCustom(editParams.id); setSettingsOpen(false); }}
                     className="text-[11px] text-destructive hover:opacity-80 flex items-center gap-1"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -614,18 +845,265 @@ export default function FlightPlanPanel({
                   <div />
                 )}
                 <div className="flex items-center gap-2">
+                  <button onClick={() => setSettingsOpen(false)} className="h-8 px-3 rounded bg-secondary text-muted-foreground hover:text-foreground text-[11px] transition">
+                    Cancel
+                  </button>
+                  <button onClick={saveSettings} className="h-8 px-4 rounded bg-aviation text-slate-900 font-semibold text-[11px] flex items-center gap-1.5 hover:opacity-90 transition">
+                    <Save className="h-3.5 w-3.5" />
+                    {isAddingNew ? "Add Aircraft" : "Apply & Recalculate"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* ── Custom Marker Modal ────────────────────────────────────────────── */}
+      {markerModalOpen &&
+        editMarker &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+            <div className="relative w-[500px] max-h-[92vh] bg-panel border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col">
+              {/* Header */}
+              <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card/80">
+                <div className="flex items-center gap-2">
+                  <Star className="h-4 w-4 text-pink-400" />
+                  <span className="font-semibold text-sm uppercase tracking-wider">
+                    {markerIsEditing ? "Edit Marker" : "Add Custom Waypoint / Marker"}
+                  </span>
+                </div>
+                <button onClick={() => setMarkerModalOpen(false)} className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="overflow-y-auto flex-1 px-4 py-3 space-y-4 panel-scroll">
+
+                {/* Identity */}
+                <div>
+                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">Identity</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="col-span-2">
+                      <div className="text-[10px] text-muted-foreground mb-0.5">Name *</div>
+                      <input
+                        type="text"
+                        value={editMarker.name}
+                        onChange={(e) => setMarkerField("name", e.target.value)}
+                        placeholder="e.g. Rooftop Helipad AIIMS"
+                        className="w-full h-7 rounded bg-input border border-border px-2 text-xs focus:border-pink-400/60 focus:outline-none transition"
+                      />
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-muted-foreground mb-0.5">Short Ident (auto if blank)</div>
+                      <input
+                        type="text"
+                        value={editMarker.ident}
+                        onChange={(e) => setMarkerField("ident", e.target.value.toUpperCase().slice(0, 6))}
+                        placeholder="AIIMS1"
+                        className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
+                      />
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-muted-foreground mb-0.5">Type</div>
+                      <select
+                        value={editMarker.kind}
+                        onChange={(e) => setMarkerField("kind", e.target.value as MarkerKind)}
+                        className="w-full h-7 rounded bg-input border border-border px-2 text-xs focus:border-pink-400/60 focus:outline-none transition"
+                      >
+                        {(Object.keys(MARKER_KIND_LABELS) as MarkerKind[]).map((k) => (
+                          <option key={k} value={k}>{MARKER_KIND_LABELS[k]}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Coordinates */}
+                <div>
+                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">Coordinates</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <div className="text-[10px] text-muted-foreground mb-0.5">Latitude *</div>
+                      <input
+                        type="number"
+                        step="0.000001"
+                        value={editMarker.lat || ""}
+                        onChange={(e) => setMarkerField("lat", parseFloat(e.target.value) || 0)}
+                        placeholder="28.614540"
+                        className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
+                      />
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-muted-foreground mb-0.5">Longitude *</div>
+                      <input
+                        type="number"
+                        step="0.000001"
+                        value={editMarker.lon || ""}
+                        onChange={(e) => setMarkerField("lon", parseFloat(e.target.value) || 0)}
+                        placeholder="77.202900"
+                        className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Elevation row */}
+                  <div className="mt-2 flex items-end gap-2">
+                    <div className="flex-1">
+                      <div className="text-[10px] text-muted-foreground mb-0.5">Elevation (ft AMSL)</div>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          value={editMarker.elevFt ?? ""}
+                          onChange={(e) => setMarkerField("elevFt", e.target.value === "" ? null : parseInt(e.target.value))}
+                          placeholder="—"
+                          className="flex-1 h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
+                        />
+                        <button
+                          onClick={autoFetchElevation}
+                          disabled={markerElevLoading || !editMarker.lat || !editMarker.lon}
+                          className="h-7 px-2 rounded bg-secondary border border-border text-[10px] hover:border-pink-400/60 hover:text-pink-400 disabled:opacity-40 flex items-center gap-1 transition shrink-0"
+                          title="Auto-fetch elevation from open-elevation.com"
+                        >
+                          {markerElevLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Crosshair className="h-3 w-3" />}
+                          Auto
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Helipad / Airfield specifics */}
+                {(editMarker.kind === "helipad" || editMarker.kind === "airport") && (
+                  <div>
+                    <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">
+                      {editMarker.kind === "helipad" ? "Helipad Details" : "Airfield Details"}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <div className="text-[10px] text-muted-foreground mb-0.5">Best Approach Dir (°M)</div>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min={0} max={360}
+                            value={editMarker.approachDir ?? ""}
+                            onChange={(e) => setMarkerField("approachDir", e.target.value === "" ? undefined : parseInt(e.target.value))}
+                            placeholder="e.g. 270"
+                            className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
+                          />
+                          <Compass className="absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-muted-foreground mb-0.5">Preferred T/O Dir (°M)</div>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min={0} max={360}
+                            value={editMarker.takeoffDir ?? ""}
+                            onChange={(e) => setMarkerField("takeoffDir", e.target.value === "" ? undefined : parseInt(e.target.value))}
+                            placeholder="e.g. 090"
+                            className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
+                          />
+                          <Compass className="absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+                        </div>
+                      </div>
+                      <div className="col-span-2">
+                        <div className="text-[10px] text-muted-foreground mb-0.5">Surface Type</div>
+                        <select
+                          value={editMarker.surfaceType ?? "concrete"}
+                          onChange={(e) => setMarkerField("surfaceType", e.target.value)}
+                          className="w-full h-7 rounded bg-input border border-border px-2 text-xs focus:border-pink-400/60 focus:outline-none transition"
+                        >
+                          <option value="concrete">Concrete / Asphalt</option>
+                          <option value="grass">Grass / Turf</option>
+                          <option value="gravel">Gravel / Dirt</option>
+                          <option value="metal">Metal / Elevated</option>
+                          <option value="water">Water (floats)</option>
+                          <option value="unpaved">Unpaved / Unknown</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Pilot Notes */}
+                <div>
+                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">Pilot Notes</div>
+                  <textarea
+                    value={editMarker.pilotNotes ?? ""}
+                    onChange={(e) => setMarkerField("pilotNotes", e.target.value)}
+                    placeholder="Obstacles, noise-sensitive area, frequency, special procedures, NOTAMs…"
+                    rows={3}
+                    className="w-full rounded bg-input border border-border px-2 py-1.5 text-xs focus:border-pink-400/60 focus:outline-none transition resize-none"
+                  />
+                </div>
+
+                {/* Live Weather */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5 border-b border-border pb-0.5">
+                    <span className="text-[9px] uppercase tracking-widest text-muted-foreground">Weather at Location</span>
+                    <button
+                      onClick={autoFetchWeather}
+                      disabled={markerWeatherLoading || !editMarker.lat || !editMarker.lon}
+                      className="text-[10px] px-2 py-0.5 rounded bg-secondary border border-border hover:border-sky-400/60 hover:text-sky-400 disabled:opacity-40 flex items-center gap-1 transition"
+                    >
+                      {markerWeatherLoading ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <Cloud className="h-2.5 w-2.5" />}
+                      Fetch Now
+                    </button>
+                  </div>
+                  {editMarker.weather ? (
+                    <div className="grid grid-cols-4 gap-1 font-num text-[10px]">
+                      {[
+                        ["Temp", editMarker.weather.tempC != null ? `${Math.round(editMarker.weather.tempC)}°C` : "—"],
+                        ["Wind", editMarker.weather.windKts != null ? `${editMarker.weather.windDirT ?? "?"}° / ${editMarker.weather.windKts}kt` : "—"],
+                        ["Vis", editMarker.weather.visKm != null ? `${editMarker.weather.visKm.toFixed(1)} km` : "—"],
+                        ["Sky", editMarker.weather.desc ?? "—"],
+                      ].map(([label, val]) => (
+                        <div key={label} className="rounded bg-card border border-border p-1.5 text-center">
+                          <div className="text-muted-foreground text-[9px] mb-0.5">{label}</div>
+                          <div className="font-semibold text-[10px]">{val}</div>
+                        </div>
+                      ))}
+                      {editMarker.weather.fetchedAt && (
+                        <div className="col-span-4 text-[9px] text-muted-foreground text-right">
+                          Fetched {new Date(editMarker.weather.fetchedAt).toLocaleTimeString()} · via Open-Meteo
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-muted-foreground italic text-center py-2 border border-dashed border-border rounded">
+                      {!editMarker.lat || !editMarker.lon
+                        ? "Enter coordinates first, then fetch weather"
+                        : "Press "Fetch Now" to load current weather for this point"}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-card/80">
+                {markerIsEditing ? (
                   <button
-                    onClick={() => setSettingsOpen(false)}
-                    className="h-8 px-3 rounded bg-secondary text-muted-foreground hover:text-foreground text-[11px] transition"
+                    onClick={() => { deleteMarker(editMarker.id); setMarkerModalOpen(false); }}
+                    className="text-[11px] text-destructive hover:opacity-80 flex items-center gap-1"
                   >
+                    <Trash2 className="h-3 w-3" />
+                    Delete Marker
+                  </button>
+                ) : <div />}
+                <div className="flex items-center gap-2">
+                  <button onClick={() => setMarkerModalOpen(false)} className="h-8 px-3 rounded bg-secondary text-muted-foreground hover:text-foreground text-[11px] transition">
                     Cancel
                   </button>
                   <button
-                    onClick={saveSettings}
-                    className="h-8 px-4 rounded bg-aviation text-slate-900 font-semibold text-[11px] flex items-center gap-1.5 hover:opacity-90 transition"
+                    onClick={saveMarker}
+                    disabled={!editMarker.name || !editMarker.lat || !editMarker.lon}
+                    className="h-8 px-4 rounded bg-pink-500 text-white font-semibold text-[11px] flex items-center gap-1.5 hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Save className="h-3.5 w-3.5" />
-                    {isAddingNew ? "Add Aircraft" : "Apply & Recalculate"}
+                    {markerIsEditing ? "Save Changes" : "Add Marker"}
                   </button>
                 </div>
               </div>
@@ -657,27 +1135,24 @@ export default function FlightPlanPanel({
             <select
               value={fp.aircraftId}
               onChange={(e) => {
-                if (e.target.value === "__add_new__") {
-                  openAddNew();
-                  return;
-                }
+                if (e.target.value === "__add_new__") { openAddNew(); return; }
                 fp.setAircraft(e.target.value);
+                // FIX 1: immediately resolve and emit full params when selection changes
+                const base = allAircraft.find((a) => a.id === e.target.value) ?? builtInParams[0];
+                const resolved: AircraftParams = { ...base, ...(paramOverrides[e.target.value] ?? {}) };
+                onAircraftChange?.(resolved);
               }}
               className="flex-1 h-9 rounded-md bg-input border border-border px-2 text-xs"
             >
               <optgroup label="Built-in Aircraft">
                 {AIRCRAFT.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({a.category})
-                  </option>
+                  <option key={a.id} value={a.id}>{a.name} ({a.category})</option>
                 ))}
               </optgroup>
               {customList.length > 0 && (
                 <optgroup label="My Aircraft">
                   {customList.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.category})
-                    </option>
+                    <option key={c.id} value={c.id}>{c.name} ({c.category})</option>
                   ))}
                 </optgroup>
               )}
@@ -746,18 +1221,29 @@ export default function FlightPlanPanel({
         <div className="mb-3">
           <div className="flex items-center justify-between mb-1">
             <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Add waypoint</label>
-            <button
-              onClick={onTogglePickMode}
-              className={`text-[10px] px-2 py-0.5 rounded transition ${addPickMode ? "bg-aviation text-slate-900" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
-            >
-              <MapPin className="h-3 w-3 inline -mt-0.5 mr-1" />
-              {addPickMode ? "Click map…" : "Pick from map"}
-            </button>
+            <div className="flex items-center gap-1">
+              {/* NEW: Add custom marker button */}
+              <button
+                onClick={openAddMarker}
+                className="text-[10px] px-2 py-0.5 rounded bg-pink-500/20 border border-pink-400/40 text-pink-400 hover:bg-pink-500/30 transition flex items-center gap-1"
+                title="Add a custom waypoint / helipad marker"
+              >
+                <Star className="h-3 w-3" />
+                Mark
+              </button>
+              <button
+                onClick={onTogglePickMode}
+                className={`text-[10px] px-2 py-0.5 rounded transition ${addPickMode ? "bg-aviation text-slate-900" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
+              >
+                <MapPin className="h-3 w-3 inline -mt-0.5 mr-1" />
+                {addPickMode ? "Click map…" : "Pick from map"}
+              </button>
+            </div>
           </div>
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="ICAO / name / VOR…"
+            placeholder="ICAO / name / VOR / marker…"
             className="w-full h-8 rounded-md bg-input border border-border px-2 text-xs"
           />
           {matches.length > 0 && (
@@ -765,10 +1251,7 @@ export default function FlightPlanPanel({
               {matches.map((m, i) => (
                 <button
                   key={`${m.ident}-${i}`}
-                  onClick={() => {
-                    fp.addWaypoint(m);
-                    setSearch("");
-                  }}
+                  onClick={() => { fp.addWaypoint(m); setSearch(""); }}
                   className="w-full text-left px-2 py-1.5 hover:bg-accent border-b border-border/40 last:border-0"
                 >
                   <div className="font-semibold">
@@ -784,9 +1267,7 @@ export default function FlightPlanPanel({
         {/* ── Waypoints list ───────────────────────────────────────────────── */}
         <div className="mb-3">
           <div className="flex items-center justify-between mb-1">
-            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              Route ({waypoints.length})
-            </label>
+            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Route ({waypoints.length})</label>
             {waypoints.length > 0 && (
               <button onClick={fp.clearPlan} className="text-[10px] text-muted-foreground hover:text-destructive">
                 Clear all
@@ -808,24 +1289,13 @@ export default function FlightPlanPanel({
                     <div className="font-semibold truncate">{w.ident}</div>
                     <div className="text-[10px] opacity-70 truncate">{w.name}</div>
                   </div>
-                  <button
-                    onClick={() => fp.moveWaypoint(w.id, -1)}
-                    disabled={i === 0}
-                    className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  >
+                  <button onClick={() => fp.moveWaypoint(w.id, -1)} disabled={i === 0} className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30">
                     <ArrowUp className="h-3 w-3" />
                   </button>
-                  <button
-                    onClick={() => fp.moveWaypoint(w.id, 1)}
-                    disabled={i === waypoints.length - 1}
-                    className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  >
+                  <button onClick={() => fp.moveWaypoint(w.id, 1)} disabled={i === waypoints.length - 1} className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30">
                     <ArrowDown className="h-3 w-3" />
                   </button>
-                  <button
-                    onClick={() => fp.removeWaypoint(w.id)}
-                    className="p-1 text-muted-foreground hover:text-destructive"
-                  >
+                  <button onClick={() => fp.removeWaypoint(w.id)} className="p-1 text-muted-foreground hover:text-destructive">
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </div>
@@ -834,33 +1304,107 @@ export default function FlightPlanPanel({
           )}
         </div>
 
+        {/* ── FIX 2: Near Aircraft (10 nm proximity) ──────────────────────── */}
+        {currentPosition && (
+          <div className="mb-3">
+            <button
+              onClick={() => setProximityExpanded((v) => !v)}
+              className="w-full flex items-center justify-between mb-1.5"
+            >
+              <div className="flex items-center gap-1.5">
+                <Crosshair className="h-3 w-3 text-emerald-400" />
+                <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Near Aircraft</span>
+                <span className="text-[10px] font-num text-emerald-400">· {PROXIMITY_NM}nm ({proximityPois.length})</span>
+              </div>
+              {proximityExpanded ? <ChevronUp className="h-3 w-3 text-muted-foreground" /> : <ChevronDown className="h-3 w-3 text-muted-foreground" />}
+            </button>
+            {proximityExpanded && (
+              <>
+                {proximityPois.length === 0 ? (
+                  <div className="text-[11px] text-muted-foreground italic text-center py-2 border border-dashed border-border rounded">
+                    No known waypoints within {PROXIMITY_NM}nm
+                  </div>
+                ) : (
+                  <div className="space-y-1 max-h-48 overflow-y-auto panel-scroll">
+                    {proximityPois.map((poi, idx) => {
+                      const s = POI_STYLE[poi.kind];
+                      return (
+                        <div
+                          key={`prox-${poi.kind}-${idx}`}
+                          className="flex items-center gap-2 rounded border px-2 py-1.5"
+                          style={{ borderColor: s.color + "44", background: s.bg }}
+                        >
+                          <span className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0" style={{ background: s.color + "22", color: s.color }}>
+                            {s.label}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <div className="font-semibold text-[11px] truncate" style={{ color: s.color }}>
+                              {poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 10)}
+                              {poi.ident !== poi.name && (
+                                <span className="font-normal text-muted-foreground ml-1 text-[10px]">{poi.name}</span>
+                              )}
+                            </div>
+                            {poi.city && <div className="text-[9px] text-muted-foreground truncate">{poi.city}</div>}
+                          </div>
+                          <div className="font-num text-[10px] text-muted-foreground shrink-0">
+                            {poi.distNm < 1 ? "<1" : Math.round(poi.distNm)}nm
+                          </div>
+                          {/* Edit user marker */}
+                          {poi.kind === "user" && poi.markerId && (
+                            <button
+                              onClick={() => {
+                                const m = customMarkers.find((cm) => cm.id === poi.markerId);
+                                if (m) openEditMarker(m);
+                              }}
+                              className="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-pink-400 transition"
+                              title="Edit marker"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => fp.addWaypoint({
+                              ident: poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 6).toUpperCase(),
+                              name: poi.name,
+                              lat: poi.lat,
+                              lon: poi.lon,
+                              type: poi.kind === "user" ? "fix" : poi.kind,
+                            })}
+                            className="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition"
+                            title="Add to route"
+                          >
+                            <MapPin className="h-3 w-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         {/* ── Route Corridor POIs ─────────────────────────────────────────── */}
         {legs.length > 0 && (
           <div className="mb-3">
-            {/* Section header */}
             <button
               onClick={() => setPoiExpanded((v) => !v)}
               className="w-full flex items-center justify-between mb-1.5"
             >
               <div className="flex items-center gap-1.5">
                 <Navigation className="h-3 w-3 text-aviation" />
-                <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                  Route Corridor · {CORRIDOR_NM}nm
-                </span>
+                <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Route Corridor · {CORRIDOR_NM}nm</span>
                 <span className="text-[10px] font-num text-aviation">({filteredPois.length})</span>
               </div>
-              {poiExpanded ? (
-                <ChevronUp className="h-3 w-3 text-muted-foreground" />
-              ) : (
-                <ChevronDown className="h-3 w-3 text-muted-foreground" />
-              )}
+              {poiExpanded ? <ChevronUp className="h-3 w-3 text-muted-foreground" /> : <ChevronDown className="h-3 w-3 text-muted-foreground" />}
             </button>
 
             {poiExpanded && (
               <>
                 {/* Filter chips */}
                 <div className="flex gap-1 mb-2 flex-wrap">
-                  {(["airport", "helipad", "vor", "fix"] as PoiKind[]).map((k) => {
+                  {(["airport", "helipad", "vor", "fix", "user"] as PoiKind[]).map((k) => {
                     const s = POI_STYLE[k];
                     const active = poiFilter.includes(k);
                     const count = routePois.filter((p) => p.kind === k).length;
@@ -892,40 +1436,41 @@ export default function FlightPlanPanel({
                           className="flex items-center gap-2 rounded border px-2 py-1.5"
                           style={{ borderColor: s.color + "44", background: s.bg }}
                         >
-                          {/* Kind badge */}
-                          <span
-                            className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0"
-                            style={{ background: s.color + "22", color: s.color }}
-                          >
+                          <span className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0" style={{ background: s.color + "22", color: s.color }}>
                             {s.label}
                           </span>
-                          {/* Name & city */}
                           <div className="flex-1 min-w-0">
                             <div className="font-semibold text-[11px] truncate" style={{ color: s.color }}>
                               {poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 10)}
                               {poi.ident !== poi.name && (
-                                <span className="font-normal text-muted-foreground ml-1 text-[10px] truncate">
-                                  {poi.name}
-                                </span>
+                                <span className="font-normal text-muted-foreground ml-1 text-[10px] truncate">{poi.name}</span>
                               )}
                             </div>
                             {poi.city && <div className="text-[9px] text-muted-foreground truncate">{poi.city}</div>}
                           </div>
-                          {/* Distance */}
                           <div className="font-num text-[10px] text-muted-foreground shrink-0">
                             {poi.distNm < 1 ? "<1" : Math.round(poi.distNm)}nm
                           </div>
-                          {/* Quick-add to route */}
+                          {poi.kind === "user" && poi.markerId && (
+                            <button
+                              onClick={() => {
+                                const m = customMarkers.find((cm) => cm.id === poi.markerId);
+                                if (m) openEditMarker(m);
+                              }}
+                              className="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-pink-400 transition"
+                              title="Edit marker"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          )}
                           <button
-                            onClick={() =>
-                              fp.addWaypoint({
-                                ident: poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 6).toUpperCase(),
-                                name: poi.name,
-                                lat: poi.lat,
-                                lon: poi.lon,
-                                type: poi.kind,
-                              })
-                            }
+                            onClick={() => fp.addWaypoint({
+                              ident: poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 6).toUpperCase(),
+                              name: poi.name,
+                              lat: poi.lat,
+                              lon: poi.lon,
+                              type: poi.kind === "user" ? "fix" : poi.kind,
+                            })}
                             className="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition"
                             title="Add to route"
                           >
@@ -938,6 +1483,49 @@ export default function FlightPlanPanel({
                 )}
               </>
             )}
+          </div>
+        )}
+
+        {/* ── My Markers (saved custom waypoints) ─────────────────────────── */}
+        {customMarkers.length > 0 && (
+          <div className="mb-3">
+            <div className="flex items-center justify-between mb-1.5">
+              <div className="flex items-center gap-1.5">
+                <Star className="h-3 w-3 text-pink-400" />
+                <span className="text-[10px] uppercase tracking-wider text-muted-foreground">My Markers ({customMarkers.length})</span>
+              </div>
+              <button
+                onClick={openAddMarker}
+                className="text-[10px] px-2 py-0.5 rounded bg-pink-500/20 border border-pink-400/40 text-pink-400 hover:bg-pink-500/30 transition flex items-center gap-1"
+              >
+                <PlusCircle className="h-2.5 w-2.5" />
+                Add
+              </button>
+            </div>
+            <div className="space-y-1 max-h-48 overflow-y-auto panel-scroll">
+              {customMarkers.map((m) => (
+                <div key={m.id} className="flex items-center gap-2 rounded border border-pink-400/20 bg-pink-500/8 px-2 py-1.5">
+                  <span className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0 bg-pink-400/20 text-pink-400">
+                    {MARKER_KIND_LABELS[m.kind].slice(0, 3).toUpperCase()}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-[11px] text-pink-300 truncate">{m.ident || m.name.slice(0, 6).toUpperCase()}</div>
+                    <div className="text-[9px] text-muted-foreground truncate">{m.name}</div>
+                  </div>
+                  {m.elevFt != null && <div className="font-num text-[10px] text-muted-foreground shrink-0">{m.elevFt}ft</div>}
+                  <button onClick={() => openEditMarker(m)} className="h-5 w-5 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-pink-400 transition">
+                    <Pencil className="h-3 w-3" />
+                  </button>
+                  <button
+                    onClick={() => fp.addWaypoint({ ident: m.ident || m.name.slice(0, 6).toUpperCase(), name: m.name, lat: m.lat, lon: m.lon, type: "fix" })}
+                    className="h-5 w-5 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition"
+                    title="Add to route"
+                  >
+                    <MapPin className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -958,16 +1546,10 @@ export default function FlightPlanPanel({
                       className="w-full text-left p-2 font-num hover:bg-secondary/40 transition"
                     >
                       <div className="flex justify-between text-[11px] font-semibold mb-0.5">
-                        <span>
-                          {l.from.ident} → {l.to.ident}
-                        </span>
+                        <span>{l.from.ident} → {l.to.ident}</span>
                         <div className="flex items-center gap-1.5">
                           <span>{Math.round(l.distanceNm)} nm</span>
-                          {isOpen ? (
-                            <ChevronUp className="h-3 w-3 text-muted-foreground" />
-                          ) : (
-                            <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                          )}
+                          {isOpen ? <ChevronUp className="h-3 w-3 text-muted-foreground" /> : <ChevronDown className="h-3 w-3 text-muted-foreground" />}
                         </div>
                       </div>
                       <div className="grid grid-cols-4 gap-1 text-[10px] text-muted-foreground">
@@ -1055,15 +1637,13 @@ export default function FlightPlanPanel({
                                   value={
                                     windEdit?.[field] ??
                                     (l.wind
-                                      ? String(
-                                          Math.round(
-                                            field === "dir"
-                                              ? l.wind.dirFromTrue
-                                              : field === "spd"
-                                                ? l.wind.speedKts
-                                                : (tempC ?? 15),
-                                          ),
-                                        )
+                                      ? String(Math.round(
+                                          field === "dir"
+                                            ? l.wind.dirFromTrue
+                                            : field === "spd"
+                                              ? l.wind.speedKts
+                                              : (tempC ?? 15),
+                                        ))
                                       : "")
                                   }
                                   onChange={(e) => setWindField(i, field, e.target.value, l)}
