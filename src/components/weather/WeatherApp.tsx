@@ -567,6 +567,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
           {/* Layer legend overlay */}
           <MapLegend />
+
+          {/* Proximity alerts overlay (during sim or actual flight) */}
+          {mode === "aviation" && flightMode && (
+            <ProximityPanel
+              alerts={proxAlerts}
+              dismissed={dismissedProx}
+              onDismiss={dismissProx}
+              onRestore={restoreProx}
+              aircraftPos={livePos}
+            />
+          )}
         </div>
 
         {/* Right panel — forecast (ground only) */}
@@ -614,7 +625,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         )}
 
         {/* Flight Plan — aviation mode */}
-        {mode === "aviation" && !fpOpen && !liveMode && (
+        {mode === "aviation" && !fpOpen && !flightMode && (
           <button
             onClick={() => setFpOpen(true)}
             title="Flight plan"
@@ -623,23 +634,32 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <Plane className="h-3.5 w-3.5" />Flight Plan
           </button>
         )}
-        {mode === "aviation" && fpOpen && !liveMode && (
+        {mode === "aviation" && fpOpen && !flightMode && (
           <Suspense fallback={null}>
             <FlightPlanPanel
               fp={fp}
               addPickMode={fpPickMode}
               onTogglePickMode={() => setFpPickMode((v) => !v)}
-              onStartFlight={() => { setLiveMode(true); setFpOpen(false); }}
+              onStartFlight={(m) => { setFlightMode(m); setFpOpen(false); setDismissedProx(new Set()); }}
               onClose={() => setFpOpen(false)}
             />
           </Suspense>
         )}
-        {mode === "aviation" && liveMode && (
+        {mode === "aviation" && flightMode === "sim" && (
           <Suspense fallback={null}>
             <LiveFlightHUD
               fp={fp}
               onPosition={(p, h) => { setLivePos(p); setLiveHdg(h); }}
-              onExit={() => { setLiveMode(false); setLivePos(null); }}
+              onExit={() => { setFlightMode(null); setLivePos(null); setLiveGs(0); }}
+            />
+          </Suspense>
+        )}
+        {mode === "aviation" && flightMode === "actual" && (
+          <Suspense fallback={null}>
+            <ActualFlightHUD
+              fp={fp}
+              onPosition={(p, h, gs) => { setLivePos(p); setLiveHdg(h); setLiveGs(gs); }}
+              onExit={() => { setFlightMode(null); setLivePos(null); setLiveGs(0); }}
             />
           </Suspense>
         )}
