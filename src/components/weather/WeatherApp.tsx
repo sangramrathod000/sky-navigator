@@ -512,8 +512,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 googleMapsApiKey={userKeys.googleMapsApiKey}
                 owmApiKey={userKeys.owmApiKey}
                 routeWaypoints={mode === "aviation" ? fp.waypoints : undefined}
-                livePosition={liveMode ? livePos : null}
+                livePosition={flightMode ? livePos : null}
                 liveHeading={liveHdg}
+                proximityTargets={flightMode ? proxAlerts.map((a) => ({ id: a.id, ident: a.ident, lat: a.lat, lon: a.lon, kind: a.kind })) : undefined}
+                onPoiClick={flightMode ? restoreProx : undefined}
               />
             </Suspense>
           </ClientOnly>
