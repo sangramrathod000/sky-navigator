@@ -4,15 +4,31 @@ import { Pause, Play, RotateCcw, X } from "lucide-react";
 import { haversineNm, initialBearing, interpolate, formatHM, type Pt } from "@/lib/weather/flightMath";
 import type { UseFlightPlan, ComputedLeg } from "@/lib/weather/flightPlan";
 import type { Aircraft } from "@/lib/weather/aircraft";
+// AircraftParams — inline minimal type so no circular import needed
+export interface AircraftParams {
+  id: string;
+  name: string;
+  category: string;
+  cruiseKts: number;
+  vneKts: number;
+  fuelBurnGph: number;
+  fuelCapacityGal: number;
+  rangeNm: number;
+  serviceCeilingFt: number;
+  maxCrosswindKts: number;
+  [key: string]: unknown;
+}
 
 interface Props {
   fp: UseFlightPlan;
   onPosition: (p: Pt | null, headingDeg: number) => void;
   onExit: () => void;
+  aircraftOverride?: AircraftParams;
 }
 
-export default function LiveFlightHUD({ fp, onPosition, onExit }: Props) {
-  const { legs, aircraft, cruiseAltFt, totals } = fp;
+export default function LiveFlightHUD({ fp, onPosition, onExit, aircraftOverride }: Props) {
+  const { legs, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
+  const aircraft = (aircraftOverride ?? fpAircraft) as typeof fpAircraft & { name: string };
   const [legIdx, setLegIdx] = useState(0);
   const [legFrac, setLegFrac] = useState(0); // 0..1 along current leg
   const [running, setRunning] = useState(true);
@@ -86,17 +102,25 @@ export default function LiveFlightHUD({ fp, onPosition, onExit }: Props) {
   }, [pos?.lat, pos?.lon, heading]);
 
   // Elapsed and remaining
-  const elapsedH = legs.slice(0, safeIdx).reduce((s, l) => s + l.eteHours, 0) + (curLeg ? curLeg.eteHours * legFrac : 0);
+  const elapsedH =
+    legs.slice(0, safeIdx).reduce((s, l) => s + l.eteHours, 0) + (curLeg ? curLeg.eteHours * legFrac : 0);
   const remainingH = Math.max(0, totals.eteH - elapsedH);
   const fuelUsed = legs.slice(0, safeIdx).reduce((s, l) => s + l.fuelGal, 0) + (curLeg ? curLeg.fuelGal * legFrac : 0);
   const fuelRemaining = Math.max(0, aircraft.fuelCapacityGal - fuelUsed);
   const oatC = curLeg?.wind?.tempC ?? estimateOAT(cruiseAltFt);
 
-  const reset = () => { setLegIdx(0); setLegFrac(0); setRunning(false); };
+  const reset = () => {
+    setLegIdx(0);
+    setLegFrac(0);
+    setRunning(false);
+  };
 
   return (
     <aside className="w-[340px] shrink-0 border-l border-border bg-gradient-to-b from-slate-950 to-slate-900 p-3 overflow-y-auto panel-scroll relative text-xs text-cyan-100">
-      <button onClick={onExit} className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-slate-800 text-cyan-300 hover:text-white z-10">
+      <button
+        onClick={onExit}
+        className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-slate-800 text-cyan-300 hover:text-white z-10"
+      >
         <X className="h-4 w-4" />
       </button>
       <div className="flex items-center gap-2 mb-3">
@@ -122,15 +146,21 @@ export default function LiveFlightHUD({ fp, onPosition, onExit }: Props) {
       {/* Wind / cross */}
       {curLeg?.wind && (
         <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 mb-3 font-num">
-          <div className="text-[10px] uppercase tracking-wider text-cyan-400/70 mb-1">Wind @ {cruiseAltFt.toLocaleString()}ft</div>
+          <div className="text-[10px] uppercase tracking-wider text-cyan-400/70 mb-1">
+            Wind @ {cruiseAltFt.toLocaleString()}ft
+          </div>
           <div className="flex justify-between text-sm">
-            <span>{Math.round(curLeg.wind.dirFromTrue)}° / {Math.round(curLeg.wind.speedKts)}kt</span>
+            <span>
+              {Math.round(curLeg.wind.dirFromTrue)}° / {Math.round(curLeg.wind.speedKts)}kt
+            </span>
             <span className={curLeg.crosswindKts > aircraft.maxCrosswindKts ? "text-severe" : ""}>
               XW {Math.round(curLeg.crosswindKts)}kt
             </span>
           </div>
           <div className="text-[10px] text-cyan-400/70 mt-0.5">
-            {curLeg.headwindKts >= 0 ? `Headwind ${Math.round(curLeg.headwindKts)}kt` : `Tailwind ${Math.round(-curLeg.headwindKts)}kt`}
+            {curLeg.headwindKts >= 0
+              ? `Headwind ${Math.round(curLeg.headwindKts)}kt`
+              : `Tailwind ${Math.round(-curLeg.headwindKts)}kt`}
           </div>
         </div>
       )}
@@ -142,23 +172,45 @@ export default function LiveFlightHUD({ fp, onPosition, onExit }: Props) {
           <>
             <div className="flex justify-between text-[11px] mb-1">
               <span className="font-semibold">{curLeg.from.ident}</span>
-              <span className="opacity-70">leg {safeIdx + 1}/{legs.length}</span>
+              <span className="opacity-70">
+                leg {safeIdx + 1}/{legs.length}
+              </span>
               <span className="font-semibold">{curLeg.to.ident}</span>
             </div>
             <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden mb-2">
               <div className="h-full bg-cyan-400" style={{ width: `${legFrac * 100}%` }} />
             </div>
             <div className="grid grid-cols-2 gap-1 text-[11px]">
-              <div><span className="opacity-70">Next:</span> {Math.round(distRemainingLeg)}nm</div>
-              <div><span className="opacity-70">in</span> {formatHM(distRemainingLeg / Math.max(1, curLeg.groundSpeedKts))}</div>
+              <div>
+                <span className="opacity-70">Next:</span> {Math.round(distRemainingLeg)}nm
+              </div>
+              <div>
+                <span className="opacity-70">in</span> {formatHM(distRemainingLeg / Math.max(1, curLeg.groundSpeedKts))}
+              </div>
             </div>
           </>
         )}
         <div className="mt-2 pt-2 border-t border-cyan-500/20 grid grid-cols-2 gap-1 text-[11px]">
-          <div><span className="opacity-70">Elapsed</span><br /><b>{formatHM(elapsedH)}</b></div>
-          <div><span className="opacity-70">Remaining</span><br /><b>{formatHM(remainingH)}</b></div>
-          <div><span className="opacity-70">Fuel rem</span><br /><b>{fuelRemaining.toFixed(1)} gal</b></div>
-          <div><span className="opacity-70">Burn</span><br /><b>{aircraft.fuelBurnGph} gph</b></div>
+          <div>
+            <span className="opacity-70">Elapsed</span>
+            <br />
+            <b>{formatHM(elapsedH)}</b>
+          </div>
+          <div>
+            <span className="opacity-70">Remaining</span>
+            <br />
+            <b>{formatHM(remainingH)}</b>
+          </div>
+          <div>
+            <span className="opacity-70">Fuel rem</span>
+            <br />
+            <b>{fuelRemaining.toFixed(1)} gal</b>
+          </div>
+          <div>
+            <span className="opacity-70">Burn</span>
+            <br />
+            <b>{aircraft.fuelBurnGph} gph</b>
+          </div>
         </div>
       </div>
 
@@ -166,17 +218,40 @@ export default function LiveFlightHUD({ fp, onPosition, onExit }: Props) {
       <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 font-num">
         <div className="text-[10px] uppercase tracking-wider text-cyan-400/70 mb-2">Simulation</div>
         <div className="flex gap-1.5 mb-2">
-          <button onClick={() => setRunning((r) => !r)} className="flex-1 h-8 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 flex items-center justify-center gap-1 text-[11px]">
-            {running ? <><Pause className="h-3 w-3" />Pause</> : <><Play className="h-3 w-3" />Resume</>}
+          <button
+            onClick={() => setRunning((r) => !r)}
+            className="flex-1 h-8 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 flex items-center justify-center gap-1 text-[11px]"
+          >
+            {running ? (
+              <>
+                <Pause className="h-3 w-3" />
+                Pause
+              </>
+            ) : (
+              <>
+                <Play className="h-3 w-3" />
+                Resume
+              </>
+            )}
           </button>
-          <button onClick={reset} className="flex-1 h-8 rounded bg-slate-800 hover:bg-slate-700 text-cyan-200 flex items-center justify-center gap-1 text-[11px]">
-            <RotateCcw className="h-3 w-3" />Reset
+          <button
+            onClick={reset}
+            className="flex-1 h-8 rounded bg-slate-800 hover:bg-slate-700 text-cyan-200 flex items-center justify-center gap-1 text-[11px]"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Reset
           </button>
         </div>
         <label className="text-[10px] opacity-70">Time × {speedMult}</label>
-        <input type="range" min={1} max={600} step={1} value={speedMult}
+        <input
+          type="range"
+          min={1}
+          max={600}
+          step={1}
+          value={speedMult}
           onChange={(e) => setSpeedMult(Number(e.target.value))}
-          className="w-full accent-cyan-400" />
+          className="w-full accent-cyan-400"
+        />
       </div>
     </aside>
   );
@@ -186,7 +261,10 @@ function HudStat({ label, value, unit }: { label: string; value: string; unit?: 
   return (
     <div className="rounded-md bg-slate-900/70 border border-cyan-500/30 p-2">
       <div className="text-[10px] uppercase text-cyan-400/70 tracking-wider">{label}</div>
-      <div className="text-lg font-bold leading-tight">{value}<span className="text-[10px] opacity-70 ml-0.5">{unit ?? ""}</span></div>
+      <div className="text-lg font-bold leading-tight">
+        {value}
+        <span className="text-[10px] opacity-70 ml-0.5">{unit ?? ""}</span>
+      </div>
     </div>
   );
 }
