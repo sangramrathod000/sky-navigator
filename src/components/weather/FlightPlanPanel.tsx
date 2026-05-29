@@ -227,7 +227,7 @@ export default function FlightPlanPanel({ fp, addPickMode, onTogglePickMode, onS
   // Push overrides to fp calculations when relevant fields change
   useEffect(() => {
     if (activeParams.cruiseKts !== fp.aircraft?.cruiseKts || activeParams.fuelBurnGph !== fp.aircraft?.fuelBurnGph) {
-      fp.setAircraftOverride?.({
+      (fp as unknown as { setAircraftOverride?: (o: Partial<AircraftParams>) => void }).setAircraftOverride?.({
         cruiseKts: activeParams.cruiseKts,
         fuelBurnGph: activeParams.fuelBurnGph,
         fuelCapacityGal: activeParams.fuelCapacityGal,
