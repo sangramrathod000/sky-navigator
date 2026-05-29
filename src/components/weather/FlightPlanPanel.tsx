@@ -529,7 +529,8 @@ export default function FlightPlanPanel({ fp, addPickMode, onTogglePickMode, onS
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── Main panel ────────────────────────────────────────────────────── */}
