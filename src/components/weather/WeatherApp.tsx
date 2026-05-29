@@ -15,9 +15,11 @@ import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings,
 const MapShell = lazy(() => import("./MapShell"));
 const FlightPlanPanel = lazy(() => import("./FlightPlanPanel"));
 const LiveFlightHUD = lazy(() => import("./LiveFlightHUD"));
+const ActualFlightHUD = lazy(() => import("./ActualFlightHUD"));
 
 import { useFlightPlan } from "@/lib/weather/flightPlan";
 import type { Pt } from "@/lib/weather/flightMath";
+import ProximityPanel, { useProximityAlerts } from "./ProximityAlerts";
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
@@ -61,10 +63,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const fp = useFlightPlan();
   const [fpOpen, setFpOpen] = useState(false);
   const [fpPickMode, setFpPickMode] = useState(false);
-  const [liveMode, setLiveMode] = useState(false);
+  const [flightMode, setFlightMode] = useState<"sim" | "actual" | null>(null);
   const [livePos, setLivePos] = useState<Pt | null>(null);
   const [liveHdg, setLiveHdg] = useState(0);
+  const [liveGs, setLiveGs] = useState(0);
+  const [dismissedProx, setDismissedProx] = useState<Set<string>>(new Set());
   const fetchRouteWinds = useSF(getRouteWinds);
+
+  // Proximity alerts when flying (sim or actual)
+  const proxAlerts = useProximityAlerts(flightMode ? livePos : null, liveGs || fp.aircraft.cruiseKts, dismissedProx);
+  const dismissProx = (id: string) => setDismissedProx((s) => { const n = new Set(s); n.add(id); return n; });
+  const restoreProx = (id: string) => setDismissedProx((s) => { const n = new Set(s); n.delete(id); return n; });
 
   // Fetch winds for each leg whenever route or cruise alt changes
   useEffect(() => {
@@ -503,8 +512,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 googleMapsApiKey={userKeys.googleMapsApiKey}
                 owmApiKey={userKeys.owmApiKey}
                 routeWaypoints={mode === "aviation" ? fp.waypoints : undefined}
-                livePosition={liveMode ? livePos : null}
+                livePosition={flightMode ? livePos : null}
                 liveHeading={liveHdg}
+                proximityTargets={flightMode ? proxAlerts.map((a) => ({ id: a.id, ident: a.ident, lat: a.lat, lon: a.lon, kind: a.kind })) : undefined}
+                onPoiClick={flightMode ? restoreProx : undefined}
               />
             </Suspense>
           </ClientOnly>
@@ -556,6 +567,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
           {/* Layer legend overlay */}
           <MapLegend />
+
+          {/* Proximity alerts overlay (during sim or actual flight) */}
+          {mode === "aviation" && flightMode && (
+            <ProximityPanel
+              alerts={proxAlerts}
+              dismissed={dismissedProx}
+              onDismiss={dismissProx}
+              onRestore={restoreProx}
+              aircraftPos={livePos}
+            />
+          )}
         </div>
 
         {/* Right panel — forecast (ground only) */}
@@ -603,7 +625,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         )}
 
         {/* Flight Plan — aviation mode */}
-        {mode === "aviation" && !fpOpen && !liveMode && (
+        {mode === "aviation" && !fpOpen && !flightMode && (
           <button
             onClick={() => setFpOpen(true)}
             title="Flight plan"
@@ -612,23 +634,32 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <Plane className="h-3.5 w-3.5" />Flight Plan
           </button>
         )}
-        {mode === "aviation" && fpOpen && !liveMode && (
+        {mode === "aviation" && fpOpen && !flightMode && (
           <Suspense fallback={null}>
             <FlightPlanPanel
               fp={fp}
               addPickMode={fpPickMode}
               onTogglePickMode={() => setFpPickMode((v) => !v)}
-              onStartFlight={() => { setLiveMode(true); setFpOpen(false); }}
+              onStartFlight={(m) => { setFlightMode(m); setFpOpen(false); setDismissedProx(new Set()); }}
               onClose={() => setFpOpen(false)}
             />
           </Suspense>
         )}
-        {mode === "aviation" && liveMode && (
+        {mode === "aviation" && flightMode === "sim" && (
           <Suspense fallback={null}>
             <LiveFlightHUD
               fp={fp}
               onPosition={(p, h) => { setLivePos(p); setLiveHdg(h); }}
-              onExit={() => { setLiveMode(false); setLivePos(null); }}
+              onExit={() => { setFlightMode(null); setLivePos(null); setLiveGs(0); }}
+            />
+          </Suspense>
+        )}
+        {mode === "aviation" && flightMode === "actual" && (
+          <Suspense fallback={null}>
+            <ActualFlightHUD
+              fp={fp}
+              onPosition={(p, h, gs) => { setLivePos(p); setLiveHdg(h); setLiveGs(gs); }}
+              onExit={() => { setFlightMode(null); setLivePos(null); setLiveGs(0); }}
             />
           </Suspense>
         )}

@@ -7,17 +7,25 @@ interface Props {
   waypoints: Array<{ id: string; ident: string; name: string; lat: number; lon: number }>;
   currentPosition?: Pt | null;
   headingDeg?: number;
+  proximityTargets?: Array<{ id: string; ident: string; lat: number; lon: number; kind: string }>;
 }
 
-export default function RouteLayer({ waypoints, currentPosition, headingDeg }: Props) {
-  if (waypoints.length < 1) return null;
+const PROX_COLORS: Record<string, string> = {
+  airport: "#22d3ee",
+  helipad: "#e879f9",
+  vor: "#a78bfa",
+  fix: "#94a3b8",
+};
+
+export default function RouteLayer({ waypoints, currentPosition, headingDeg, proximityTargets }: Props) {
+  if (waypoints.length < 1 && !proximityTargets?.length) return null;
 
   // Build a smoothed great-circle polyline
   const path: [number, number][] = [];
   for (let i = 0; i < waypoints.length - 1; i++) {
     const seg = sampleLeg(waypoints[i], waypoints[i + 1], 24);
     seg.forEach((p, k) => {
-      if (i > 0 && k === 0) return; // avoid dupes between legs
+      if (i > 0 && k === 0) return;
       path.push([p.lat, p.lon]);
     });
   }
@@ -59,6 +67,17 @@ export default function RouteLayer({ waypoints, currentPosition, headingDeg }: P
           </Popup>
         </CircleMarker>
       ))}
+      {/* Dashed bearing lines to nearby POIs */}
+      {currentPosition && proximityTargets?.map((t) => {
+        const color = PROX_COLORS[t.kind] ?? "#22d3ee";
+        return (
+          <Polyline
+            key={`prox-${t.id}`}
+            positions={[[currentPosition.lat, currentPosition.lon], [t.lat, t.lon]]}
+            pathOptions={{ color, weight: 2, opacity: 0.9, dashArray: "4,6" }}
+          />
+        );
+      })}
       {currentPosition && planeIcon && (
         <Marker position={[currentPosition.lat, currentPosition.lon]} icon={planeIcon} />
       )}

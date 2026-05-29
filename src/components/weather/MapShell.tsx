@@ -32,6 +32,8 @@ interface Props {
   routeWaypoints?: Array<{ id: string; ident: string; name: string; lat: number; lon: number }>;
   livePosition?: { lat: number; lon: number } | null;
   liveHeading?: number;
+  proximityTargets?: Array<{ id: string; ident: string; lat: number; lon: number; kind: string }>;
+  onPoiClick?: (id: string) => void;
 }
 
 
@@ -63,7 +65,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 const BEAUFORT_COLORS = ["#22c55e","#22c55e","#22c55e","#22c55e","#eab308","#eab308","#f97316","#f97316","#ef4444","#ef4444","#a855f7","#a855f7","#a855f7"];
-export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData, googleMapsApiKey, owmApiKey, routeWaypoints, livePosition, liveHeading }: Props) {
+export default function MapShell({ mode, userLocation, selected, onSelect, cityData, airportData, portData, googleMapsApiKey, owmApiKey, routeWaypoints, livePosition, liveHeading, proximityTargets, onPoiClick }: Props) {
   const useGoogle = Boolean(googleMapsApiKey);
   const owm = (layer: string) =>
     `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${encodeURIComponent(owmApiKey ?? "")}`;
@@ -215,7 +217,7 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
               fillOpacity: 0.9,
               weight: 2,
             }}
-            eventHandlers={{ click: () => onSelect({ lat: a.lat, lon: a.lon }) }}
+            eventHandlers={{ click: () => { onPoiClick?.(`apt:${a.icao}`); onSelect({ lat: a.lat, lon: a.lon }); } }}
           >
             <Popup>
               <div className="font-display text-sm min-w-[180px]">
@@ -249,7 +251,7 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
             weight: 2,
             dashArray: w.type === "FIX" ? "2,2" : undefined,
           }}
-          eventHandlers={{ click: () => onSelect({ lat: w.lat, lon: w.lon }) }}
+          eventHandlers={{ click: () => { onPoiClick?.(`wp:${w.ident}`); onSelect({ lat: w.lat, lon: w.lon }); } }}
         >
           <Popup>
             <div className="font-display text-xs">
@@ -271,7 +273,7 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
             fillOpacity: 0.85,
             weight: 2,
           }}
-          eventHandlers={{ click: () => onSelect({ lat: h.lat, lon: h.lon }) }}
+          eventHandlers={{ click: () => { onPoiClick?.(`hp:${h.name}`); onSelect({ lat: h.lat, lon: h.lon }); } }}
         >
           <Popup>
             <div className="font-display text-xs">
@@ -323,8 +325,13 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
         </Marker>
       )}
 
-      {routeWaypoints && routeWaypoints.length > 0 && (
-        <RouteLayer waypoints={routeWaypoints} currentPosition={livePosition ?? null} headingDeg={liveHeading ?? 0} />
+      {(routeWaypoints?.length || proximityTargets?.length) && (
+        <RouteLayer
+          waypoints={routeWaypoints ?? []}
+          currentPosition={livePosition ?? null}
+          headingDeg={liveHeading ?? 0}
+          proximityTargets={proximityTargets}
+        />
       )}
     </MapContainer>
   );
