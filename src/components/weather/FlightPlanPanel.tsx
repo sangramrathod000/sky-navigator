@@ -31,7 +31,7 @@ interface Props {
   fp: UseFlightPlan;
   addPickMode: boolean;
   onTogglePickMode: () => void;
-  onStartFlight: () => void;
+  onStartFlight: (mode: "sim" | "actual") => void;
   onClose: () => void;
 }
 
@@ -943,15 +943,27 @@ export default function FlightPlanPanel({ fp, addPickMode, onTogglePickMode, onS
           </div>
         )}
 
-        {/* ── Start flight ─────────────────────────────────────────────────── */}
-        <button
-          onClick={onStartFlight}
-          disabled={legs.length === 0}
-          className="w-full h-10 rounded-md bg-aviation text-slate-900 font-semibold text-xs flex items-center justify-center gap-1.5 hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <Play className="h-3.5 w-3.5" />
-          Start flight simulation
-        </button>
+        {/* ── Start flight — two modes ─────────────────────────────────── */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            onClick={() => onStartFlight("sim")}
+            disabled={legs.length === 0}
+            className="h-10 rounded-md bg-aviation text-slate-900 font-semibold text-[11px] flex items-center justify-center gap-1.5 hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Replay the route at simulated speed"
+          >
+            <Play className="h-3.5 w-3.5" />
+            Start Simulation
+          </button>
+          <button
+            onClick={() => onStartFlight("actual")}
+            disabled={legs.length === 0}
+            className="h-10 rounded-md bg-emerald-400 text-slate-900 font-semibold text-[11px] flex items-center justify-center gap-1.5 hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Use this device's GPS to fly the route live"
+          >
+            <MapPin className="h-3.5 w-3.5" />
+            Start Actual Flight
+          </button>
+        </div>
       </aside>
     </>
   );
