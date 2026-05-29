@@ -15,9 +15,11 @@ import { Cloud, Plane, Anchor, MapPin, Search, Loader2, AlertTriangle, Settings,
 const MapShell = lazy(() => import("./MapShell"));
 const FlightPlanPanel = lazy(() => import("./FlightPlanPanel"));
 const LiveFlightHUD = lazy(() => import("./LiveFlightHUD"));
+const ActualFlightHUD = lazy(() => import("./ActualFlightHUD"));
 
 import { useFlightPlan } from "@/lib/weather/flightPlan";
 import type { Pt } from "@/lib/weather/flightMath";
+import ProximityPanel, { useProximityAlerts } from "./ProximityAlerts";
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
@@ -61,10 +63,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const fp = useFlightPlan();
   const [fpOpen, setFpOpen] = useState(false);
   const [fpPickMode, setFpPickMode] = useState(false);
-  const [liveMode, setLiveMode] = useState(false);
+  const [flightMode, setFlightMode] = useState<"sim" | "actual" | null>(null);
   const [livePos, setLivePos] = useState<Pt | null>(null);
   const [liveHdg, setLiveHdg] = useState(0);
+  const [liveGs, setLiveGs] = useState(0);
+  const [dismissedProx, setDismissedProx] = useState<Set<string>>(new Set());
   const fetchRouteWinds = useSF(getRouteWinds);
+
+  // Proximity alerts when flying (sim or actual)
+  const proxAlerts = useProximityAlerts(flightMode ? livePos : null, liveGs || fp.aircraft.cruiseKts, dismissedProx);
+  const dismissProx = (id: string) => setDismissedProx((s) => { const n = new Set(s); n.add(id); return n; });
+  const restoreProx = (id: string) => setDismissedProx((s) => { const n = new Set(s); n.delete(id); return n; });
 
   // Fetch winds for each leg whenever route or cruise alt changes
   useEffect(() => {
