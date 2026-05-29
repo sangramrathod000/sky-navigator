@@ -217,7 +217,7 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
               fillOpacity: 0.9,
               weight: 2,
             }}
-            eventHandlers={{ click: () => onSelect({ lat: a.lat, lon: a.lon }) }}
+            eventHandlers={{ click: () => { onPoiClick?.(`apt:${a.icao}`); onSelect({ lat: a.lat, lon: a.lon }); } }}
           >
             <Popup>
               <div className="font-display text-sm min-w-[180px]">
@@ -251,7 +251,7 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
             weight: 2,
             dashArray: w.type === "FIX" ? "2,2" : undefined,
           }}
-          eventHandlers={{ click: () => onSelect({ lat: w.lat, lon: w.lon }) }}
+          eventHandlers={{ click: () => { onPoiClick?.(`wp:${w.ident}`); onSelect({ lat: w.lat, lon: w.lon }); } }}
         >
           <Popup>
             <div className="font-display text-xs">
@@ -273,7 +273,7 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
             fillOpacity: 0.85,
             weight: 2,
           }}
-          eventHandlers={{ click: () => onSelect({ lat: h.lat, lon: h.lon }) }}
+          eventHandlers={{ click: () => { onPoiClick?.(`hp:${h.name}`); onSelect({ lat: h.lat, lon: h.lon }); } }}
         >
           <Popup>
             <div className="font-display text-xs">
@@ -325,8 +325,13 @@ export default function MapShell({ mode, userLocation, selected, onSelect, cityD
         </Marker>
       )}
 
-      {routeWaypoints && routeWaypoints.length > 0 && (
-        <RouteLayer waypoints={routeWaypoints} currentPosition={livePosition ?? null} headingDeg={liveHeading ?? 0} />
+      {(routeWaypoints?.length || proximityTargets?.length) && (
+        <RouteLayer
+          waypoints={routeWaypoints ?? []}
+          currentPosition={livePosition ?? null}
+          headingDeg={liveHeading ?? 0}
+          proximityTargets={proximityTargets}
+        />
       )}
     </MapContainer>
   );
