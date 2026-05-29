@@ -1,5 +1,6 @@
 "use client";
 import { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   Plane,
   Trash2,
@@ -394,8 +395,9 @@ export default function FlightPlanPanel({ fp, addPickMode, onTogglePickMode, onS
   return (
     <>
       {/* ── Aircraft Settings Modal ────────────────────────────────────── */}
-      {settingsOpen && editParams && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+      {settingsOpen && editParams && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+
           <div
             ref={modalRef}
             className="relative w-[480px] max-h-[90vh] bg-panel border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col"
@@ -527,7 +529,8 @@ export default function FlightPlanPanel({ fp, addPickMode, onTogglePickMode, onS
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── Main panel ────────────────────────────────────────────────────── */}
