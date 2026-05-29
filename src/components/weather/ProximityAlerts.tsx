@@ -73,13 +73,13 @@ interface PanelProps {
 }
 
 export default function ProximityPanel({ alerts, dismissed, onDismiss, onRestore, aircraftPos }: PanelProps) {
-  if (!aircraftPos || (alerts.length === 0 && dismissed.size === 0)) return null;
-
   // Find dismissed-but-still-nearby for the "restore" chips
   const nearbyDismissed = useMemo(() => {
     if (!aircraftPos) return [] as ProximityPoi[];
     return ALL_POIS.filter((p) => dismissed.has(p.id) && haversineNm(aircraftPos, p) <= RADIUS_NM);
   }, [aircraftPos, dismissed]);
+
+  if (!aircraftPos || (alerts.length === 0 && nearbyDismissed.length === 0)) return null;
 
   return (
     <div className="absolute top-3 right-3 z-[600] w-[300px] space-y-2 max-h-[70vh] overflow-y-auto panel-scroll pointer-events-auto">
