@@ -1084,7 +1084,7 @@ export default function FlightPlanPanel({
                     <div className="text-[11px] text-muted-foreground italic text-center py-2 border border-dashed border-border rounded">
                       {!editMarker.lat || !editMarker.lon
                         ? "Enter coordinates first, then fetch weather"
-                        : "Press "Fetch Now" to load current weather for this point"}
+                        : `Press "Fetch Now" to load current weather for this point`}
                     </div>
                   )}
                 </div>
