@@ -115,6 +115,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [liveGs, setLiveGs] = useState(0);
   const [hudOpen, setHudOpen] = useState(false);
   const [wxCollapsed, setWxCollapsed] = useState(false);
+  const [windsCollapsed, setWindsCollapsed] = useState(false);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
+  const [liveWinds, setLiveWinds] = useState<any>(null);
   const [liveWx, setLiveWx] = useState<{
     dir: number;
     spd: number;
