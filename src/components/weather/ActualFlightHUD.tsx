@@ -11,7 +11,7 @@ interface Props {
 }
 
 export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
-  const { legs, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
+  const { legs, waypoints, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
   const aircraft = (() => {
     if (typeof window === "undefined") return fpAircraft;
     try {
