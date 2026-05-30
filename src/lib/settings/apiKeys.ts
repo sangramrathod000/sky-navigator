@@ -6,6 +6,7 @@ export interface UserApiKeys {
   googleMapsApiKey?: string;
   waqiToken?: string;
   owmApiKey?: string;
+  maplibreStyleUrl?: string;
 }
 
 

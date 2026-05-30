@@ -51,7 +51,7 @@ const FIELDS: KeyFieldDef[] = [
     helpLabel: "Google Cloud Console",
     placeholder: "AIza…",
     feature: "Search & map tiles",
-    fallback: "Nominatim + CARTO dark tiles",
+    fallback: "Nominatim + CARTO Voyager tiles",
   },
   {
     id: "waqiToken",
@@ -74,6 +74,17 @@ const FIELDS: KeyFieldDef[] = [
     placeholder: "32-char OWM key",
     feature: "Map weather overlays",
     fallback: "RainViewer radar only",
+  },
+  {
+    id: "maplibreStyleUrl",
+    label: "MapLibre / Martin style URL",
+    description:
+      "Optional style.json URL from a Martin tile server or any MapLibre-compatible host. Unlocks the Custom map style with GPU vector rendering and 3D buildings.",
+    helpUrl: "https://maplibre.org/martin/",
+    helpLabel: "Martin tile server",
+    placeholder: "https://your-server/styles/basic/style.json",
+    feature: "Custom vector map",
+    fallback: "Built-in open source styles",
   },
 ];
 

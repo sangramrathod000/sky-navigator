@@ -1,7 +1,14 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import L from "leaflet";
-import { MapContainer, TileLayer, Marker, CircleMarker, Popup, useMapEvents, LayersControl } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, CircleMarker, Popup, useMapEvents } from "react-leaflet";
+import { MapLibreTileLayer } from "./MapLibreTileLayer";
+import {
+  getMapStyleById,
+  resolveMapStyleUrl,
+  DEFAULT_MAP_STYLE_ID,
+  type ActiveOverlays,
+} from "@/lib/weather/mapStyles";
 
 import {
   INDIA_BOUNDS,
@@ -34,8 +41,12 @@ interface Props {
   cityData?: Array<{ name: string; lat: number; lon: number; temperature: number; windSpeed: number }>;
   airportData?: Array<{ icao: string; name: string; lat: number; lon: number; category: string }>;
   portData?: Array<{ name: string; lat: number; lon: number; beaufort: number; beaufortLabel: string }>;
+  mapStyleId?: string;
   googleMapsApiKey?: string;
+  maplibreStyleUrl?: string;
   owmApiKey?: string;
+  activeOverlays?: ActiveOverlays;
+  onRainViewerReady?: (ready: { radar: boolean; satellite: boolean }) => void;
   routeWaypoints?: Array<{ id: string; ident: string; name: string; lat: number; lon: number }>;
   livePosition?: { lat: number; lon: number } | null;
   liveHeading?: number;
@@ -99,19 +110,28 @@ export default function MapShell({
   cityData,
   airportData,
   portData,
+  mapStyleId = DEFAULT_MAP_STYLE_ID,
   googleMapsApiKey,
+  maplibreStyleUrl,
   owmApiKey,
+  activeOverlays = {},
+  onRainViewerReady,
   routeWaypoints,
   livePosition,
   liveHeading,
   proximityTargets,
   onPoiClick,
 }: Props) {
-  const useGoogle = Boolean(googleMapsApiKey);
+  const styleDef = getMapStyleById(mapStyleId);
+  const styleUrl = resolveMapStyleUrl(styleDef, { googleMapsApiKey, maplibreStyleUrl });
+  const fallbackStyle = getMapStyleById(DEFAULT_MAP_STYLE_ID);
+  const fallbackUrl = resolveMapStyleUrl(fallbackStyle, { googleMapsApiKey, maplibreStyleUrl })!;
+  const activeStyle = styleUrl ? styleDef : fallbackStyle;
+  const activeUrl = styleUrl ?? fallbackUrl;
+
   const owm = (layer: string) =>
     `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${encodeURIComponent(owmApiKey ?? "")}`;
 
-  // RainViewer requires fetching their index to get the latest frame path.
   const [rvRadarPath, setRvRadarPath] = useState<string | null>(null);
   const [rvSatPath, setRvSatPath] = useState<string | null>(null);
   useEffect(() => {
@@ -124,8 +144,11 @@ export default function MapShell({
         const radarFrames = j?.radar?.past ?? [];
         const satFrames = j?.satellite?.infrared ?? [];
         if (!cancelled) {
-          if (radarFrames.length) setRvRadarPath(radarFrames[radarFrames.length - 1].path);
-          if (satFrames.length) setRvSatPath(satFrames[satFrames.length - 1].path);
+          const radar = radarFrames.length ? radarFrames[radarFrames.length - 1].path : null;
+          const sat = satFrames.length ? satFrames[satFrames.length - 1].path : null;
+          setRvRadarPath(radar);
+          setRvSatPath(sat);
+          onRainViewerReady?.({ radar: Boolean(radar), satellite: Boolean(sat) });
         }
       } catch {
         /* ignore */
@@ -137,7 +160,7 @@ export default function MapShell({
       cancelled = true;
       clearInterval(id);
     };
-  }, []);
+  }, [onRainViewerReady]);
   const rvHost = "https://tilecache.rainviewer.com";
 
   return (
@@ -154,73 +177,57 @@ export default function MapShell({
       zoomControl={true}
       attributionControl={true}
     >
-      <LayersControl position="topleft" collapsed={true}>
-        <LayersControl.BaseLayer checked={!useGoogle} name="Dark (Carto)">
-          <TileLayer
-            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-            attribution="&copy; OSM &copy; CARTO"
-          />
-        </LayersControl.BaseLayer>
-        <LayersControl.BaseLayer checked={useGoogle} name="Google Roads">
-          <TileLayer
-            url={`https://mt{s}.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}&key=${encodeURIComponent(googleMapsApiKey ?? "")}`}
-            subdomains={["0", "1", "2", "3"]}
-            attribution="&copy; Google"
-          />
-        </LayersControl.BaseLayer>
-        <LayersControl.BaseLayer name="Satellite (Esri)">
-          <TileLayer
-            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-            attribution="&copy; Esri"
-          />
-        </LayersControl.BaseLayer>
+      {activeStyle.kind === "vector" ? (
+        <MapLibreTileLayer key={activeStyle.id} url={activeUrl} attribution={activeStyle.attribution} />
+      ) : (
+        <TileLayer
+          key={activeStyle.id}
+          url={activeUrl}
+          attribution={activeStyle.attribution}
+          {...(activeStyle.subdomains ? { subdomains: activeStyle.subdomains } : {})}
+        />
+      )}
 
-        {/* Weather radar — free, no key */}
-        {rvRadarPath && (
-          <LayersControl.Overlay name="🌧 Live radar (RainViewer)">
-            <TileLayer
-              key={rvRadarPath}
-              url={`${rvHost}${rvRadarPath}/256/{z}/{x}/{y}/2/1_1.png`}
-              opacity={0.75}
-              attribution="&copy; RainViewer"
-            />
-          </LayersControl.Overlay>
-        )}
-        {rvSatPath && (
-          <LayersControl.Overlay name="🛰 Infrared satellite (RainViewer)">
-            <TileLayer
-              key={rvSatPath}
-              url={`${rvHost}${rvSatPath}/256/{z}/{x}/{y}/0/0_0.png`}
-              opacity={0.6}
-              attribution="&copy; RainViewer"
-            />
-          </LayersControl.Overlay>
-        )}
+      {activeOverlays.radar && rvRadarPath && (
+        <TileLayer
+          key={`radar-${rvRadarPath}`}
+          url={`${rvHost}${rvRadarPath}/256/{z}/{x}/{y}/2/1_1.png`}
+          opacity={0.75}
+          zIndex={400}
+          attribution="&copy; RainViewer"
+        />
+      )}
+      {activeOverlays.satellite && rvSatPath && (
+        <TileLayer
+          key={`sat-${rvSatPath}`}
+          url={`${rvHost}${rvSatPath}/256/{z}/{x}/{y}/0/0_0.png`}
+          opacity={0.6}
+          zIndex={401}
+          attribution="&copy; RainViewer"
+        />
+      )}
 
-        {/* OpenWeatherMap overlays — need free OWM key */}
-        {owmApiKey && (
-          <>
-            <LayersControl.Overlay name="💨 Wind (OWM)">
-              <TileLayer url={owm("wind_new")} opacity={0.6} attribution="&copy; OpenWeatherMap" />
-            </LayersControl.Overlay>
-            <LayersControl.Overlay name="🌡 Temperature (OWM)">
-              <TileLayer url={owm("temp_new")} opacity={0.6} attribution="&copy; OpenWeatherMap" />
-            </LayersControl.Overlay>
-            <LayersControl.Overlay name="☁ Clouds (OWM)">
-              <TileLayer url={owm("clouds_new")} opacity={0.6} attribution="&copy; OpenWeatherMap" />
-            </LayersControl.Overlay>
-            <LayersControl.Overlay name="🌧 Precipitation (OWM)">
-              <TileLayer url={owm("precipitation_new")} opacity={0.7} attribution="&copy; OpenWeatherMap" />
-            </LayersControl.Overlay>
-            <LayersControl.Overlay name="📊 Pressure (OWM)">
-              <TileLayer url={owm("pressure_new")} opacity={0.5} attribution="&copy; OpenWeatherMap" />
-            </LayersControl.Overlay>
-            <LayersControl.Overlay name="❄ Snow (OWM)">
-              <TileLayer url={owm("snow")} opacity={0.6} attribution="&copy; OpenWeatherMap" />
-            </LayersControl.Overlay>
-          </>
-        )}
-      </LayersControl>
+      {owmApiKey && activeOverlays.wind && (
+        <TileLayer url={owm("wind_new")} opacity={0.6} zIndex={402} attribution="&copy; OpenWeatherMap" />
+      )}
+      {owmApiKey && activeOverlays.temp && (
+        <TileLayer url={owm("temp_new")} opacity={0.6} zIndex={403} attribution="&copy; OpenWeatherMap" />
+      )}
+      {owmApiKey && activeOverlays.clouds && (
+        <TileLayer url={owm("clouds_new")} opacity={0.6} zIndex={404} attribution="&copy; OpenWeatherMap" />
+      )}
+      {owmApiKey && activeOverlays.precip && (
+        <TileLayer url={owm("precipitation_new")} opacity={0.7} zIndex={405} attribution="&copy; OpenWeatherMap" />
+      )}
+      {owmApiKey && activeOverlays.pressure && (
+        <TileLayer url={owm("pressure_new")} opacity={0.5} zIndex={406} attribution="&copy; OpenWeatherMap" />
+      )}
+      {owmApiKey && activeOverlays.humidity && (
+        <TileLayer url={owm("humidity_new")} opacity={0.55} zIndex={407} attribution="&copy; OpenWeatherMap" />
+      )}
+      {owmApiKey && activeOverlays.snow && (
+        <TileLayer url={owm("snow")} opacity={0.6} zIndex={408} attribution="&copy; OpenWeatherMap" />
+      )}
 
       <ClickHandler onSelect={onSelect} />
 

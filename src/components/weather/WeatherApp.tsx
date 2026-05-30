@@ -24,7 +24,9 @@ import { geocode, reverseGeocode } from "@/lib/weather/geo.functions";
 import { INDIA_BOUNDS, AVIATION_STATIONS } from "@/lib/weather/config";
 
 import type { Mode } from "@/lib/weather/types";
-import { useUserKeys } from "@/lib/settings/apiKeys";
+import { useUserKeys, saveApiKeys } from "@/lib/settings/apiKeys";
+import { useMapPreferences } from "@/lib/weather/mapPreferences";
+import type { MapStyle } from "@/lib/weather/mapStyles";
 import {
   Cloud,
   Plane,
@@ -47,6 +49,7 @@ import {
 } from "lucide-react";
 
 const MapShell = lazy(() => import("./MapShell"));
+const WeatherLayerPanel = lazy(() => import("./WeatherLayerPanel"));
 const FlightPlanPanel = lazy(() => import("./FlightPlanPanel"));
 const LiveFlightHUD = lazy(() => import("./LiveFlightHUD"));
 const ActualFlightHUD = lazy(() => import("./ActualFlightHUD"));
@@ -343,6 +346,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   }, [Math.round((livePos?.lat ?? 0) * 10), Math.round((livePos?.lon ?? 0) * 10), flightMode]);
 
   const userKeys = useUserKeys();
+  const { styleId, setStyleId, overlays, toggleOverlay, clearOverlays } = useMapPreferences();
+  const [rvReady, setRvReady] = useState({ radar: false, satellite: false });
 
   // Server fn wrappers
   const fetchGroundCurrent = useSF(getGroundCurrent);
@@ -947,8 +952,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 cityData={cities}
                 airportData={airports}
                 portData={ports}
+                mapStyleId={styleId}
                 googleMapsApiKey={userKeys.googleMapsApiKey}
+                maplibreStyleUrl={userKeys.maplibreStyleUrl}
                 owmApiKey={userKeys.owmApiKey}
+                activeOverlays={overlays}
+                onRainViewerReady={setRvReady}
                 routeWaypoints={mode === "aviation" ? fp.waypoints : undefined}
                 livePosition={flightMode ? livePos : null}
                 liveHeading={liveHdg}
@@ -961,6 +970,24 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               />
             </Suspense>
           </ClientOnly>
+
+          <Suspense fallback={null}>
+            <WeatherLayerPanel
+              activeStyleId={styleId}
+              onStyleChange={(s: MapStyle) => setStyleId(s.id)}
+              activeOverlays={overlays}
+              onToggleOverlay={toggleOverlay}
+              onClearOverlays={clearOverlays}
+              googleKey={userKeys.googleMapsApiKey ?? ""}
+              owmKey={userKeys.owmApiKey ?? ""}
+              maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
+              onSaveKeys={(google, owm, maplibreStyleUrl) =>
+                saveApiKeys({ ...userKeys, googleMapsApiKey: google, owmApiKey: owm, maplibreStyleUrl })
+              }
+              rvRadarReady={rvReady.radar}
+              rvSatReady={rvReady.satellite}
+            />
+          </Suspense>
 
           {/* Selected point info overlay — collapsible to icon */}
           {selected &&
