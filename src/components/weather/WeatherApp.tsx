@@ -815,7 +815,6 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               </div>
             );
           })()}
-          )}
 
           {/* Layer legend overlay */}
           <MapLegend />
