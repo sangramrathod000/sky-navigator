@@ -11,7 +11,19 @@ interface Props {
 }
 
 export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
-  const { legs, aircraft, cruiseAltFt, totals, waypoints } = fp;
+  const { legs, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
+  const aircraft = (() => {
+    if (typeof window === "undefined") return fpAircraft;
+    try {
+      const id = localStorage.getItem("skyNav_activeAircraftId");
+      const customs: any[] = JSON.parse(localStorage.getItem("skyNavigator_customAircraft") || "[]");
+      const overrides: Record<string, any> = JSON.parse(localStorage.getItem("skyNav_aircraftOverrides") || "{}");
+      const custom = customs.find((c: any) => c.id === id);
+      if (custom) return { ...custom, ...(overrides[custom.id] ?? {}) };
+      if (id && overrides[id]) return { ...fpAircraft, ...overrides[id] };
+    } catch {}
+    return fpAircraft;
+  })();
   const [pos, setPos] = useState<Pt | null>(null);
   const [hdg, setHdg] = useState(0);
   const [gsKts, setGsKts] = useState(0);
@@ -64,7 +76,10 @@ export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
     let best = Infinity;
     waypoints.forEach((w) => {
       const d = haversineNm(pos, w);
-      if (d < best) { best = d; nextWp = w; }
+      if (d < best) {
+        best = d;
+        nextWp = w;
+      }
     });
     if (nextWp) {
       nextDistNm = best;
@@ -79,7 +94,10 @@ export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
 
   return (
     <aside className="w-[340px] shrink-0 border-l border-border bg-gradient-to-b from-emerald-950 to-slate-900 p-3 overflow-y-auto panel-scroll relative text-xs text-emerald-100">
-      <button onClick={onExit} className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-slate-800 text-emerald-300 hover:text-white z-10">
+      <button
+        onClick={onExit}
+        className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-slate-800 text-emerald-300 hover:text-white z-10"
+      >
         <X className="h-4 w-4" />
       </button>
       <div className="flex items-center gap-2 mb-3">
@@ -88,15 +106,15 @@ export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-rose-900/40 border border-rose-500/40 p-3 mb-3 text-rose-200">
-          {error}
-        </div>
+        <div className="rounded-lg bg-rose-900/40 border border-rose-500/40 p-3 mb-3 text-rose-200">{error}</div>
       )}
 
       <div className="rounded-lg bg-slate-900/70 border border-emerald-500/30 p-3 mb-3">
         <div className="text-[10px] uppercase tracking-wider text-emerald-400/70">Aircraft</div>
         <div className="font-semibold text-sm">{aircraft.name}</div>
-        <div className="text-[10px] opacity-70 mt-0.5">Planned cruise {cruiseAltFt.toLocaleString()}ft · TAS {aircraft.cruiseKts}kt</div>
+        <div className="text-[10px] opacity-70 mt-0.5">
+          Planned cruise {cruiseAltFt.toLocaleString()}ft · TAS {aircraft.cruiseKts}kt
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2 mb-3 font-num">
@@ -108,9 +126,13 @@ export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
 
       {curLeg?.wind && (
         <div className="rounded-lg bg-slate-900/70 border border-emerald-500/30 p-3 mb-3 font-num">
-          <div className="text-[10px] uppercase tracking-wider text-emerald-400/70 mb-1">Leg Wind @ {cruiseAltFt.toLocaleString()}ft</div>
+          <div className="text-[10px] uppercase tracking-wider text-emerald-400/70 mb-1">
+            Leg Wind @ {cruiseAltFt.toLocaleString()}ft
+          </div>
           <div className="flex justify-between text-sm">
-            <span>{Math.round(curLeg.wind.dirFromTrue)}° / {Math.round(curLeg.wind.speedKts)}kt</span>
+            <span>
+              {Math.round(curLeg.wind.dirFromTrue)}° / {Math.round(curLeg.wind.speedKts)}kt
+            </span>
             <span className={curLeg.crosswindKts > aircraft.maxCrosswindKts ? "text-severe" : ""}>
               XW {Math.round(curLeg.crosswindKts)}kt
             </span>
@@ -121,11 +143,25 @@ export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
       {nextWp && pos && (
         <div className="rounded-lg bg-slate-900/70 border border-emerald-500/30 p-3 mb-3 font-num">
           <div className="text-[10px] uppercase tracking-wider text-emerald-400/70 mb-1">Nearest Waypoint</div>
-          <div className="font-semibold text-sm mb-1">{nextWp.ident} · <span className="opacity-70">{nextWp.name}</span></div>
+          <div className="font-semibold text-sm mb-1">
+            {nextWp.ident} · <span className="opacity-70">{nextWp.name}</span>
+          </div>
           <div className="grid grid-cols-3 gap-1 text-[11px]">
-            <div><span className="opacity-70">Dist</span><br /><b>{nextDistNm.toFixed(1)} nm</b></div>
-            <div><span className="opacity-70">Brg</span><br /><b>{Math.round(nextBrg)}°</b></div>
-            <div><span className="opacity-70">ETE</span><br /><b>{formatHM(nextEteH)}</b></div>
+            <div>
+              <span className="opacity-70">Dist</span>
+              <br />
+              <b>{nextDistNm.toFixed(1)} nm</b>
+            </div>
+            <div>
+              <span className="opacity-70">Brg</span>
+              <br />
+              <b>{Math.round(nextBrg)}°</b>
+            </div>
+            <div>
+              <span className="opacity-70">ETE</span>
+              <br />
+              <b>{formatHM(nextEteH)}</b>
+            </div>
           </div>
         </div>
       )}
@@ -133,10 +169,18 @@ export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
       <div className="rounded-lg bg-slate-900/70 border border-emerald-500/30 p-3 font-num text-[11px]">
         <div className="text-[10px] uppercase tracking-wider text-emerald-400/70 mb-2">Plan totals</div>
         <div className="grid grid-cols-2 gap-1">
-          <div><span className="opacity-70">Dist</span> <b>{Math.round(totals.distNm)}nm</b></div>
-          <div><span className="opacity-70">ETE</span> <b>{totals.eteLabel}</b></div>
-          <div><span className="opacity-70">Fuel</span> <b>{totals.fuelGal.toFixed(1)} gal</b></div>
-          <div><span className="opacity-70">Reserve</span> <b>{totals.reserveGal.toFixed(1)} gal</b></div>
+          <div>
+            <span className="opacity-70">Dist</span> <b>{Math.round(totals.distNm)}nm</b>
+          </div>
+          <div>
+            <span className="opacity-70">ETE</span> <b>{totals.eteLabel}</b>
+          </div>
+          <div>
+            <span className="opacity-70">Fuel</span> <b>{totals.fuelGal.toFixed(1)} gal</b>
+          </div>
+          <div>
+            <span className="opacity-70">Reserve</span> <b>{totals.reserveGal.toFixed(1)} gal</b>
+          </div>
         </div>
       </div>
     </aside>
@@ -147,7 +191,10 @@ function Stat({ label, value, unit }: { label: string; value: string; unit?: str
   return (
     <div className="rounded-md bg-slate-900/70 border border-emerald-500/30 p-2">
       <div className="text-[10px] uppercase text-emerald-400/70 tracking-wider">{label}</div>
-      <div className="text-lg font-bold leading-tight">{value}<span className="text-[10px] opacity-70 ml-0.5">{unit ?? ""}</span></div>
+      <div className="text-lg font-bold leading-tight">
+        {value}
+        <span className="text-[10px] opacity-70 ml-0.5">{unit ?? ""}</span>
+      </div>
     </div>
   );
 }
