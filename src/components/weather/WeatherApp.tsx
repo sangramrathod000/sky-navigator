@@ -269,6 +269,18 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       .catch(() => {});
   }, [selected, mode, userKeys.googleMapsApiKey, userKeys.waqiToken]);
 
+  // Winds aloft at aircraft live position (during sim/actual flight)
+  useEffect(() => {
+    if (!flightMode || !livePos) {
+      setLiveWinds(null);
+      return;
+    }
+    fetchWinds({ data: { lat: livePos.lat, lon: livePos.lon } })
+      .then(setLiveWinds)
+      .catch(console.error);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flightMode, Math.round((livePos?.lat ?? 0) * 10), Math.round((livePos?.lon ?? 0) * 10)]);
+
   const handleSearch = async (q: string) => {
     if (q.length < 2) {
       setResults([]);
