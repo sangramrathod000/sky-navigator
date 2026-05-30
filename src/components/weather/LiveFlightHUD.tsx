@@ -4,31 +4,30 @@ import { Pause, Play, RotateCcw, X } from "lucide-react";
 import { haversineNm, initialBearing, interpolate, formatHM, type Pt } from "@/lib/weather/flightMath";
 import type { UseFlightPlan, ComputedLeg } from "@/lib/weather/flightPlan";
 import type { Aircraft } from "@/lib/weather/aircraft";
-// AircraftParams — inline minimal type so no circular import needed
-export interface AircraftParams {
-  id: string;
-  name: string;
-  category: string;
-  cruiseKts: number;
-  vneKts: number;
-  fuelBurnGph: number;
-  fuelCapacityGal: number;
-  rangeNm: number;
-  serviceCeilingFt: number;
-  maxCrosswindKts: number;
-  [key: string]: unknown;
-}
 
 interface Props {
   fp: UseFlightPlan;
   onPosition: (p: Pt | null, headingDeg: number) => void;
   onExit: () => void;
-  aircraftOverride?: AircraftParams;
 }
 
-export default function LiveFlightHUD({ fp, onPosition, onExit, aircraftOverride }: Props) {
+export default function LiveFlightHUD({ fp, onPosition, onExit }: Props) {
   const { legs, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
-  const aircraft = (aircraftOverride ?? fpAircraft) as typeof fpAircraft & { name: string };
+  // Read selected aircraft from localStorage (written by FlightPlanPanel on every selection change)
+  const aircraft = (() => {
+    if (typeof window === "undefined") return fpAircraft;
+    try {
+      const id = localStorage.getItem("skyNav_activeAircraftId");
+      const customs: any[] = JSON.parse(localStorage.getItem("skyNavigator_customAircraft") || "[]");
+      const overrides: Record<string, any> = JSON.parse(localStorage.getItem("skyNav_aircraftOverrides") || "{}");
+      // check custom list first
+      const custom = customs.find((c: any) => c.id === id);
+      if (custom) return { ...custom, ...(overrides[custom.id] ?? {}) };
+      // fallback to fpAircraft with overrides applied
+      if (id && overrides[id]) return { ...fpAircraft, ...overrides[id] };
+    } catch {}
+    return fpAircraft;
+  })();
   const [legIdx, setLegIdx] = useState(0);
   const [legFrac, setLegFrac] = useState(0); // 0..1 along current leg
   const [running, setRunning] = useState(true);
