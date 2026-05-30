@@ -730,54 +730,91 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </Suspense>
           </ClientOnly>
 
-          {/* Selected point info overlay */}
-          {selected && (
-            <div className="absolute bottom-3 left-3 z-[500] max-w-[280px] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg p-3 text-xs">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="font-semibold truncate pr-2">📍 {placeName}</span>
-                <span className="text-[10px] font-num text-muted-foreground">
-                  {selected.lat.toFixed(3)}, {selected.lon.toFixed(3)}
-                </span>
-              </div>
-              {mode === "ground" && current && (
-                <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
-                  <div>🌡 {Math.round(current.temperature)}°C</div>
-                  <div>
-                    💨 {current.windSpeed?.toFixed(1)} m/s · {Math.round(current.windDirection)}°
+          {/* Selected point info overlay — collapsible to icon */}
+          {selected && (() => {
+            const flying = mode === "aviation" && !!flightMode && !!livePos;
+            const activeWinds = flying ? liveWinds : winds;
+            const displayLat = flying ? livePos!.lat : selected.lat;
+            const displayLon = flying ? livePos!.lon : selected.lon;
+            const displayName = flying ? "Aircraft position" : `📍 ${placeName}`;
+
+            if (windsCollapsed) {
+              return (
+                <button
+                  onClick={() => setWindsCollapsed(false)}
+                  title={flying ? "Show winds at aircraft" : "Show point info"}
+                  className="absolute bottom-3 left-3 z-[500] h-9 w-9 flex items-center justify-center rounded-full bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+                >
+                  <Wind className="h-4 w-4" />
+                </button>
+              );
+            }
+            return (
+              <div className="absolute bottom-3 left-3 z-[500] max-w-[280px] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg p-3 text-xs">
+                <div className="flex items-center justify-between mb-1.5 gap-2">
+                  <span className="font-semibold truncate">{flying ? "✈ " : ""}{displayName}</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="text-[10px] font-num text-muted-foreground">
+                      {displayLat.toFixed(3)}, {displayLon.toFixed(3)}
+                    </span>
+                    <button
+                      onClick={() => setWindsCollapsed(true)}
+                      title="Collapse"
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <EyeOff className="h-3 w-3" />
+                    </button>
                   </div>
-                  <div>💧 {Math.round(current.humidity)}%</div>
-                  <div>📊 {Math.round(current.pressure)} hPa</div>
-                  <div>☁ {Math.round(current.cloudCover)}%</div>
-                  <div>👁 {(current.visibility / 1000).toFixed(1)} km</div>
                 </div>
-              )}
-              {mode === "aviation" && winds?.altitudes && (
-                <div className="space-y-0.5 font-num">
-                  <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 text-[10px] text-muted-foreground uppercase">
-                    <span>Alt</span>
-                    <span>Dir</span>
-                    <span className="text-right">Spd</span>
-                    <span className="text-right">T</span>
-                  </div>
-                  {winds.altitudes.map((a: any) => (
-                    <div key={a.altitudeFt} className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2">
-                      <span className="font-semibold">{a.altitudeFt.toLocaleString()}ft</span>
-                      <span>{Math.round(a.direction)}°</span>
-                      <span className="text-right">{Math.round(a.speed)}kt</span>
-                      <span className="text-right">{Math.round(a.temperature)}°</span>
+                {mode === "ground" && current && (
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
+                    <div>🌡 {Math.round(current.temperature)}°C</div>
+                    <div>
+                      💨 {current.windSpeed?.toFixed(1)} m/s · {Math.round(current.windDirection)}°
                     </div>
-                  ))}
-                </div>
-              )}
-              {mode === "marine" && waves && (
-                <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
-                  <div>🌊 {waves.waveHeight?.toFixed(1)} m</div>
-                  <div>↗ {Math.round(waves.waveDirection)}°</div>
-                  <div>⏱ {waves.wavePeriod?.toFixed(1)} s</div>
-                  <div>🌡 {waves.sst?.toFixed(1)}°C</div>
-                </div>
-              )}
-            </div>
+                    <div>💧 {Math.round(current.humidity)}%</div>
+                    <div>📊 {Math.round(current.pressure)} hPa</div>
+                    <div>☁ {Math.round(current.cloudCover)}%</div>
+                    <div>👁 {(current.visibility / 1000).toFixed(1)} km</div>
+                  </div>
+                )}
+                {mode === "aviation" && activeWinds?.altitudes && (
+                  <div className="space-y-0.5 font-num">
+                    {flying && (
+                      <div className="text-[10px] uppercase tracking-wider text-aviation/80 mb-0.5">
+                        Winds at aircraft
+                      </div>
+                    )}
+                    <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 text-[10px] text-muted-foreground uppercase">
+                      <span>Alt</span>
+                      <span>Dir</span>
+                      <span className="text-right">Spd</span>
+                      <span className="text-right">T</span>
+                    </div>
+                    {activeWinds.altitudes.map((a: any) => (
+                      <div key={a.altitudeFt} className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2">
+                        <span className="font-semibold">{a.altitudeFt.toLocaleString()}ft</span>
+                        <span>{Math.round(a.direction)}°</span>
+                        <span className="text-right">{Math.round(a.speed)}kt</span>
+                        <span className="text-right">{Math.round(a.temperature)}°</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {mode === "aviation" && flying && !activeWinds && (
+                  <div className="text-[10px] text-muted-foreground italic">Fetching winds at aircraft…</div>
+                )}
+                {mode === "marine" && waves && (
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
+                    <div>🌊 {waves.waveHeight?.toFixed(1)} m</div>
+                    <div>↗ {Math.round(waves.waveDirection)}°</div>
+                    <div>⏱ {waves.wavePeriod?.toFixed(1)} s</div>
+                    <div>🌡 {waves.sst?.toFixed(1)}°C</div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           )}
 
           {/* Layer legend overlay */}
