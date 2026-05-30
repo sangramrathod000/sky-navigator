@@ -150,7 +150,7 @@ export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
       {!panelOpen && (
         <button
           onClick={() => setPanelOpen(true)}
-          className="absolute top-3 right-3 z-[600] h-9 w-9 flex items-center justify-center rounded-md bg-slate-900/90 border border-emerald-500/40 text-emerald-300 hover:text-white shadow-lg transition"
+          className="fixed top-3 right-3 z-[900] h-9 w-9 flex items-center justify-center rounded-md bg-slate-900/90 border border-emerald-500/40 text-emerald-300 hover:text-white shadow-lg transition"
           title="Show flight HUD"
         >
           <ChevronRight className="h-4 w-4" />
@@ -158,11 +158,11 @@ export default function ActualFlightHUD({ fp, onPosition, onExit }: Props) {
       )}
 
       {/* Live weather widget — bottom left */}
-      <div className="absolute bottom-3 left-3 z-[600] font-num">
+      <div className="fixed bottom-16 left-3 z-[900] font-num">
         {wxCollapsed ? (
           <button
             onClick={() => setWxCollapsed(false)}
-            className="h-9 w-9 flex items-center justify-center rounded-full bg-slate-900/90 border border-emerald-500/40 text-emerald-300 hover:text-white shadow-lg transition"
+            className="h-9 w-9 flex items-center justify-center rounded-full bg-slate-900/95 border border-emerald-500/60 text-emerald-300 hover:text-white shadow-xl transition"
             title="Show wind"
           >
             <Wind className="h-4 w-4" />
