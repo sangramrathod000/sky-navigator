@@ -495,6 +495,14 @@ export default function FlightPlanPanel({
   const activeBase = allAircraft.find((a) => a.id === fp.aircraftId) ?? builtInParams[0];
   const activeParams: AircraftParams = { ...activeBase, ...(paramOverrides[fp.aircraftId] ?? {}) };
 
+  // ── Sync to localStorage so LiveFlightHUD always reads current aircraft ──
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    localStorage.setItem("skyNav_activeAircraftId", fp.aircraftId);
+    localStorage.setItem("skyNav_aircraftOverrides", JSON.stringify(paramOverrides));
+    localStorage.setItem("skyNavigator_customAircraft", JSON.stringify(customList));
+  }, [fp.aircraftId, paramOverrides, customList]);
+
   const prevAircraftRef = useRef<string>("");
   const prevParamsRef = useRef<string>("");
 
