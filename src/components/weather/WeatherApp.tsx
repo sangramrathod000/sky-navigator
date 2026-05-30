@@ -39,6 +39,7 @@ import {
   Wind,
   EyeOff,
   ChevronRight,
+  MoreVertical,
 } from "lucide-react";
 
 const MapShell = lazy(() => import("./MapShell"));
