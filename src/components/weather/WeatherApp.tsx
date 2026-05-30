@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense, Fragment } from "react";
+import { useState, useEffect, lazy, Suspense, Fragment, useRef } from "react";
 import { ClientOnly, Link } from "@tanstack/react-router";
 import { useServerFn as useSF } from "@tanstack/react-start";
 import {
@@ -130,10 +130,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [dismissedProx, setDismissedProx] = useState<Set<string>>(new Set());
   // Aircraft params synced from FlightPlanPanel so HUDs always show the right aircraft
   const [activeAircraftParams, setActiveAircraftParams] = useState<any>(null);
-  // Map click popup state for "Mark / Direct To" pin
-  const [mapClickPopup, setMapClickPopup] = useState<{ lat: number; lon: number } | null>(null);
+  // Map click popup — stores both lat/lon AND pixel position for correct placement
+  const [mapClickPopup, setMapClickPopup] = useState<{ lat: number; lon: number; px: number; py: number } | null>(null);
   // Signal FlightPlanPanel to open marker modal pre-filled with these coords
   const [pendingMarkerCoords, setPendingMarkerCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const mapContainerRef = useRef<HTMLDivElement>(null);
   const fetchRouteWinds = useSF(getRouteWinds);
 
   // Proximity alerts when flying (sim or actual)
@@ -689,7 +690,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         )}
 
         {/* Map */}
-        <div className="flex-1 relative">
+        <div
+          className="flex-1 relative"
+          ref={mapContainerRef}
+          onClick={(e) => {
+            // Close popup if clicking outside of it
+            const target = e.target as HTMLElement;
+            if (!target.closest("[data-map-popup]")) setMapClickPopup(null);
+          }}
+        >
           <ClientOnly
             fallback={
               <div className="h-full w-full flex items-center justify-center text-muted-foreground">Loading map…</div>
@@ -704,7 +713,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 mode={mode}
                 userLocation={userLoc}
                 selected={selected}
-                onSelect={(p) => {
+                onSelect={(p, pixelEvent) => {
                   if (fpPickMode) {
                     fp.addWaypoint({
                       ident: "USER",
@@ -716,8 +725,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                     setFpPickMode(false);
                   } else {
                     setSelected(p);
-                    // Show the pin popup for aviation mode
-                    if (mode === "aviation") setMapClickPopup(p);
+                    if (mode === "aviation") {
+                      const container = mapContainerRef.current;
+                      if (container && pixelEvent) {
+                        const rect = container.getBoundingClientRect();
+                        const px = pixelEvent.clientX - rect.left;
+                        const py = pixelEvent.clientY - rect.top;
+                        setMapClickPopup({ lat: p.lat, lon: p.lon, px, py });
+                      } else {
+                        setMapClickPopup({ lat: p.lat, lon: p.lon, px: 400, py: 300 });
+                      }
+                    }
                   }
                 }}
                 cityData={cities}
@@ -831,19 +849,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           {/* ── Map click pin popup (aviation) ── */}
           {mode === "aviation" && mapClickPopup && (
             <div
-              className="absolute z-[600] pointer-events-none"
-              style={{ left: "50%", top: "40%", transform: "translate(-50%,-100%)" }}
-            >
-              {/* The popup is positioned near the click by the overlay div below */}
-            </div>
-          )}
-          {mode === "aviation" && mapClickPopup && (
-            <div
-              className="absolute z-[600] left-1/2 top-1/2"
-              style={{ transform: "translate(-50%, -130%)" }}
+              data-map-popup="true"
+              className="absolute z-[600]"
+              style={{
+                left: mapClickPopup.px,
+                top: mapClickPopup.py,
+                transform: "translate(-50%, calc(-100% - 12px))",
+              }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="rounded-lg bg-panel/97 backdrop-blur-md border border-border shadow-2xl p-3 w-[260px] text-xs">
+              <div className="rounded-lg bg-panel/97 backdrop-blur-md border border-border shadow-2xl p-3 w-[240px] text-xs">
                 {/* Header */}
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-1.5">
@@ -868,9 +883,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     onClick={() => {
-                      // Direct To — add as next waypoint immediately
                       const deg = Math.floor(Math.abs(mapClickPopup.lat));
-                      const minF = (Math.abs(mapClickPopup.lat) - deg) * 60;
                       const ident = `${deg}${mapClickPopup.lat >= 0 ? "N" : "S"}${Math.floor(Math.abs(mapClickPopup.lon))}${mapClickPopup.lon >= 0 ? "E" : "W"}`;
                       fp.addWaypoint({
                         ident,
@@ -889,7 +902,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   </button>
                   <button
                     onClick={() => {
-                      setPendingMarkerCoords(mapClickPopup);
+                      setPendingMarkerCoords({ lat: mapClickPopup.lat, lon: mapClickPopup.lon });
                       setFpOpen(true);
                       setMapClickPopup(null);
                     }}
@@ -900,11 +913,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   </button>
                 </div>
                 <div className="mt-1.5 text-[9px] text-muted-foreground text-center">
-                  "Direct To" adds to route · "Mark Point" saves as custom waypoint
+                  Direct To → adds to route · Mark → save waypoint
                 </div>
               </div>
-              {/* little triangle pointer */}
-              <div className="mx-auto w-0 h-0 border-l-[8px] border-r-[8px] border-t-[8px] border-l-transparent border-r-transparent border-t-border/80" />
+              {/* Triangle pointer */}
+              <div className="mx-auto w-0 h-0 border-l-[7px] border-r-[7px] border-t-[7px] border-l-transparent border-r-transparent border-t-border/80" />
             </div>
           )}
 

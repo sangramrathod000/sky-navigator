@@ -510,6 +510,9 @@ export default function FlightPlanPanel({
   const [markerElevLoading, setMarkerElevLoading] = useState(false);
   const [markerWeatherLoading, setMarkerWeatherLoading] = useState(false);
   const [markerIsEditing, setMarkerIsEditing] = useState(false); // true = editing existing
+  // Inline waypoint rename
+  const [renamingWpId, setRenamingWpId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
 
   const builtInParams = AIRCRAFT.map(toParams);
   const allAircraft = [...builtInParams, ...customList];
@@ -1427,7 +1430,50 @@ export default function FlightPlanPanel({
                     {i + 1}
                   </span>
                   <div className="flex-1 min-w-0">
-                    <div className="font-semibold truncate">{w.ident}</div>
+                    {renamingWpId === w.id ? (
+                      <div className="flex items-center gap-1">
+                        <input
+                          autoFocus
+                          value={renameValue}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              fp.renameWaypoint?.(w.id, renameValue.trim() || w.name);
+                              setRenamingWpId(null);
+                            }
+                            if (e.key === "Escape") setRenamingWpId(null);
+                          }}
+                          className="flex-1 h-5 rounded bg-input border border-aviation/60 px-1 text-[11px] font-num focus:outline-none"
+                        />
+                        <button
+                          onClick={() => {
+                            fp.renameWaypoint?.(w.id, renameValue.trim() || w.name);
+                            setRenamingWpId(null);
+                          }}
+                          className="text-aviation hover:opacity-80"
+                        >
+                          <Check className="h-3 w-3" />
+                        </button>
+                        <button
+                          onClick={() => setRenamingWpId(null)}
+                          className="text-muted-foreground hover:text-foreground"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        className="font-semibold truncate cursor-pointer hover:text-aviation transition"
+                        title="Click to rename"
+                        onClick={() => {
+                          setRenamingWpId(w.id);
+                          setRenameValue(w.name);
+                        }}
+                      >
+                        {w.ident}
+                        <Pencil className="inline h-2.5 w-2.5 ml-1 opacity-30" />
+                      </div>
+                    )}
                     <div className="text-[10px] opacity-70 truncate">{w.name}</div>
                   </div>
                   <button

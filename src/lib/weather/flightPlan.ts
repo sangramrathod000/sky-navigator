@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  haversineNm,
-  initialBearing,
-  trueToMag,
-  windTriangle,
-  formatHM,
-  type Pt,
-} from "./flightMath";
+import { haversineNm, initialBearing, trueToMag, windTriangle, formatHM, type Pt } from "./flightMath";
 import { AIRCRAFT, getAircraft, type Aircraft } from "./aircraft";
 
 export type WaypointType = "airport" | "vor" | "fix" | "helipad" | "user";
@@ -81,7 +74,9 @@ export function useFlightPlan() {
     if (typeof window === "undefined") return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch { /* ignore quota */ }
+    } catch {
+      /* ignore quota */
+    }
   }, [state]);
 
   const aircraft: Aircraft = getAircraft(state.aircraftId) ?? AIRCRAFT[0];
@@ -103,10 +98,15 @@ export function useFlightPlan() {
       const eteHours = distanceNm / wt.groundSpeedKts;
       const fuelGal = eteHours * aircraft.fuelBurnGph;
       out.push({
-        from, to, distanceNm, trueCourse, magCourse,
+        from,
+        to,
+        distanceNm,
+        trueCourse,
+        magCourse,
         groundSpeedKts: wt.groundSpeedKts,
         trueHeading: wt.trueHeading,
-        eteHours, fuelGal,
+        eteHours,
+        fuelGal,
         headwindKts: wt.headwindKts,
         crosswindKts: wt.crosswindKts,
         wind,
@@ -122,7 +122,11 @@ export function useFlightPlan() {
     const reserveGal = aircraft.fuelBurnGph * 0.75; // 45-min VFR reserve
     const fuelRequired = fuelGal + reserveGal;
     return {
-      distNm, eteH, fuelGal, reserveGal, fuelRequired,
+      distNm,
+      eteH,
+      fuelGal,
+      reserveGal,
+      fuelRequired,
       fuelOk: fuelRequired <= aircraft.fuelCapacityGal,
       eteLabel: formatHM(eteH),
       withinRange: distNm <= aircraft.rangeNm,
@@ -151,13 +155,28 @@ export function useFlightPlan() {
       return { ...s, waypoints: next, legWinds: {} };
     });
   const clearPlan = () => setState((s) => ({ ...s, waypoints: [], legWinds: {} }));
-  const setLegWinds = (winds: Record<number, LegWind>) =>
-    setState((s) => ({ ...s, legWinds: winds }));
+  const setLegWinds = (winds: Record<number, LegWind>) => setState((s) => ({ ...s, legWinds: winds }));
+  const renameWaypoint = (id: string, name: string) =>
+    setState((s) => ({
+      ...s,
+      waypoints: s.waypoints.map((w) => (w.id === id ? { ...w, ident: name, name } : w)),
+    }));
 
   return {
-    aircraft, aircraftId: state.aircraftId, cruiseAltFt: state.cruiseAltFt,
-    waypoints: state.waypoints, legs, totals,
-    setAircraft, setCruiseAlt, addWaypoint, removeWaypoint, moveWaypoint, clearPlan, setLegWinds,
+    aircraft,
+    aircraftId: state.aircraftId,
+    cruiseAltFt: state.cruiseAltFt,
+    waypoints: state.waypoints,
+    legs,
+    totals,
+    setAircraft,
+    setCruiseAlt,
+    addWaypoint,
+    removeWaypoint,
+    moveWaypoint,
+    clearPlan,
+    setLegWinds,
+    renameWaypoint,
     cruiseLevels: CRUISE_LEVELS,
   };
 }
