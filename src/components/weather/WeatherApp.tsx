@@ -128,6 +128,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     fetchedAt: number;
   } | null>(null);
   const [dismissedProx, setDismissedProx] = useState<Set<string>>(new Set());
+  // Aircraft params synced from FlightPlanPanel so HUDs always show the right aircraft
+  const [activeAircraftParams, setActiveAircraftParams] = useState<any>(null);
+  // Map click popup state for "Mark / Direct To" pin
+  const [mapClickPopup, setMapClickPopup] = useState<{ lat: number; lon: number } | null>(null);
+  // Signal FlightPlanPanel to open marker modal pre-filled with these coords
+  const [pendingMarkerCoords, setPendingMarkerCoords] = useState<{ lat: number; lon: number } | null>(null);
   const fetchRouteWinds = useSF(getRouteWinds);
 
   // Proximity alerts when flying (sim or actual)
@@ -710,6 +716,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                     setFpPickMode(false);
                   } else {
                     setSelected(p);
+                    // Show the pin popup for aviation mode
+                    if (mode === "aviation") setMapClickPopup(p);
                   }
                 }}
                 cityData={cities}
@@ -731,90 +739,174 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           </ClientOnly>
 
           {/* Selected point info overlay — collapsible to icon */}
-          {selected && (() => {
-            const flying = mode === "aviation" && !!flightMode && !!livePos;
-            const activeWinds = flying ? liveWinds : winds;
-            const displayLat = flying ? livePos!.lat : selected.lat;
-            const displayLon = flying ? livePos!.lon : selected.lon;
-            const displayName = flying ? "Aircraft position" : `📍 ${placeName}`;
+          {selected &&
+            (() => {
+              const flying = mode === "aviation" && !!flightMode && !!livePos;
+              const activeWinds = flying ? liveWinds : winds;
+              const displayLat = flying ? livePos!.lat : selected.lat;
+              const displayLon = flying ? livePos!.lon : selected.lon;
+              const displayName = flying ? "Aircraft position" : `📍 ${placeName}`;
 
-            if (windsCollapsed) {
+              if (windsCollapsed) {
+                return (
+                  <button
+                    onClick={() => setWindsCollapsed(false)}
+                    title={flying ? "Show winds at aircraft" : "Show point info"}
+                    className="absolute bottom-3 left-3 z-[500] h-9 w-9 flex items-center justify-center rounded-full bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+                  >
+                    <Wind className="h-4 w-4" />
+                  </button>
+                );
+              }
               return (
-                <button
-                  onClick={() => setWindsCollapsed(false)}
-                  title={flying ? "Show winds at aircraft" : "Show point info"}
-                  className="absolute bottom-3 left-3 z-[500] h-9 w-9 flex items-center justify-center rounded-full bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
-                >
-                  <Wind className="h-4 w-4" />
-                </button>
-              );
-            }
-            return (
-              <div className="absolute bottom-3 left-3 z-[500] max-w-[280px] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg p-3 text-xs">
-                <div className="flex items-center justify-between mb-1.5 gap-2">
-                  <span className="font-semibold truncate">{flying ? "✈ " : ""}{displayName}</span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[10px] font-num text-muted-foreground">
-                      {displayLat.toFixed(3)}, {displayLon.toFixed(3)}
+                <div className="absolute bottom-3 left-3 z-[500] max-w-[280px] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg p-3 text-xs">
+                  <div className="flex items-center justify-between mb-1.5 gap-2">
+                    <span className="font-semibold truncate">
+                      {flying ? "✈ " : ""}
+                      {displayName}
                     </span>
-                    <button
-                      onClick={() => setWindsCollapsed(true)}
-                      title="Collapse"
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      <EyeOff className="h-3 w-3" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10px] font-num text-muted-foreground">
+                        {displayLat.toFixed(3)}, {displayLon.toFixed(3)}
+                      </span>
+                      <button
+                        onClick={() => setWindsCollapsed(true)}
+                        title="Collapse"
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <EyeOff className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
+                  {mode === "ground" && current && (
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
+                      <div>🌡 {Math.round(current.temperature)}°C</div>
+                      <div>
+                        💨 {current.windSpeed?.toFixed(1)} m/s · {Math.round(current.windDirection)}°
+                      </div>
+                      <div>💧 {Math.round(current.humidity)}%</div>
+                      <div>📊 {Math.round(current.pressure)} hPa</div>
+                      <div>☁ {Math.round(current.cloudCover)}%</div>
+                      <div>👁 {(current.visibility / 1000).toFixed(1)} km</div>
+                    </div>
+                  )}
+                  {mode === "aviation" && activeWinds?.altitudes && (
+                    <div className="space-y-0.5 font-num">
+                      {flying && (
+                        <div className="text-[10px] uppercase tracking-wider text-aviation/80 mb-0.5">
+                          Winds at aircraft
+                        </div>
+                      )}
+                      <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 text-[10px] text-muted-foreground uppercase">
+                        <span>Alt</span>
+                        <span>Dir</span>
+                        <span className="text-right">Spd</span>
+                        <span className="text-right">T</span>
+                      </div>
+                      {activeWinds.altitudes.map((a: any) => (
+                        <div key={a.altitudeFt} className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2">
+                          <span className="font-semibold">{a.altitudeFt.toLocaleString()}ft</span>
+                          <span>{Math.round(a.direction)}°</span>
+                          <span className="text-right">{Math.round(a.speed)}kt</span>
+                          <span className="text-right">{Math.round(a.temperature)}°</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {mode === "aviation" && flying && !activeWinds && (
+                    <div className="text-[10px] text-muted-foreground italic">Fetching winds at aircraft…</div>
+                  )}
+                  {mode === "marine" && waves && (
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
+                      <div>🌊 {waves.waveHeight?.toFixed(1)} m</div>
+                      <div>↗ {Math.round(waves.waveDirection)}°</div>
+                      <div>⏱ {waves.wavePeriod?.toFixed(1)} s</div>
+                      <div>🌡 {waves.sst?.toFixed(1)}°C</div>
+                    </div>
+                  )}
                 </div>
-                {mode === "ground" && current && (
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
-                    <div>🌡 {Math.round(current.temperature)}°C</div>
-                    <div>
-                      💨 {current.windSpeed?.toFixed(1)} m/s · {Math.round(current.windDirection)}°
-                    </div>
-                    <div>💧 {Math.round(current.humidity)}%</div>
-                    <div>📊 {Math.round(current.pressure)} hPa</div>
-                    <div>☁ {Math.round(current.cloudCover)}%</div>
-                    <div>👁 {(current.visibility / 1000).toFixed(1)} km</div>
+              );
+            })()}
+
+          {/* ── Map click pin popup (aviation) ── */}
+          {mode === "aviation" && mapClickPopup && (
+            <div
+              className="absolute z-[600] pointer-events-none"
+              style={{ left: "50%", top: "40%", transform: "translate(-50%,-100%)" }}
+            >
+              {/* The popup is positioned near the click by the overlay div below */}
+            </div>
+          )}
+          {mode === "aviation" && mapClickPopup && (
+            <div
+              className="absolute z-[600] left-1/2 top-1/2"
+              style={{ transform: "translate(-50%, -130%)" }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="rounded-lg bg-panel/97 backdrop-blur-md border border-border shadow-2xl p-3 w-[260px] text-xs">
+                {/* Header */}
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5 text-aviation" />
+                    <span className="font-semibold text-[11px] uppercase tracking-wider text-aviation">
+                      Selected Point
+                    </span>
                   </div>
-                )}
-                {mode === "aviation" && activeWinds?.altitudes && (
-                  <div className="space-y-0.5 font-num">
-                    {flying && (
-                      <div className="text-[10px] uppercase tracking-wider text-aviation/80 mb-0.5">
-                        Winds at aircraft
-                      </div>
-                    )}
-                    <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 text-[10px] text-muted-foreground uppercase">
-                      <span>Alt</span>
-                      <span>Dir</span>
-                      <span className="text-right">Spd</span>
-                      <span className="text-right">T</span>
-                    </div>
-                    {activeWinds.altitudes.map((a: any) => (
-                      <div key={a.altitudeFt} className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2">
-                        <span className="font-semibold">{a.altitudeFt.toLocaleString()}ft</span>
-                        <span>{Math.round(a.direction)}°</span>
-                        <span className="text-right">{Math.round(a.speed)}kt</span>
-                        <span className="text-right">{Math.round(a.temperature)}°</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {mode === "aviation" && flying && !activeWinds && (
-                  <div className="text-[10px] text-muted-foreground italic">Fetching winds at aircraft…</div>
-                )}
-                {mode === "marine" && waves && (
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
-                    <div>🌊 {waves.waveHeight?.toFixed(1)} m</div>
-                    <div>↗ {Math.round(waves.waveDirection)}°</div>
-                    <div>⏱ {waves.wavePeriod?.toFixed(1)} s</div>
-                    <div>🌡 {waves.sst?.toFixed(1)}°C</div>
-                  </div>
-                )}
+                  <button
+                    onClick={() => setMapClickPopup(null)}
+                    className="h-5 w-5 flex items-center justify-center rounded hover:bg-secondary text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+                {/* DMS Coordinates */}
+                <div className="font-mono text-[10px] text-muted-foreground mb-2 space-y-0.5 bg-card/60 rounded px-2 py-1.5 border border-border/40">
+                  <div>{toDMS(mapClickPopup.lat, true)}</div>
+                  <div>{toDMS(mapClickPopup.lon, false)}</div>
+                </div>
+                {/* Action buttons */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    onClick={() => {
+                      // Direct To — add as next waypoint immediately
+                      const deg = Math.floor(Math.abs(mapClickPopup.lat));
+                      const minF = (Math.abs(mapClickPopup.lat) - deg) * 60;
+                      const ident = `${deg}${mapClickPopup.lat >= 0 ? "N" : "S"}${Math.floor(Math.abs(mapClickPopup.lon))}${mapClickPopup.lon >= 0 ? "E" : "W"}`;
+                      fp.addWaypoint({
+                        ident,
+                        name: `Direct ${ident}`,
+                        lat: mapClickPopup.lat,
+                        lon: mapClickPopup.lon,
+                        type: "user",
+                      });
+                      setFpOpen(true);
+                      setMapClickPopup(null);
+                    }}
+                    className="h-8 rounded bg-aviation text-slate-900 font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90 transition"
+                  >
+                    <Plane className="h-3 w-3" />
+                    Direct To
+                  </button>
+                  <button
+                    onClick={() => {
+                      setPendingMarkerCoords(mapClickPopup);
+                      setFpOpen(true);
+                      setMapClickPopup(null);
+                    }}
+                    className="h-8 rounded bg-pink-500 text-white font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90 transition"
+                  >
+                    <MapPin className="h-3 w-3" />
+                    Mark Point
+                  </button>
+                </div>
+                <div className="mt-1.5 text-[9px] text-muted-foreground text-center">
+                  "Direct To" adds to route · "Mark Point" saves as custom waypoint
+                </div>
               </div>
-            );
-          })()}
+              {/* little triangle pointer */}
+              <div className="mx-auto w-0 h-0 border-l-[8px] border-r-[8px] border-t-[8px] border-l-transparent border-r-transparent border-t-border/80" />
+            </div>
+          )}
 
           {/* Layer legend overlay */}
           <MapLegend />
@@ -889,7 +981,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 <div className="flex flex-col gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-xl p-1.5">
                   {showFlightPlan && (
                     <button
-                      onClick={() => { setFpOpen(true); setTopMenuOpen(false); }}
+                      onClick={() => {
+                        setFpOpen(true);
+                        setTopMenuOpen(false);
+                      }}
                       className="h-9 px-3 flex items-center gap-2 rounded-md bg-aviation text-slate-900 text-xs font-semibold hover:opacity-90 transition"
                     >
                       <Plane className="h-3.5 w-3.5" />
@@ -898,7 +993,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   )}
                   {showHud && (
                     <button
-                      onClick={() => { setHudOpen(true); setTopMenuOpen(false); }}
+                      onClick={() => {
+                        setHudOpen(true);
+                        setTopMenuOpen(false);
+                      }}
                       className="h-9 px-3 flex items-center gap-2 rounded-md bg-slate-900/90 border border-cyan-500/50 text-cyan-300 hover:text-white text-xs font-semibold transition"
                     >
                       <ChevronRight className="h-3.5 w-3.5" />
@@ -907,7 +1005,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   )}
                   {showForecast && (
                     <button
-                      onClick={() => { setRightOpen(true); setTopMenuOpen(false); }}
+                      onClick={() => {
+                        setRightOpen(true);
+                        setTopMenuOpen(false);
+                      }}
                       className="h-9 px-3 flex items-center gap-2 rounded-md bg-secondary text-foreground text-xs font-semibold hover:bg-accent transition"
                     >
                       <PanelRightOpen className="h-3.5 w-3.5" />
@@ -932,6 +1033,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 setDismissedProx(new Set());
               }}
               onClose={() => setFpOpen(false)}
+              onAircraftChange={(params) => setActiveAircraftParams(params)}
+              currentPosition={livePos}
+              pendingMarkerCoords={pendingMarkerCoords}
+              onPendingMarkerConsumed={() => setPendingMarkerCoords(null)}
             />
           </Suspense>
         )}
@@ -939,6 +1044,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <Suspense fallback={null}>
             <LiveFlightHUD
               fp={fp}
+              aircraftOverride={activeAircraftParams}
               onPosition={(p, h) => {
                 setLivePos(p);
                 setLiveHdg(h);
@@ -959,6 +1065,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <Suspense fallback={null}>
             <ActualFlightHUD
               fp={fp}
+              aircraftOverride={activeAircraftParams}
               onPosition={(p, h, gs) => {
                 setLivePos(p);
                 setLiveHdg(h);
@@ -981,7 +1088,6 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         {mode === "aviation" && flightMode && (
           <>
             {/* HUD toggle now lives inside the top-right 3-dot menu */}
-
 
             {/* Live wind widget — bottom left, collapsible */}
             <div className="fixed bottom-4 left-3 z-[800] font-mono text-xs">

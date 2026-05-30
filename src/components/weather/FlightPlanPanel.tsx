@@ -48,6 +48,10 @@ interface Props {
   onAircraftChange?: (params: AircraftParams) => void;
   /** Current GPS position from simulator or real GPS – used for proximity waypoints */
   currentPosition?: { lat: number; lon: number } | null;
+  /** When set, auto-open the marker modal pre-filled with these coords (from map click) */
+  pendingMarkerCoords?: { lat: number; lon: number } | null;
+  /** Called after pendingMarkerCoords has been consumed */
+  onPendingMarkerConsumed?: () => void;
 }
 
 function cbRisk(tempC: number | undefined): "low" | "moderate" | "high" {
@@ -216,10 +220,10 @@ export interface CustomMarker {
   kind: MarkerKind;
   lat: number;
   lon: number;
-  elevFt: number | null;       // auto-fetched or pilot-set
-  approachDir?: number;        // magnetic degrees
-  takeoffDir?: number;         // magnetic degrees
-  surfaceType?: string;        // concrete / grass / unpaved
+  elevFt: number | null; // auto-fetched or pilot-set
+  approachDir?: number; // magnetic degrees
+  takeoffDir?: number; // magnetic degrees
+  surfaceType?: string; // concrete / grass / unpaved
   notes?: string;
   pilotNotes?: string;
   addedAt: number;
@@ -264,13 +268,18 @@ function haversineNm(lat1: number, lon1: number, lat2: number, lon2: number): nu
 }
 
 function distPointToSegmentNm(
-  pLat: number, pLon: number,
-  aLat: number, aLon: number,
-  bLat: number, bLon: number,
+  pLat: number,
+  pLon: number,
+  aLat: number,
+  aLon: number,
+  bLat: number,
+  bLon: number,
 ): number {
   const scale = Math.cos(toRad((aLat + bLat) / 2));
-  const px = (pLon - aLon) * scale, py = pLat - aLat;
-  const dx = (bLon - aLon) * scale, dy = bLat - aLat;
+  const px = (pLon - aLon) * scale,
+    py = pLat - aLat;
+  const dx = (bLon - aLon) * scale,
+    dy = bLat - aLat;
   const lenSq = dx * dx + dy * dy;
   const t = lenSq > 0 ? Math.max(0, Math.min(1, (px * dx + py * dy) / lenSq)) : 0;
   return haversineNm(pLat, pLon, aLat + t * (bLat - aLat), aLon + t * (bLon - aLon));
@@ -303,7 +312,15 @@ function collectRoutePois(
   const pois: RoutePoi[] = [];
   const seen = new Set<string>();
 
-  const tryAdd = (ident: string, name: string, lat: number, lon: number, kind: PoiKind, city?: string, markerId?: string) => {
+  const tryAdd = (
+    ident: string,
+    name: string,
+    lat: number,
+    lon: number,
+    kind: PoiKind,
+    city?: string,
+    markerId?: string,
+  ) => {
     const key = `${kind}:${ident}:${lat.toFixed(3)}:${lon.toFixed(3)}`;
     if (seen.has(key)) return;
     let minDist = Infinity;
@@ -334,7 +351,15 @@ function collectProximityPois(
   const pois: RoutePoi[] = [];
   const seen = new Set<string>();
 
-  const tryAdd = (ident: string, name: string, lat: number, lon: number, kind: PoiKind, city?: string, markerId?: string) => {
+  const tryAdd = (
+    ident: string,
+    name: string,
+    lat: number,
+    lon: number,
+    kind: PoiKind,
+    city?: string,
+    markerId?: string,
+  ) => {
     const key = `${kind}:${ident}`;
     if (seen.has(key)) return;
     const d = haversineNm(pos.lat, pos.lon, lat, lon);
@@ -461,6 +486,8 @@ export default function FlightPlanPanel({
   onClose,
   onAircraftChange,
   currentPosition,
+  pendingMarkerCoords,
+  onPendingMarkerConsumed,
 }: Props) {
   const [search, setSearch] = useState("");
   const [expandedLegs, setExpandedLegs] = useState<Record<number, boolean>>({});
@@ -532,6 +559,18 @@ export default function FlightPlanPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeParams.cruiseKts, activeParams.fuelBurnGph, fp.aircraftId]);
 
+  // ── Auto-open marker modal when map-click coords arrive from WeatherApp ──
+  useEffect(() => {
+    if (!pendingMarkerCoords) return;
+    const m = blankMarker();
+    m.lat = parseFloat(pendingMarkerCoords.lat.toFixed(6));
+    m.lon = parseFloat(pendingMarkerCoords.lon.toFixed(6));
+    setEditMarker(m);
+    setMarkerIsEditing(false);
+    setMarkerModalOpen(true);
+    onPendingMarkerConsumed?.();
+  }, [pendingMarkerCoords]);
+
   // ── Waypoint search ───────────────────────────────────────────────────────
   const q = search.trim().toUpperCase();
   const matches = q
@@ -569,7 +608,9 @@ export default function FlightPlanPanel({
   const applyWindEdit = (i: number) => {
     const e = windEdits[i];
     if (!e) return;
-    const dir = parseFloat(e.dir), spd = parseFloat(e.spd), temp = parseFloat(e.temp);
+    const dir = parseFloat(e.dir),
+      spd = parseFloat(e.spd),
+      temp = parseFloat(e.temp);
     if (isNaN(dir) || isNaN(spd)) return;
     const newWinds: Record<number, { dirFromTrue: number; speedKts: number; tempC: number }> = {};
     legs.forEach((l, idx) => {
@@ -788,11 +829,29 @@ export default function FlightPlanPanel({
               {/* Auto-calc bar */}
               {(computedEndurance || computedRange || computedPayload) && (
                 <div className="flex items-center flex-wrap gap-3 px-4 py-2 bg-aviation/10 border-b border-aviation/20 text-[10px] font-num">
-                  <span className="text-aviation font-semibold uppercase tracking-wider text-[9px]">Auto-Calculated</span>
-                  {computedEndurance && <span>Endurance <strong>{computedEndurance} hr</strong></span>}
-                  {computedRange && <span>Range <strong>{computedRange} nm</strong></span>}
-                  {computedPayload && <span>Payload <strong>{computedPayload} kg</strong></span>}
-                  {computedFuelWeight && <span>Fuel wt <strong>~{computedFuelWeight} kg</strong></span>}
+                  <span className="text-aviation font-semibold uppercase tracking-wider text-[9px]">
+                    Auto-Calculated
+                  </span>
+                  {computedEndurance && (
+                    <span>
+                      Endurance <strong>{computedEndurance} hr</strong>
+                    </span>
+                  )}
+                  {computedRange && (
+                    <span>
+                      Range <strong>{computedRange} nm</strong>
+                    </span>
+                  )}
+                  {computedPayload && (
+                    <span>
+                      Payload <strong>{computedPayload} kg</strong>
+                    </span>
+                  )}
+                  {computedFuelWeight && (
+                    <span>
+                      Fuel wt <strong>~{computedFuelWeight} kg</strong>
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -807,14 +866,21 @@ export default function FlightPlanPanel({
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         {fields.map((f) => (
-                          <div key={String(f.key)} className={f.key === "name" || f.key === "notes" ? "col-span-2" : ""}>
+                          <div
+                            key={String(f.key)}
+                            className={f.key === "name" || f.key === "notes" ? "col-span-2" : ""}
+                          >
                             <div className="text-[10px] text-muted-foreground mb-0.5">
                               {f.label} {f.unit && <span className="opacity-60">({f.unit})</span>}
                             </div>
                             <div className="relative">
                               <input
                                 type={f.type}
-                                value={editParams[f.key] !== undefined && editParams[f.key] !== null ? String(editParams[f.key]) : ""}
+                                value={
+                                  editParams[f.key] !== undefined && editParams[f.key] !== null
+                                    ? String(editParams[f.key])
+                                    : ""
+                                }
                                 onChange={(e) => setField(f.key, e.target.value)}
                                 placeholder={f.placeholder ?? (f.type === "number" ? "—" : "")}
                                 className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-aviation/60 focus:outline-none transition"
@@ -834,7 +900,9 @@ export default function FlightPlanPanel({
                 {editParams.oatLimitHigh !== undefined && (
                   <div className="rounded bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[10px] text-amber-400 flex items-start gap-2">
                     <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
-                    <span>OAT limits are placeholders. Always verify against your RFM/AFM, especially for hot-and-high ops.</span>
+                    <span>
+                      OAT limits are placeholders. Always verify against your RFM/AFM, especially for hot-and-high ops.
+                    </span>
                   </div>
                 )}
               </div>
@@ -843,7 +911,10 @@ export default function FlightPlanPanel({
               <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-card/80">
                 {!isAddingNew && editParams.id.startsWith(CUSTOM_ID_PREFIX) ? (
                   <button
-                    onClick={() => { deleteCustom(editParams.id); setSettingsOpen(false); }}
+                    onClick={() => {
+                      deleteCustom(editParams.id);
+                      setSettingsOpen(false);
+                    }}
                     className="text-[11px] text-destructive hover:opacity-80 flex items-center gap-1"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -853,10 +924,16 @@ export default function FlightPlanPanel({
                   <div />
                 )}
                 <div className="flex items-center gap-2">
-                  <button onClick={() => setSettingsOpen(false)} className="h-8 px-3 rounded bg-secondary text-muted-foreground hover:text-foreground text-[11px] transition">
+                  <button
+                    onClick={() => setSettingsOpen(false)}
+                    className="h-8 px-3 rounded bg-secondary text-muted-foreground hover:text-foreground text-[11px] transition"
+                  >
                     Cancel
                   </button>
-                  <button onClick={saveSettings} className="h-8 px-4 rounded bg-aviation text-slate-900 font-semibold text-[11px] flex items-center gap-1.5 hover:opacity-90 transition">
+                  <button
+                    onClick={saveSettings}
+                    className="h-8 px-4 rounded bg-aviation text-slate-900 font-semibold text-[11px] flex items-center gap-1.5 hover:opacity-90 transition"
+                  >
                     <Save className="h-3.5 w-3.5" />
                     {isAddingNew ? "Add Aircraft" : "Apply & Recalculate"}
                   </button>
@@ -882,16 +959,20 @@ export default function FlightPlanPanel({
                     {markerIsEditing ? "Edit Marker" : "Add Custom Waypoint / Marker"}
                   </span>
                 </div>
-                <button onClick={() => setMarkerModalOpen(false)} className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground">
+                <button
+                  onClick={() => setMarkerModalOpen(false)}
+                  className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
+                >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
               <div className="overflow-y-auto flex-1 px-4 py-3 space-y-4 panel-scroll">
-
                 {/* Identity */}
                 <div>
-                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">Identity</div>
+                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">
+                    Identity
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="col-span-2">
                       <div className="text-[10px] text-muted-foreground mb-0.5">Name *</div>
@@ -921,7 +1002,9 @@ export default function FlightPlanPanel({
                         className="w-full h-7 rounded bg-input border border-border px-2 text-xs focus:border-pink-400/60 focus:outline-none transition"
                       >
                         {(Object.keys(MARKER_KIND_LABELS) as MarkerKind[]).map((k) => (
-                          <option key={k} value={k}>{MARKER_KIND_LABELS[k]}</option>
+                          <option key={k} value={k}>
+                            {MARKER_KIND_LABELS[k]}
+                          </option>
                         ))}
                       </select>
                     </div>
@@ -930,7 +1013,9 @@ export default function FlightPlanPanel({
 
                 {/* Coordinates */}
                 <div>
-                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">Coordinates</div>
+                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">
+                    Coordinates
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <div className="text-[10px] text-muted-foreground mb-0.5">Latitude *</div>
@@ -964,7 +1049,9 @@ export default function FlightPlanPanel({
                         <input
                           type="number"
                           value={editMarker.elevFt ?? ""}
-                          onChange={(e) => setMarkerField("elevFt", e.target.value === "" ? null : parseInt(e.target.value))}
+                          onChange={(e) =>
+                            setMarkerField("elevFt", e.target.value === "" ? null : parseInt(e.target.value))
+                          }
                           placeholder="—"
                           className="flex-1 h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
                         />
@@ -974,7 +1061,11 @@ export default function FlightPlanPanel({
                           className="h-7 px-2 rounded bg-secondary border border-border text-[10px] hover:border-pink-400/60 hover:text-pink-400 disabled:opacity-40 flex items-center gap-1 transition shrink-0"
                           title="Auto-fetch elevation from open-elevation.com"
                         >
-                          {markerElevLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Crosshair className="h-3 w-3" />}
+                          {markerElevLoading ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Crosshair className="h-3 w-3" />
+                          )}
                           Auto
                         </button>
                       </div>
@@ -994,9 +1085,15 @@ export default function FlightPlanPanel({
                         <div className="relative">
                           <input
                             type="number"
-                            min={0} max={360}
+                            min={0}
+                            max={360}
                             value={editMarker.approachDir ?? ""}
-                            onChange={(e) => setMarkerField("approachDir", e.target.value === "" ? undefined : parseInt(e.target.value))}
+                            onChange={(e) =>
+                              setMarkerField(
+                                "approachDir",
+                                e.target.value === "" ? undefined : parseInt(e.target.value),
+                              )
+                            }
                             placeholder="e.g. 270"
                             className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
                           />
@@ -1008,9 +1105,12 @@ export default function FlightPlanPanel({
                         <div className="relative">
                           <input
                             type="number"
-                            min={0} max={360}
+                            min={0}
+                            max={360}
                             value={editMarker.takeoffDir ?? ""}
-                            onChange={(e) => setMarkerField("takeoffDir", e.target.value === "" ? undefined : parseInt(e.target.value))}
+                            onChange={(e) =>
+                              setMarkerField("takeoffDir", e.target.value === "" ? undefined : parseInt(e.target.value))
+                            }
                             placeholder="e.g. 090"
                             className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
                           />
@@ -1038,7 +1138,9 @@ export default function FlightPlanPanel({
 
                 {/* Pilot Notes */}
                 <div>
-                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">Pilot Notes</div>
+                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">
+                    Pilot Notes
+                  </div>
                   <textarea
                     value={editMarker.pilotNotes ?? ""}
                     onChange={(e) => setMarkerField("pilotNotes", e.target.value)}
@@ -1051,13 +1153,19 @@ export default function FlightPlanPanel({
                 {/* Live Weather */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5 border-b border-border pb-0.5">
-                    <span className="text-[9px] uppercase tracking-widest text-muted-foreground">Weather at Location</span>
+                    <span className="text-[9px] uppercase tracking-widest text-muted-foreground">
+                      Weather at Location
+                    </span>
                     <button
                       onClick={autoFetchWeather}
                       disabled={markerWeatherLoading || !editMarker.lat || !editMarker.lon}
                       className="text-[10px] px-2 py-0.5 rounded bg-secondary border border-border hover:border-sky-400/60 hover:text-sky-400 disabled:opacity-40 flex items-center gap-1 transition"
                     >
-                      {markerWeatherLoading ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <Cloud className="h-2.5 w-2.5" />}
+                      {markerWeatherLoading ? (
+                        <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      ) : (
+                        <Cloud className="h-2.5 w-2.5" />
+                      )}
                       Fetch Now
                     </button>
                   </div>
@@ -1065,7 +1173,12 @@ export default function FlightPlanPanel({
                     <div className="grid grid-cols-4 gap-1 font-num text-[10px]">
                       {[
                         ["Temp", editMarker.weather.tempC != null ? `${Math.round(editMarker.weather.tempC)}°C` : "—"],
-                        ["Wind", editMarker.weather.windKts != null ? `${editMarker.weather.windDirT ?? "?"}° / ${editMarker.weather.windKts}kt` : "—"],
+                        [
+                          "Wind",
+                          editMarker.weather.windKts != null
+                            ? `${editMarker.weather.windDirT ?? "?"}° / ${editMarker.weather.windKts}kt`
+                            : "—",
+                        ],
                         ["Vis", editMarker.weather.visKm != null ? `${editMarker.weather.visKm.toFixed(1)} km` : "—"],
                         ["Sky", editMarker.weather.desc ?? "—"],
                       ].map(([label, val]) => (
@@ -1094,15 +1207,23 @@ export default function FlightPlanPanel({
               <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-card/80">
                 {markerIsEditing ? (
                   <button
-                    onClick={() => { deleteMarker(editMarker.id); setMarkerModalOpen(false); }}
+                    onClick={() => {
+                      deleteMarker(editMarker.id);
+                      setMarkerModalOpen(false);
+                    }}
                     className="text-[11px] text-destructive hover:opacity-80 flex items-center gap-1"
                   >
                     <Trash2 className="h-3 w-3" />
                     Delete Marker
                   </button>
-                ) : <div />}
+                ) : (
+                  <div />
+                )}
                 <div className="flex items-center gap-2">
-                  <button onClick={() => setMarkerModalOpen(false)} className="h-8 px-3 rounded bg-secondary text-muted-foreground hover:text-foreground text-[11px] transition">
+                  <button
+                    onClick={() => setMarkerModalOpen(false)}
+                    className="h-8 px-3 rounded bg-secondary text-muted-foreground hover:text-foreground text-[11px] transition"
+                  >
                     Cancel
                   </button>
                   <button
@@ -1143,7 +1264,10 @@ export default function FlightPlanPanel({
             <select
               value={fp.aircraftId}
               onChange={(e) => {
-                if (e.target.value === "__add_new__") { openAddNew(); return; }
+                if (e.target.value === "__add_new__") {
+                  openAddNew();
+                  return;
+                }
                 fp.setAircraft(e.target.value);
                 // FIX 1: immediately resolve and emit full params when selection changes
                 const base = allAircraft.find((a) => a.id === e.target.value) ?? builtInParams[0];
@@ -1154,13 +1278,17 @@ export default function FlightPlanPanel({
             >
               <optgroup label="Built-in Aircraft">
                 {AIRCRAFT.map((a) => (
-                  <option key={a.id} value={a.id}>{a.name} ({a.category})</option>
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({a.category})
+                  </option>
                 ))}
               </optgroup>
               {customList.length > 0 && (
                 <optgroup label="My Aircraft">
                   {customList.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name} ({c.category})</option>
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.category})
+                    </option>
                   ))}
                 </optgroup>
               )}
@@ -1259,7 +1387,10 @@ export default function FlightPlanPanel({
               {matches.map((m, i) => (
                 <button
                   key={`${m.ident}-${i}`}
-                  onClick={() => { fp.addWaypoint(m); setSearch(""); }}
+                  onClick={() => {
+                    fp.addWaypoint(m);
+                    setSearch("");
+                  }}
                   className="w-full text-left px-2 py-1.5 hover:bg-accent border-b border-border/40 last:border-0"
                 >
                   <div className="font-semibold">
@@ -1275,7 +1406,9 @@ export default function FlightPlanPanel({
         {/* ── Waypoints list ───────────────────────────────────────────────── */}
         <div className="mb-3">
           <div className="flex items-center justify-between mb-1">
-            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Route ({waypoints.length})</label>
+            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+              Route ({waypoints.length})
+            </label>
             {waypoints.length > 0 && (
               <button onClick={fp.clearPlan} className="text-[10px] text-muted-foreground hover:text-destructive">
                 Clear all
@@ -1297,13 +1430,24 @@ export default function FlightPlanPanel({
                     <div className="font-semibold truncate">{w.ident}</div>
                     <div className="text-[10px] opacity-70 truncate">{w.name}</div>
                   </div>
-                  <button onClick={() => fp.moveWaypoint(w.id, -1)} disabled={i === 0} className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30">
+                  <button
+                    onClick={() => fp.moveWaypoint(w.id, -1)}
+                    disabled={i === 0}
+                    className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                  >
                     <ArrowUp className="h-3 w-3" />
                   </button>
-                  <button onClick={() => fp.moveWaypoint(w.id, 1)} disabled={i === waypoints.length - 1} className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30">
+                  <button
+                    onClick={() => fp.moveWaypoint(w.id, 1)}
+                    disabled={i === waypoints.length - 1}
+                    className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                  >
                     <ArrowDown className="h-3 w-3" />
                   </button>
-                  <button onClick={() => fp.removeWaypoint(w.id)} className="p-1 text-muted-foreground hover:text-destructive">
+                  <button
+                    onClick={() => fp.removeWaypoint(w.id)}
+                    className="p-1 text-muted-foreground hover:text-destructive"
+                  >
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </div>
@@ -1322,9 +1466,15 @@ export default function FlightPlanPanel({
               <div className="flex items-center gap-1.5">
                 <Crosshair className="h-3 w-3 text-emerald-400" />
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Near Aircraft</span>
-                <span className="text-[10px] font-num text-emerald-400">· {PROXIMITY_NM}nm ({proximityPois.length})</span>
+                <span className="text-[10px] font-num text-emerald-400">
+                  · {PROXIMITY_NM}nm ({proximityPois.length})
+                </span>
               </div>
-              {proximityExpanded ? <ChevronUp className="h-3 w-3 text-muted-foreground" /> : <ChevronDown className="h-3 w-3 text-muted-foreground" />}
+              {proximityExpanded ? (
+                <ChevronUp className="h-3 w-3 text-muted-foreground" />
+              ) : (
+                <ChevronDown className="h-3 w-3 text-muted-foreground" />
+              )}
             </button>
             {proximityExpanded && (
               <>
@@ -1342,7 +1492,10 @@ export default function FlightPlanPanel({
                           className="flex items-center gap-2 rounded border px-2 py-1.5"
                           style={{ borderColor: s.color + "44", background: s.bg }}
                         >
-                          <span className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0" style={{ background: s.color + "22", color: s.color }}>
+                          <span
+                            className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0"
+                            style={{ background: s.color + "22", color: s.color }}
+                          >
                             {s.label}
                           </span>
                           <div className="flex-1 min-w-0">
@@ -1371,13 +1524,15 @@ export default function FlightPlanPanel({
                             </button>
                           )}
                           <button
-                            onClick={() => fp.addWaypoint({
-                              ident: poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 6).toUpperCase(),
-                              name: poi.name,
-                              lat: poi.lat,
-                              lon: poi.lon,
-                              type: poi.kind === "user" ? "fix" : poi.kind,
-                            })}
+                            onClick={() =>
+                              fp.addWaypoint({
+                                ident: poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 6).toUpperCase(),
+                                name: poi.name,
+                                lat: poi.lat,
+                                lon: poi.lon,
+                                type: poi.kind === "user" ? "fix" : poi.kind,
+                              })
+                            }
                             className="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition"
                             title="Add to route"
                           >
@@ -1402,10 +1557,16 @@ export default function FlightPlanPanel({
             >
               <div className="flex items-center gap-1.5">
                 <Navigation className="h-3 w-3 text-aviation" />
-                <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Route Corridor · {CORRIDOR_NM}nm</span>
+                <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Route Corridor · {CORRIDOR_NM}nm
+                </span>
                 <span className="text-[10px] font-num text-aviation">({filteredPois.length})</span>
               </div>
-              {poiExpanded ? <ChevronUp className="h-3 w-3 text-muted-foreground" /> : <ChevronDown className="h-3 w-3 text-muted-foreground" />}
+              {poiExpanded ? (
+                <ChevronUp className="h-3 w-3 text-muted-foreground" />
+              ) : (
+                <ChevronDown className="h-3 w-3 text-muted-foreground" />
+              )}
             </button>
 
             {poiExpanded && (
@@ -1444,14 +1605,19 @@ export default function FlightPlanPanel({
                           className="flex items-center gap-2 rounded border px-2 py-1.5"
                           style={{ borderColor: s.color + "44", background: s.bg }}
                         >
-                          <span className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0" style={{ background: s.color + "22", color: s.color }}>
+                          <span
+                            className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0"
+                            style={{ background: s.color + "22", color: s.color }}
+                          >
                             {s.label}
                           </span>
                           <div className="flex-1 min-w-0">
                             <div className="font-semibold text-[11px] truncate" style={{ color: s.color }}>
                               {poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 10)}
                               {poi.ident !== poi.name && (
-                                <span className="font-normal text-muted-foreground ml-1 text-[10px] truncate">{poi.name}</span>
+                                <span className="font-normal text-muted-foreground ml-1 text-[10px] truncate">
+                                  {poi.name}
+                                </span>
                               )}
                             </div>
                             {poi.city && <div className="text-[9px] text-muted-foreground truncate">{poi.city}</div>}
@@ -1472,13 +1638,15 @@ export default function FlightPlanPanel({
                             </button>
                           )}
                           <button
-                            onClick={() => fp.addWaypoint({
-                              ident: poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 6).toUpperCase(),
-                              name: poi.name,
-                              lat: poi.lat,
-                              lon: poi.lon,
-                              type: poi.kind === "user" ? "fix" : poi.kind,
-                            })}
+                            onClick={() =>
+                              fp.addWaypoint({
+                                ident: poi.ident !== "HLP" ? poi.ident : poi.name.slice(0, 6).toUpperCase(),
+                                name: poi.name,
+                                lat: poi.lat,
+                                lon: poi.lon,
+                                type: poi.kind === "user" ? "fix" : poi.kind,
+                              })
+                            }
                             className="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition"
                             title="Add to route"
                           >
@@ -1500,7 +1668,9 @@ export default function FlightPlanPanel({
             <div className="flex items-center justify-between mb-1.5">
               <div className="flex items-center gap-1.5">
                 <Star className="h-3 w-3 text-pink-400" />
-                <span className="text-[10px] uppercase tracking-wider text-muted-foreground">My Markers ({customMarkers.length})</span>
+                <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  My Markers ({customMarkers.length})
+                </span>
               </div>
               <button
                 onClick={openAddMarker}
@@ -1512,20 +1682,38 @@ export default function FlightPlanPanel({
             </div>
             <div className="space-y-1 max-h-48 overflow-y-auto panel-scroll">
               {customMarkers.map((m) => (
-                <div key={m.id} className="flex items-center gap-2 rounded border border-pink-400/20 bg-pink-500/8 px-2 py-1.5">
+                <div
+                  key={m.id}
+                  className="flex items-center gap-2 rounded border border-pink-400/20 bg-pink-500/8 px-2 py-1.5"
+                >
                   <span className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0 bg-pink-400/20 text-pink-400">
                     {MARKER_KIND_LABELS[m.kind].slice(0, 3).toUpperCase()}
                   </span>
                   <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-[11px] text-pink-300 truncate">{m.ident || m.name.slice(0, 6).toUpperCase()}</div>
+                    <div className="font-semibold text-[11px] text-pink-300 truncate">
+                      {m.ident || m.name.slice(0, 6).toUpperCase()}
+                    </div>
                     <div className="text-[9px] text-muted-foreground truncate">{m.name}</div>
                   </div>
-                  {m.elevFt != null && <div className="font-num text-[10px] text-muted-foreground shrink-0">{m.elevFt}ft</div>}
-                  <button onClick={() => openEditMarker(m)} className="h-5 w-5 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-pink-400 transition">
+                  {m.elevFt != null && (
+                    <div className="font-num text-[10px] text-muted-foreground shrink-0">{m.elevFt}ft</div>
+                  )}
+                  <button
+                    onClick={() => openEditMarker(m)}
+                    className="h-5 w-5 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-pink-400 transition"
+                  >
                     <Pencil className="h-3 w-3" />
                   </button>
                   <button
-                    onClick={() => fp.addWaypoint({ ident: m.ident || m.name.slice(0, 6).toUpperCase(), name: m.name, lat: m.lat, lon: m.lon, type: "fix" })}
+                    onClick={() =>
+                      fp.addWaypoint({
+                        ident: m.ident || m.name.slice(0, 6).toUpperCase(),
+                        name: m.name,
+                        lat: m.lat,
+                        lon: m.lon,
+                        type: "fix",
+                      })
+                    }
                     className="h-5 w-5 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition"
                     title="Add to route"
                   >
@@ -1554,10 +1742,16 @@ export default function FlightPlanPanel({
                       className="w-full text-left p-2 font-num hover:bg-secondary/40 transition"
                     >
                       <div className="flex justify-between text-[11px] font-semibold mb-0.5">
-                        <span>{l.from.ident} → {l.to.ident}</span>
+                        <span>
+                          {l.from.ident} → {l.to.ident}
+                        </span>
                         <div className="flex items-center gap-1.5">
                           <span>{Math.round(l.distanceNm)} nm</span>
-                          {isOpen ? <ChevronUp className="h-3 w-3 text-muted-foreground" /> : <ChevronDown className="h-3 w-3 text-muted-foreground" />}
+                          {isOpen ? (
+                            <ChevronUp className="h-3 w-3 text-muted-foreground" />
+                          ) : (
+                            <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                          )}
                         </div>
                       </div>
                       <div className="grid grid-cols-4 gap-1 text-[10px] text-muted-foreground">
@@ -1645,13 +1839,15 @@ export default function FlightPlanPanel({
                                   value={
                                     windEdit?.[field] ??
                                     (l.wind
-                                      ? String(Math.round(
-                                          field === "dir"
-                                            ? l.wind.dirFromTrue
-                                            : field === "spd"
-                                              ? l.wind.speedKts
-                                              : (tempC ?? 15),
-                                        ))
+                                      ? String(
+                                          Math.round(
+                                            field === "dir"
+                                              ? l.wind.dirFromTrue
+                                              : field === "spd"
+                                                ? l.wind.speedKts
+                                                : (tempC ?? 15),
+                                          ),
+                                        )
                                       : "")
                                   }
                                   onChange={(e) => setWindField(i, field, e.target.value, l)}

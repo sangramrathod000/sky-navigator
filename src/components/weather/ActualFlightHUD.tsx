@@ -6,6 +6,14 @@ import type { UseFlightPlan } from "@/lib/weather/flightPlan";
 
 interface Props {
   fp: UseFlightPlan;
+  /** Full resolved aircraft params from FlightPlanPanel — wins over localStorage */
+  aircraftOverride?: {
+    name: string;
+    cruiseKts: number;
+    fuelBurnGph: number;
+    fuelCapacityGal: number;
+    maxCrosswindKts: number;
+  } | null;
   onPosition: (p: Pt | null, headingDeg: number, gsKts: number) => void;
   onExit: () => void;
   /** Controlled from WeatherApp — panel visibility */
@@ -13,20 +21,30 @@ interface Props {
   onHudToggle?: () => void;
 }
 
-export default function ActualFlightHUD({ fp, onPosition, onExit, hudOpen = false, onHudToggle }: Props) {
+export default function ActualFlightHUD({
+  fp,
+  aircraftOverride,
+  onPosition,
+  onExit,
+  hudOpen = false,
+  onHudToggle,
+}: Props) {
   const { legs, waypoints, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
-  const aircraft = (() => {
-    if (typeof window === "undefined") return fpAircraft;
-    try {
-      const id = localStorage.getItem("skyNav_activeAircraftId");
-      const customs: any[] = JSON.parse(localStorage.getItem("skyNavigator_customAircraft") || "[]");
-      const overrides: Record<string, any> = JSON.parse(localStorage.getItem("skyNav_aircraftOverrides") || "{}");
-      const custom = customs.find((c: any) => c.id === id);
-      if (custom) return { ...custom, ...(overrides[custom.id] ?? {}) };
-      if (id && overrides[id]) return { ...fpAircraft, ...overrides[id] };
-    } catch {}
-    return fpAircraft;
-  })();
+  // Priority: prop from FlightPlanPanel > localStorage > fp.aircraft
+  const aircraft =
+    aircraftOverride ??
+    (() => {
+      if (typeof window === "undefined") return fpAircraft;
+      try {
+        const id = localStorage.getItem("skyNav_activeAircraftId");
+        const customs: any[] = JSON.parse(localStorage.getItem("skyNavigator_customAircraft") || "[]");
+        const overrides: Record<string, any> = JSON.parse(localStorage.getItem("skyNav_aircraftOverrides") || "{}");
+        const custom = customs.find((c: any) => c.id === id);
+        if (custom) return { ...custom, ...(overrides[custom.id] ?? {}) };
+        if (id && overrides[id]) return { ...fpAircraft, ...overrides[id] };
+      } catch {}
+      return fpAircraft;
+    })();
 
   const [pos, setPos] = useState<Pt | null>(null);
   const [hdg, setHdg] = useState(0);
