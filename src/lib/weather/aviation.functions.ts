@@ -1,6 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { AVIATION_STATIONS, categorizeFlight } from "./config";
+import {
+  haversineNm,
+  initialBearing,
+  interpolate,
+  destinationPoint,
+  type Pt,
+} from "./flightMath";
 import type {
   WindsAloft,
   AviationCeiling,
@@ -216,7 +223,6 @@ export const getSigmets = createServerFn({ method: "GET" }).handler(async () => 
     if (!res.ok) return [];
     const j: any = await res.json();
     const arr = Array.isArray(j) ? j : [];
-    // Filter to India bbox roughly
     return arr.filter((s: any) => {
       const coords = s?.coords ?? s?.area ?? [];
       if (!Array.isArray(coords)) return false;
@@ -226,6 +232,219 @@ export const getSigmets = createServerFn({ method: "GET" }).handler(async () => 
     return [];
   }
 });
+
+function sampleCorridorPoints(from: Pt, to: Pt, corridorNm: number): Pt[] {
+  const track = initialBearing(from, to);
+  const perpL = track - 90;
+  const perpR = track + 90;
+  const pts: Pt[] = [from, to];
+  for (let i = 1; i <= 5; i++) {
+    const p = interpolate(from, to, i / 6);
+    pts.push(p);
+    pts.push(destinationPoint(p, perpL, corridorNm * 0.6));
+    pts.push(destinationPoint(p, perpR, corridorNm * 0.6));
+  }
+  const mid = interpolate(from, to, 0.5);
+  pts.push(destinationPoint(mid, perpL, corridorNm));
+  pts.push(destinationPoint(mid, perpR, corridorNm));
+  return pts;
+}
+
+async function batchMaxElevationFt(points: Pt[]): Promise<number> {
+  const uniq = points.slice(0, 40);
+  const locs = uniq.map((p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join("|");
+  try {
+    const res = await fetch(`https://api.open-elevation.com/api/v1/lookup?locations=${locs}`);
+    if (!res.ok) return 0;
+    const data = await res.json();
+    const elevs = (data?.results ?? []).map((r: { elevation?: number }) => r.elevation ?? 0);
+    if (!elevs.length) return 0;
+    return Math.round(Math.max(...elevs) * 3.28084);
+  } catch {
+    return 0;
+  }
+}
+
+async function fetchWindsAt(lat: number, lon: number): Promise<WindsAloft> {
+  const heightVars = [
+    "wind_speed_10m",
+    "wind_direction_10m",
+    "wind_speed_80m",
+    "wind_direction_80m",
+    "wind_speed_120m",
+    "wind_direction_120m",
+    "wind_speed_180m",
+    "wind_direction_180m",
+  ];
+  const pressureVars = ALT_LEVELS.flatMap(({ hPa }) => [
+    `wind_speed_${hPa}hPa`,
+    `wind_direction_${hPa}hPa`,
+    `temperature_${hPa}hPa`,
+  ]);
+  const params = new URLSearchParams({
+    latitude: String(lat),
+    longitude: String(lon),
+    current: [...heightVars, ...pressureVars].join(","),
+    wind_speed_unit: "kn",
+  });
+  const res = await fetch(`${OPEN_METEO}?${params}`);
+  if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
+  const j: any = await res.json();
+  const c = j.current ?? {};
+  const knToMs = (v: number) => v * 0.514444;
+  return {
+    surface: { speed: knToMs(c.wind_speed_10m ?? 0), direction: c.wind_direction_10m ?? 0 },
+    low: { speed: knToMs(c.wind_speed_80m ?? 0), direction: c.wind_direction_80m ?? 0 },
+    mid: { speed: knToMs(c.wind_speed_120m ?? 0), direction: c.wind_direction_120m ?? 0 },
+    high: { speed: knToMs(c.wind_speed_180m ?? 0), direction: c.wind_direction_180m ?? 0 },
+    altitudes: ALT_LEVELS.map(({ ft, hPa }) => ({
+      altitudeFt: ft,
+      speed: c[`wind_speed_${hPa}hPa`] ?? 0,
+      direction: c[`wind_direction_${hPa}hPa`] ?? 0,
+      temperature: c[`temperature_${hPa}hPa`] ?? 0,
+    })),
+  };
+}
+
+const directToSchema = z.object({
+  from: latLonSchema,
+  to: latLonSchema,
+  cruiseAltFt: z.number().int(),
+  corridorNm: z.number().min(1).max(25).default(10),
+});
+
+export interface DirectToBriefing {
+  distanceNm: number;
+  trueBearing: number;
+  winds: WindsAloft;
+  ceiling: AviationCeiling;
+  stability: AviationStability;
+  maxTerrainFt: number;
+  terrainClearanceFt: number;
+  cautions: string[];
+  surface: {
+    windKts: number;
+    windDir: number;
+    tempC: number;
+    weatherCode: number;
+    desc: string;
+  };
+  cbRisk: "low" | "moderate" | "high";
+}
+
+const WMO: Record<number, string> = {
+  0: "Clear",
+  1: "Mainly clear",
+  2: "Partly cloudy",
+  3: "Overcast",
+  45: "Fog",
+  61: "Rain",
+  63: "Rain",
+  65: "Heavy rain",
+  71: "Snow",
+  95: "Thunderstorm",
+  96: "T-storm + hail",
+  99: "Severe T-storm",
+};
+
+export const getDirectToBriefing = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => directToSchema.parse(d))
+  .handler(async ({ data }): Promise<DirectToBriefing> => {
+    const from: Pt = { lat: data.from.lat, lon: data.from.lon };
+    const to: Pt = { lat: data.to.lat, lon: data.to.lon };
+    const distanceNm = haversineNm(from, to);
+    const trueBearing = Math.round(initialBearing(from, to));
+
+    const corridor = sampleCorridorPoints(from, to, data.corridorNm);
+    const [winds, ceilingRes, stabilityRes, maxTerrainFt, surfaceRes] = await Promise.all([
+      fetchWindsAt(to.lat, to.lon),
+      (async (): Promise<AviationCeiling> => {
+        const params = new URLSearchParams({
+          latitude: String(to.lat),
+          longitude: String(to.lon),
+          current: "cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,freezing_level_height,dew_point_2m",
+        });
+        const res = await fetch(`${OPEN_METEO}?${params}`);
+        if (!res.ok)
+          return { cloudLow: 0, cloudMid: 0, cloudHigh: 0, visibility: 0, freezingLevel: 0, dewPoint: 0 };
+        const j: any = await res.json();
+        const c = j.current ?? {};
+        return {
+          cloudLow: c.cloud_cover_low ?? 0,
+          cloudMid: c.cloud_cover_mid ?? 0,
+          cloudHigh: c.cloud_cover_high ?? 0,
+          visibility: c.visibility ?? 0,
+          freezingLevel: c.freezing_level_height ?? 0,
+          dewPoint: c.dew_point_2m ?? 0,
+        };
+      })(),
+      (async (): Promise<AviationStability> => {
+        const params = new URLSearchParams({
+          latitude: String(to.lat),
+          longitude: String(to.lon),
+          current: "cape,lifted_index",
+        });
+        const res = await fetch(`${OPEN_METEO}?${params}`);
+        if (!res.ok) return { cape: 0, liftedIndex: 0 };
+        const j: any = await res.json();
+        const c = j.current ?? {};
+        return { cape: c.cape ?? 0, liftedIndex: c.lifted_index ?? 0 };
+      })(),
+      batchMaxElevationFt(corridor),
+      (async () => {
+        const params = new URLSearchParams({
+          latitude: String(to.lat),
+          longitude: String(to.lon),
+          current: "temperature_2m,windspeed_10m,winddirection_10m,weathercode",
+          wind_speed_unit: "kn",
+        });
+        const res = await fetch(`${OPEN_METEO}?${params}`);
+        if (!res.ok) return { windKts: 0, windDir: 0, tempC: 15, weatherCode: 0, desc: "—" };
+        const j: any = await res.json();
+        const c = j.current ?? {};
+        const code = c.weathercode ?? 0;
+        return {
+          windKts: c.windspeed_10m ?? 0,
+          windDir: c.winddirection_10m ?? 0,
+          tempC: c.temperature_2m ?? 15,
+          weatherCode: code,
+          desc: WMO[code] ?? "—",
+        };
+      })(),
+    ]);
+
+    const terrainClearanceFt = data.cruiseAltFt - maxTerrainFt;
+    const cbRisk: DirectToBriefing["cbRisk"] =
+      stabilityRes.cape > 2500 || stabilityRes.liftedIndex < -4
+        ? "high"
+        : stabilityRes.cape > 1000 || stabilityRes.liftedIndex < -2
+          ? "moderate"
+          : "low";
+
+    const cautions: string[] = [];
+    if (terrainClearanceFt < 1000)
+      cautions.push(`Terrain: highest ~${maxTerrainFt} ft within ${data.corridorNm} nm — clearance ${terrainClearanceFt} ft at cruise`);
+    if (cbRisk === "high") cautions.push("High CB / convective risk at destination (CAPE elevated)");
+    else if (cbRisk === "moderate") cautions.push("Moderate convective potential — monitor CB development");
+    if (ceilingRes.cloudLow > 70) cautions.push(`Low clouds ${Math.round(ceilingRes.cloudLow)}% — IFR conditions possible`);
+    if (ceilingRes.visibility > 0 && ceilingRes.visibility < 5000)
+      cautions.push(`Visibility ~${(ceilingRes.visibility / 1000).toFixed(1)} km at destination`);
+    if (surfaceRes.weatherCode >= 95) cautions.push("Thunderstorm reported at destination");
+    if (distanceNm > 300) cautions.push(`Long leg: ${Math.round(distanceNm)} nm — verify fuel & alternates`);
+
+    return {
+      distanceNm,
+      trueBearing,
+      winds,
+      ceiling: ceilingRes,
+      stability: stabilityRes,
+      maxTerrainFt,
+      terrainClearanceFt,
+      cautions,
+      surface: surfaceRes,
+      cbRisk,
+    };
+  });
 
 export const getAirports = createServerFn({ method: "GET" }).handler(
   async (): Promise<AirportStatus[]> => {

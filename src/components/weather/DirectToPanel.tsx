@@ -1,0 +1,221 @@
+"use client";
+import { AlertTriangle, Cloud, Loader2, Mountain, Plane, MapPin, X, Wind } from "lucide-react";
+import type { DirectToBriefing } from "@/lib/weather/aviation.functions";
+import { formatHM } from "@/lib/weather/flightMath";
+
+interface Props {
+  lat: number;
+  lon: number;
+  px: number;
+  py: number;
+  originLabel: string | null;
+  briefing: DirectToBriefing | null;
+  loading: boolean;
+  error: string | null;
+  cruiseAltFt: number;
+  onActivate: () => void;
+  onMarkPoint: () => void;
+  onClose: () => void;
+  onRequestGps?: () => void;
+}
+
+function toDMS(value: number, isLat: boolean): string {
+  const hemi = isLat ? (value >= 0 ? "N" : "S") : value >= 0 ? "E" : "W";
+  const abs = Math.abs(value);
+  const deg = Math.floor(abs);
+  const minFloat = (abs - deg) * 60;
+  const min = Math.floor(minFloat);
+  const sec = ((minFloat - min) * 60).toFixed(1);
+  return `${deg}°${String(min).padStart(2, "0")}′${sec.padStart(4, "0")}″ ${hemi}`;
+}
+
+const CB_COLOR = { low: "text-emerald-400", moderate: "text-amber-400", high: "text-red-400" };
+
+export default function DirectToPanel({
+  lat,
+  lon,
+  px,
+  py,
+  originLabel,
+  briefing,
+  loading,
+  error,
+  cruiseAltFt,
+  onActivate,
+  onMarkPoint,
+  onClose,
+  onRequestGps,
+}: Props) {
+  const eteH =
+    briefing && briefing.distanceNm > 0
+      ? briefing.distanceNm / Math.max(60, briefing.winds.altitudes.find((a) => a.altitudeFt === cruiseAltFt)?.speed ?? 90)
+      : 0;
+
+  return (
+    <div
+      data-map-popup="true"
+      className="absolute z-[650]"
+      style={{
+        left: px,
+        top: py,
+        transform: "translate(-50%, calc(-100% - 12px))",
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="rounded-lg bg-panel/98 backdrop-blur-md border border-border shadow-2xl w-[min(320px,calc(100vw-2rem))] max-h-[min(70vh,520px)] overflow-hidden flex flex-col text-xs">
+        <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-card/80 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <Plane className="h-3.5 w-3.5 text-aviation" />
+            <span className="font-semibold text-[11px] uppercase tracking-wider text-aviation">Direct To</span>
+          </div>
+          <button
+            onClick={onClose}
+            className="h-5 w-5 flex items-center justify-center rounded hover:bg-secondary text-muted-foreground"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto panel-scroll p-3 space-y-2.5">
+          <div className="font-mono text-[10px] text-muted-foreground bg-card/60 rounded px-2 py-1.5 border border-border/40">
+            <div>{toDMS(lat, true)}</div>
+            <div>{toDMS(lon, false)}</div>
+          </div>
+
+          {originLabel ? (
+            <div className="text-[10px] text-emerald-400/90">
+              Route from <b>{originLabel}</b>
+              {briefing && (
+                <span className="font-num text-foreground ml-1">
+                  · {Math.round(briefing.distanceNm)} nm · {briefing.trueBearing}°T · ~{formatHM(eteH)}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="rounded bg-amber-500/10 border border-amber-500/30 px-2 py-1.5 space-y-2">
+              <div className="text-[10px] text-amber-400 flex gap-1.5">
+                <AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />
+                Allow GPS so Direct To can build a route from your position.
+              </div>
+              {onRequestGps && (
+                <button
+                  type="button"
+                  onClick={onRequestGps}
+                  className="w-full h-7 rounded bg-aviation text-slate-900 text-[10px] font-semibold hover:opacity-90"
+                >
+                  Allow GPS
+                </button>
+              )}
+            </div>
+          )}
+
+          {loading && (
+            <div className="flex items-center justify-center gap-2 py-6 text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading briefing…
+            </div>
+          )}
+
+          {error && (
+            <div className="text-[10px] text-destructive bg-destructive/10 rounded px-2 py-1.5">{error}</div>
+          )}
+
+          {briefing && !loading && (
+            <>
+              <div className="grid grid-cols-2 gap-1.5 font-num">
+                <div className="rounded bg-card border border-border p-2">
+                  <div className="text-[9px] text-muted-foreground uppercase">Surface</div>
+                  <div className="font-semibold">
+                    {briefing.surface.windDir}° / {Math.round(briefing.surface.windKts)} kt
+                  </div>
+                  <div className="text-[10px] opacity-70">
+                    {Math.round(briefing.surface.tempC)}°C · {briefing.surface.desc}
+                  </div>
+                </div>
+                <div className="rounded bg-card border border-border p-2">
+                  <div className="text-[9px] text-muted-foreground uppercase flex items-center gap-1">
+                    <Mountain className="h-2.5 w-2.5" /> Max terrain (10 nm)
+                  </div>
+                  <div className="font-semibold">{briefing.maxTerrainFt.toLocaleString()} ft</div>
+                  <div className="text-[10px] opacity-70">
+                    Clearance @ {cruiseAltFt.toLocaleString()} ft: {briefing.terrainClearanceFt.toLocaleString()} ft
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded bg-card border border-border p-2">
+                <div className="text-[9px] text-muted-foreground uppercase mb-1 flex items-center gap-1">
+                  <Cloud className="h-2.5 w-2.5" /> Clouds & CB
+                </div>
+                <div className="grid grid-cols-3 gap-1 font-num text-[10px]">
+                  <div>Low {Math.round(briefing.ceiling.cloudLow)}%</div>
+                  <div>Mid {Math.round(briefing.ceiling.cloudMid)}%</div>
+                  <div>High {Math.round(briefing.ceiling.cloudHigh)}%</div>
+                </div>
+                <div className={`mt-1 text-[10px] font-semibold ${CB_COLOR[briefing.cbRisk]}`}>
+                  CB risk: {briefing.cbRisk.toUpperCase()}
+                  {briefing.stability.cape > 0 && (
+                    <span className="font-normal opacity-70 ml-1">CAPE {Math.round(briefing.stability.cape)}</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded bg-card border border-border p-2">
+                <div className="text-[9px] text-muted-foreground uppercase mb-1 flex items-center gap-1">
+                  <Wind className="h-2.5 w-2.5" /> Winds aloft @ destination
+                </div>
+                <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 gap-y-0.5 font-num text-[10px]">
+                  <span className="text-muted-foreground">Alt</span>
+                  <span className="text-muted-foreground">Dir</span>
+                  <span className="text-muted-foreground text-right">Kt</span>
+                  <span className="text-muted-foreground text-right">°C</span>
+                  {briefing.winds.altitudes.map((a) => (
+                    <span key={a.altitudeFt} className="contents">
+                      <span className="font-semibold">{a.altitudeFt.toLocaleString()}</span>
+                      <span>{Math.round(a.direction)}°</span>
+                      <span className="text-right">{Math.round(a.speed)}</span>
+                      <span className="text-right">{Math.round(a.temperature)}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {briefing.cautions.length > 0 && (
+                <div className="space-y-1">
+                  {briefing.cautions.map((c, i) => (
+                    <div
+                      key={i}
+                      className="flex gap-1.5 text-[10px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1"
+                    >
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                      {c}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5 p-3 border-t border-border shrink-0">
+          <button
+            onClick={onActivate}
+            disabled={!originLabel || loading}
+            className="h-8 rounded bg-aviation text-slate-900 font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90 disabled:opacity-40"
+          >
+            <Plane className="h-3 w-3" />
+            Activate Route
+          </button>
+          <button
+            onClick={onMarkPoint}
+            className="h-8 rounded bg-pink-500 text-white font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90"
+          >
+            <MapPin className="h-3 w-3" />
+            Mark Point
+          </button>
+        </div>
+      </div>
+      <div className="mx-auto w-0 h-0 border-l-[7px] border-r-[7px] border-t-[7px] border-l-transparent border-r-transparent border-t-border/80" />
+    </div>
+  );
+}

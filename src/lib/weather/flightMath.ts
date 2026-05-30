@@ -114,3 +114,21 @@ export function formatHM(hours: number): string {
   const m = totalMin % 60;
   return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m} min`;
 }
+
+/** Great-circle destination from start, true bearing, distance (nm). */
+export function destinationPoint(from: Pt, bearingTrueDeg: number, distNm: number): Pt {
+  const brg = toRad(bearingTrueDeg);
+  const lat1 = toRad(from.lat);
+  const lon1 = toRad(from.lon);
+  const d = distNm / R_NM;
+  const lat2 = Math.asin(
+    Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brg),
+  );
+  const lon2 =
+    lon1 +
+    Math.atan2(
+      Math.sin(brg) * Math.sin(d) * Math.cos(lat1),
+      Math.cos(d) - Math.sin(lat1) * Math.sin(lat2),
+    );
+  return { lat: toDeg(lat2), lon: toDeg(lon2) };
+}

@@ -2,7 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { X, Plane, EyeOff } from "lucide-react";
 import { haversineNm, initialBearing, formatHM, type Pt } from "@/lib/weather/flightMath";
+import { GEO_WATCH_STANDARD, geolocationErrorMessage } from "@/lib/geolocation";
 import type { UseFlightPlan } from "@/lib/weather/flightPlan";
+import FlightHudRouteControls from "./FlightHudRouteControls";
 
 interface Props {
   fp: UseFlightPlan;
@@ -19,6 +21,10 @@ interface Props {
   /** Controlled from WeatherApp — panel visibility */
   hudOpen?: boolean;
   onHudToggle?: () => void;
+  onDirectToPick?: () => void;
+  onMarkOnMap?: () => void;
+  inFlightDirectToActive?: boolean;
+  inFlightMarkActive?: boolean;
 }
 
 export default function ActualFlightHUD({
@@ -28,6 +34,10 @@ export default function ActualFlightHUD({
   onExit,
   hudOpen = false,
   onHudToggle,
+  onDirectToPick,
+  onMarkOnMap,
+  inFlightDirectToActive,
+  inFlightMarkActive,
 }: Props) {
   const { legs, waypoints, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
   // Priority: prop from FlightPlanPanel > localStorage > fp.aircraft
@@ -58,28 +68,33 @@ export default function ActualFlightHUD({
       setError("Geolocation not available on this device");
       return;
     }
-    const id = navigator.geolocation.watchPosition(
-      (g) => {
-        const np: Pt = { lat: g.coords.latitude, lon: g.coords.longitude };
-        setPos(np);
-        if (g.coords.altitude != null) setAltFt(g.coords.altitude * 3.281);
-        let speed = g.coords.speed != null ? g.coords.speed * 1.9438 : NaN;
-        let heading = g.coords.heading != null && !isNaN(g.coords.heading) ? g.coords.heading : NaN;
-        const last = lastRef.current;
-        if (last) {
-          const dtH = (g.timestamp - last.t) / 3_600_000;
-          const dNm = haversineNm(last.p, np);
-          if (dtH > 0 && (isNaN(speed) || speed === 0)) speed = dNm / dtH;
-          if (isNaN(heading) && dNm > 0.005) heading = initialBearing(last.p, np);
-        }
-        if (!isNaN(speed)) setGsKts(speed);
-        if (!isNaN(heading)) setHdg(heading);
-        lastRef.current = { p: np, t: g.timestamp };
-      },
-      (err) => setError(err.message),
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 },
+
+    const onSuccess = (g: GeolocationPosition) => {
+      setError(null);
+      const np: Pt = { lat: g.coords.latitude, lon: g.coords.longitude };
+      setPos(np);
+      if (g.coords.altitude != null) setAltFt(g.coords.altitude * 3.281);
+      let speed = g.coords.speed != null ? g.coords.speed * 1.9438 : NaN;
+      let heading = g.coords.heading != null && !isNaN(g.coords.heading) ? g.coords.heading : NaN;
+      const last = lastRef.current;
+      if (last) {
+        const dtH = (g.timestamp - last.t) / 3_600_000;
+        const dNm = haversineNm(last.p, np);
+        if (dtH > 0 && (isNaN(speed) || speed === 0)) speed = dNm / dtH;
+        if (isNaN(heading) && dNm > 0.005) heading = initialBearing(last.p, np);
+      }
+      if (!isNaN(speed)) setGsKts(speed);
+      if (!isNaN(heading)) setHdg(heading);
+      lastRef.current = { p: np, t: g.timestamp };
+    };
+
+    const watchId = navigator.geolocation.watchPosition(
+      onSuccess,
+      (err) => setError(geolocationErrorMessage(err)),
+      GEO_WATCH_STANDARD,
     );
-    return () => navigator.geolocation.clearWatch(id);
+
+    return () => navigator.geolocation.clearWatch(watchId);
   }, []);
 
   useEffect(() => {
@@ -159,6 +174,16 @@ export default function ActualFlightHUD({
         <Stat label="ALT" value={altFt != null ? Math.round(altFt).toLocaleString() : "—"} unit="ft" />
         <Stat label="POS" value={pos ? `${pos.lat.toFixed(3)}, ${pos.lon.toFixed(3)}` : "—"} />
       </div>
+
+      {onDirectToPick && (
+        <FlightHudRouteControls
+          fp={fp}
+          onDirectToPick={onDirectToPick}
+          onMarkOnMap={onMarkOnMap}
+          inFlightDirectToActive={inFlightDirectToActive}
+          inFlightMarkActive={inFlightMarkActive}
+        />
+      )}
 
       {curLeg?.wind && (
         <div className="rounded-lg bg-slate-900/70 border border-emerald-500/30 p-3 mb-3 font-num">

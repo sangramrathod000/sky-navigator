@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, X, EyeOff } from "lucide-react";
 import { haversineNm, initialBearing, interpolate, formatHM, type Pt } from "@/lib/weather/flightMath";
 import type { UseFlightPlan, ComputedLeg } from "@/lib/weather/flightPlan";
+import FlightHudRouteControls from "./FlightHudRouteControls";
 
 interface Props {
   fp: UseFlightPlan;
@@ -19,6 +20,10 @@ interface Props {
   /** Controlled from WeatherApp */
   hudOpen?: boolean;
   onHudToggle?: () => void;
+  onDirectToPick?: () => void;
+  onMarkOnMap?: () => void;
+  inFlightDirectToActive?: boolean;
+  inFlightMarkActive?: boolean;
 }
 
 export default function LiveFlightHUD({
@@ -28,6 +33,10 @@ export default function LiveFlightHUD({
   onExit,
   hudOpen = false,
   onHudToggle,
+  onDirectToPick,
+  onMarkOnMap,
+  inFlightDirectToActive,
+  inFlightMarkActive,
 }: Props) {
   const { legs, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
   // Priority: prop from FlightPlanPanel > localStorage > fp.aircraft
@@ -127,6 +136,16 @@ export default function LiveFlightHUD({
     setRunning(false);
   };
 
+  const skipLeg = () => {
+    if (safeIdx < legs.length - 1) {
+      setLegIdx((i) => i + 1);
+      setLegFrac(0);
+    } else {
+      setLegFrac(1);
+      setRunning(false);
+    }
+  };
+
   // Panel hidden — render nothing (WeatherApp shows the toggle button)
   if (!hudOpen) return null;
 
@@ -169,6 +188,19 @@ export default function LiveFlightHUD({
         <HudStat label="OAT" value={`${Math.round(oatC)}°C`} />
         <HudStat label="VS" value="0" unit="fpm" />
       </div>
+
+      {onDirectToPick && (
+        <FlightHudRouteControls
+          fp={fp}
+          onDirectToPick={onDirectToPick}
+          onMarkOnMap={onMarkOnMap}
+          onSkipLeg={legs.length > 0 ? skipLeg : undefined}
+          onResetSim={reset}
+          showSimControls
+          inFlightDirectToActive={inFlightDirectToActive}
+          inFlightMarkActive={inFlightMarkActive}
+        />
+      )}
 
       {curLeg?.wind && (
         <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 mb-3 font-num">

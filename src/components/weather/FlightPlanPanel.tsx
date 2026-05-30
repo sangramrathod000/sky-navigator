@@ -31,7 +31,7 @@ import {
 import { AIRCRAFT } from "@/lib/weather/aircraft";
 import { AVIATION_STATIONS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
 import { formatHM } from "@/lib/weather/flightMath";
-import type { UseFlightPlan } from "@/lib/weather/flightPlan";
+import type { FpWaypoint, UseFlightPlan } from "@/lib/weather/flightPlan";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -49,9 +49,15 @@ interface Props {
   /** Current GPS position from simulator or real GPS – used for proximity waypoints */
   currentPosition?: { lat: number; lon: number } | null;
   /** When set, auto-open the marker modal pre-filled with these coords (from map click) */
-  pendingMarkerCoords?: { lat: number; lon: number } | null;
+  pendingMarkerCoords?: { lat: number; lon: number; addToRoute?: boolean } | null;
   /** Called after pendingMarkerCoords has been consumed */
   onPendingMarkerConsumed?: () => void;
+  /** GPS available as Direct To / route origin */
+  hasRouteOrigin?: boolean;
+  gpsLocating?: boolean;
+  gpsError?: string | null;
+  gpsApproximate?: boolean;
+  onRequestGps?: () => void;
 }
 
 function cbRisk(tempC: number | undefined): "low" | "moderate" | "high" {
@@ -488,6 +494,11 @@ export default function FlightPlanPanel({
   currentPosition,
   pendingMarkerCoords,
   onPendingMarkerConsumed,
+  hasRouteOrigin = false,
+  gpsLocating = false,
+  gpsError = null,
+  gpsApproximate = false,
+  onRequestGps,
 }: Props) {
   const [search, setSearch] = useState("");
   const [expandedLegs, setExpandedLegs] = useState<Record<number, boolean>>({});
@@ -510,6 +521,8 @@ export default function FlightPlanPanel({
   const [markerElevLoading, setMarkerElevLoading] = useState(false);
   const [markerWeatherLoading, setMarkerWeatherLoading] = useState(false);
   const [markerIsEditing, setMarkerIsEditing] = useState(false); // true = editing existing
+  const [addToRouteOnSave, setAddToRouteOnSave] = useState(false);
+  const [linkWaypointIdOnSave, setLinkWaypointIdOnSave] = useState<string | null>(null);
   // Inline waypoint rename
   const [renamingWpId, setRenamingWpId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -570,9 +583,29 @@ export default function FlightPlanPanel({
     m.lon = parseFloat(pendingMarkerCoords.lon.toFixed(6));
     setEditMarker(m);
     setMarkerIsEditing(false);
+    setAddToRouteOnSave(pendingMarkerCoords.addToRoute ?? false);
+    setLinkWaypointIdOnSave(null);
     setMarkerModalOpen(true);
     onPendingMarkerConsumed?.();
   }, [pendingMarkerCoords]);
+
+  // Auto-fetch elevation when opening a new marker with coordinates
+  useEffect(() => {
+    if (!markerModalOpen || !editMarker || markerIsEditing) return;
+    if (!editMarker.lat || !editMarker.lon || editMarker.elevFt != null) return;
+    let cancelled = false;
+    (async () => {
+      setMarkerElevLoading(true);
+      const ft = await fetchElevationFt(editMarker.lat, editMarker.lon);
+      if (!cancelled) {
+        setEditMarker((prev) => (prev ? { ...prev, elevFt: ft } : null));
+        setMarkerElevLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [markerModalOpen, markerIsEditing, editMarker?.lat, editMarker?.lon]);
 
   // ── Waypoint search ───────────────────────────────────────────────────────
   const q = search.trim().toUpperCase();
@@ -732,20 +765,60 @@ export default function FlightPlanPanel({
 
   const openAddMarker = () => {
     const m = blankMarker();
-    // Pre-fill with current GPS position if available
     if (currentPosition) {
       m.lat = parseFloat(currentPosition.lat.toFixed(6));
       m.lon = parseFloat(currentPosition.lon.toFixed(6));
     }
     setEditMarker(m);
     setMarkerIsEditing(false);
+    setAddToRouteOnSave(false);
+    setLinkWaypointIdOnSave(null);
     setMarkerModalOpen(true);
   };
 
   const openEditMarker = (m: CustomMarker) => {
     setEditMarker({ ...m });
     setMarkerIsEditing(true);
+    setAddToRouteOnSave(false);
+    setLinkWaypointIdOnSave(null);
     setMarkerModalOpen(true);
+  };
+
+  const openEditUserWaypoint = (w: FpWaypoint) => {
+    const existing = w.markerId ? customMarkers.find((cm) => cm.id === w.markerId) : undefined;
+    if (existing) {
+      setEditMarker({ ...existing });
+      setMarkerIsEditing(true);
+    } else {
+      const m = blankMarker();
+      m.name = w.ident === "USER" && /^User \d+$/.test(w.name) ? "" : w.name;
+      m.ident = w.ident === "USER" ? "" : w.ident;
+      m.lat = w.lat;
+      m.lon = w.lon;
+      m.kind = "custom";
+      setEditMarker(m);
+      setMarkerIsEditing(false);
+    }
+    setAddToRouteOnSave(false);
+    setLinkWaypointIdOnSave(w.id);
+    setMarkerModalOpen(true);
+  };
+
+  const syncWaypointFromMarker = (marker: CustomMarker, ident: string) => {
+    const patch = {
+      ident,
+      name: marker.name,
+      lat: marker.lat,
+      lon: marker.lon,
+      type: "user" as const,
+      markerId: marker.id,
+    };
+    if (linkWaypointIdOnSave) {
+      fp.updateWaypoint(linkWaypointIdOnSave, patch);
+      return;
+    }
+    const linked = fp.waypoints.find((w) => w.markerId === marker.id);
+    if (linked) fp.updateWaypoint(linked.id, patch);
   };
 
   const autoFetchElevation = useCallback(async () => {
@@ -766,7 +839,6 @@ export default function FlightPlanPanel({
 
   const saveMarker = async () => {
     if (!editMarker || !editMarker.name || !editMarker.lat || !editMarker.lon) return;
-    // Auto-generate ident if empty
     const ident = editMarker.ident.trim() || editMarker.name.slice(0, 6).toUpperCase().replace(/\s+/g, "");
     const toSave = { ...editMarker, ident };
 
@@ -778,8 +850,24 @@ export default function FlightPlanPanel({
     }
     setCustomMarkers(updated);
     saveCustomMarkers(updated);
+
+    if (addToRouteOnSave) {
+      fp.addWaypoint({
+        ident,
+        name: toSave.name,
+        lat: toSave.lat,
+        lon: toSave.lon,
+        type: "user",
+        markerId: toSave.id,
+      });
+    } else {
+      syncWaypointFromMarker(toSave, ident);
+    }
+
     setMarkerModalOpen(false);
     setEditMarker(null);
+    setAddToRouteOnSave(false);
+    setLinkWaypointIdOnSave(null);
   };
 
   const deleteMarker = (id: string) => {
@@ -1235,7 +1323,7 @@ export default function FlightPlanPanel({
                     className="h-8 px-4 rounded bg-pink-500 text-white font-semibold text-[11px] flex items-center gap-1.5 hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Save className="h-3.5 w-3.5" />
-                    {markerIsEditing ? "Save Changes" : "Add Marker"}
+                    {markerIsEditing ? "Save Changes" : addToRouteOnSave ? "Save & Add to Route" : "Add Marker"}
                   </button>
                 </div>
               </div>
@@ -1259,6 +1347,43 @@ export default function FlightPlanPanel({
           <Plane className="h-4 w-4 text-aviation" />
           <h2 className="font-semibold uppercase tracking-widest">Flight Plan</h2>
         </div>
+
+        {!hasRouteOrigin && (
+          <div className="mb-3 rounded-lg border border-aviation/40 bg-aviation/10 px-2.5 py-2">
+            <div className="text-[10px] text-aviation font-semibold uppercase tracking-wider mb-1">
+              GPS required for Direct To
+            </div>
+            <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+              Allow location so routes start from your position. Click the map and use{" "}
+              <b>Activate Route</b> on the Direct To panel.
+            </p>
+            {gpsError && <p className="text-[10px] text-destructive mb-2">{gpsError}</p>}
+            <button
+              type="button"
+              onClick={onRequestGps}
+              disabled={gpsLocating}
+              className="w-full h-8 rounded-md bg-aviation text-slate-900 text-[11px] font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
+            >
+              {gpsLocating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <MapPin className="h-3.5 w-3.5" />
+              )}
+              {gpsLocating ? "Getting GPS…" : "Allow GPS"}
+            </button>
+          </div>
+        )}
+
+        {hasRouteOrigin && currentPosition && (
+          <div className="mb-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5 text-[10px] text-emerald-400 font-num">
+            ✓ Route origin: {currentPosition.lat.toFixed(4)}, {currentPosition.lon.toFixed(4)}
+            {gpsApproximate && (
+              <span className="block text-amber-400/90 mt-0.5 font-sans">
+                Approximate network location — enable device GPS for better accuracy.
+              </span>
+            )}
+          </div>
+        )}
 
         {/* ── Aircraft picker ──────────────────────────────────────────────── */}
         <div className="mb-3">
@@ -1424,7 +1549,9 @@ export default function FlightPlanPanel({
             </div>
           ) : (
             <div className="space-y-1">
-              {waypoints.map((w, i) => (
+              {waypoints.map((w, i) => {
+                const linkedMarker = w.markerId ? customMarkers.find((cm) => cm.id === w.markerId) : undefined;
+                return (
                 <div key={w.id} className="flex items-center gap-1 rounded bg-card border border-border px-2 py-1.5">
                   <span className="w-5 h-5 flex items-center justify-center rounded-full bg-aviation/20 text-aviation text-[10px] font-bold shrink-0">
                     {i + 1}
@@ -1464,18 +1591,32 @@ export default function FlightPlanPanel({
                     ) : (
                       <div
                         className="font-semibold truncate cursor-pointer hover:text-aviation transition"
-                        title="Click to rename"
+                        title="Click to quick-rename"
                         onClick={() => {
                           setRenamingWpId(w.id);
-                          setRenameValue(w.name);
+                          setRenameValue(w.ident === "USER" ? w.name : w.ident);
                         }}
                       >
-                        {w.ident}
+                        {linkedMarker?.ident || w.ident}
                         <Pencil className="inline h-2.5 w-2.5 ml-1 opacity-30" />
                       </div>
                     )}
-                    <div className="text-[10px] opacity-70 truncate">{w.name}</div>
+                    <div className="text-[10px] opacity-70 truncate">
+                      {linkedMarker?.name || w.name}
+                      {linkedMarker?.elevFt != null && (
+                        <span className="font-num ml-1">· {linkedMarker.elevFt} ft</span>
+                      )}
+                    </div>
                   </div>
+                  {w.type === "user" && (
+                    <button
+                      onClick={() => openEditUserWaypoint(w)}
+                      className="p-1 text-muted-foreground hover:text-pink-400"
+                      title="Edit name, elevation, pilot notes"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  )}
                   <button
                     onClick={() => fp.moveWaypoint(w.id, -1)}
                     disabled={i === 0}
@@ -1497,7 +1638,8 @@ export default function FlightPlanPanel({
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </div>
-              ))}
+              );
+              })}
             </div>
           )}
         </div>

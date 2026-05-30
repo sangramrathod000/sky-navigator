@@ -11,6 +11,8 @@ export interface FpWaypoint {
   lat: number;
   lon: number;
   type: WaypointType;
+  /** Links to a saved CustomMarker for elevation, notes, etc. */
+  markerId?: string;
 }
 
 export interface LegWind {
@@ -142,6 +144,12 @@ export function useFlightPlan() {
   };
   const addWaypoint = (w: Omit<FpWaypoint, "id">) =>
     setState((s) => ({ ...s, waypoints: [...s.waypoints, { ...w, id: crypto.randomUUID() }] }));
+  const setRoute = (wps: Omit<FpWaypoint, "id">[]) =>
+    setState((s) => ({
+      ...s,
+      waypoints: wps.map((w) => ({ ...w, id: crypto.randomUUID() })),
+      legWinds: {},
+    }));
   const removeWaypoint = (id: string) =>
     setState((s) => ({ ...s, waypoints: s.waypoints.filter((w) => w.id !== id), legWinds: {} }));
   const moveWaypoint = (id: string, dir: -1 | 1) =>
@@ -161,6 +169,11 @@ export function useFlightPlan() {
       ...s,
       waypoints: s.waypoints.map((w) => (w.id === id ? { ...w, ident: name, name } : w)),
     }));
+  const updateWaypoint = (id: string, patch: Partial<Omit<FpWaypoint, "id">>) =>
+    setState((s) => ({
+      ...s,
+      waypoints: s.waypoints.map((w) => (w.id === id ? { ...w, ...patch } : w)),
+    }));
 
   return {
     aircraft,
@@ -172,11 +185,13 @@ export function useFlightPlan() {
     setAircraft,
     setCruiseAlt,
     addWaypoint,
+    setRoute,
     removeWaypoint,
     moveWaypoint,
     clearPlan,
     setLegWinds,
     renameWaypoint,
+    updateWaypoint,
     cruiseLevels: CRUISE_LEVELS,
   };
 }

@@ -1,4 +1,5 @@
-import { useState, useEffect, lazy, Suspense, Fragment, useRef } from "react";
+import { useState, useEffect, lazy, Suspense, Fragment, useRef, useMemo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { ClientOnly, Link } from "@tanstack/react-router";
 import { useServerFn as useSF } from "@tanstack/react-start";
 import {
@@ -14,6 +15,9 @@ import {
   getCeiling,
   getAviationForecast,
   getRouteWinds,
+  getDirectToBriefing,
+  getStability,
+  type DirectToBriefing,
 } from "@/lib/weather/aviation.functions";
 import { getPorts, getWaves, getCyclones } from "@/lib/weather/marine.functions";
 import { geocode, reverseGeocode } from "@/lib/weather/geo.functions";
@@ -48,8 +52,12 @@ const LiveFlightHUD = lazy(() => import("./LiveFlightHUD"));
 const ActualFlightHUD = lazy(() => import("./ActualFlightHUD"));
 
 import { useFlightPlan } from "@/lib/weather/flightPlan";
-import type { Pt } from "@/lib/weather/flightMath";
+import { haversineNm, type Pt } from "@/lib/weather/flightMath";
+import { remainingRouteLegs, cbRiskFromStability } from "@/lib/weather/routeUtils";
+import { getCurrentPositionReliable, isGeolocationSupported } from "@/lib/geolocation";
 import ProximityPanel, { useProximityAlerts } from "./ProximityAlerts";
+import DirectToPanel from "./DirectToPanel";
+import InFlightWeatherPanel from "./InFlightWeatherPanel";
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
@@ -101,6 +109,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [results, setResults] = useState<Array<{ name: string; displayName: string; lat: number; lon: number }>>([]);
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsApproximate, setGpsApproximate] = useState(false);
+  const [gpsConsentOpen, setGpsConsentOpen] = useState(false);
   const [placeName, setPlaceName] = useState<string>("India");
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
@@ -133,9 +144,23 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   // Map click popup — stores both lat/lon AND pixel position for correct placement
   const [mapClickPopup, setMapClickPopup] = useState<{ lat: number; lon: number; px: number; py: number } | null>(null);
   // Signal FlightPlanPanel to open marker modal pre-filled with these coords
-  const [pendingMarkerCoords, setPendingMarkerCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [pendingMarkerCoords, setPendingMarkerCoords] = useState<{
+    lat: number;
+    lon: number;
+    addToRoute?: boolean;
+  } | null>(null);
+  const [directToBriefing, setDirectToBriefing] = useState<DirectToBriefing | null>(null);
+  const [directToLoading, setDirectToLoading] = useState(false);
+  const [directToError, setDirectToError] = useState<string | null>(null);
+  const [inFlightDirectToPick, setInFlightDirectToPick] = useState(false);
+  const [inFlightMarkPick, setInFlightMarkPick] = useState(false);
+  const [liveCeiling, setLiveCeiling] = useState<any>(null);
+  const [liveCbRisk, setLiveCbRisk] = useState<"low" | "moderate" | "high" | null>(null);
+  const [inflightWxLoading, setInflightWxLoading] = useState(false);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const fetchRouteWinds = useSF(getRouteWinds);
+  const fetchDirectToBriefing = useSF(getDirectToBriefing);
+  const fetchStability = useSF(getStability);
 
   // Proximity alerts when flying (sim or actual)
   const proxAlerts = useProximityAlerts(flightMode ? livePos : null, liveGs || fp.aircraft.cruiseKts, dismissedProx);
@@ -152,8 +177,116 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       return n;
     });
 
-  // Fetch winds for each leg whenever route or cruise alt changes
+  const resolveOrigin = (): { lat: number; lon: number; label: string } | null => {
+    if (flightMode && livePos) return { lat: livePos.lat, lon: livePos.lon, label: "Aircraft position" };
+    if (userLoc) return { lat: userLoc.lat, lon: userLoc.lon, label: "GPS position" };
+    return null;
+  };
+
+  const activateDirectToRoute = (dest: { lat: number; lon: number }) => {
+    const origin = resolveOrigin();
+    if (!origin) return;
+    const deg = Math.floor(Math.abs(dest.lat));
+    const ident = `${deg}${dest.lat >= 0 ? "N" : "S"}${Math.floor(Math.abs(dest.lon))}${dest.lon >= 0 ? "E" : "W"}`;
+    fp.setRoute([
+      {
+        ident: origin.label.startsWith("Aircraft") ? "ACFT" : "HERE",
+        name: origin.label,
+        lat: origin.lat,
+        lon: origin.lon,
+        type: "user",
+      },
+      {
+        ident,
+        name: `Direct ${ident}`,
+        lat: dest.lat,
+        lon: dest.lon,
+        type: "user",
+      },
+    ]);
+    setSelected(dest);
+    setMapClickPopup(null);
+    setDirectToBriefing(null);
+    setInFlightDirectToPick(false);
+    setFpOpen(true);
+  };
+
+  // Briefing for map-click Direct To popup
   useEffect(() => {
+    if (!mapClickPopup || mode !== "aviation") return;
+    const origin = resolveOrigin();
+    if (!origin) {
+      setDirectToBriefing(null);
+      setDirectToError(null);
+      return;
+    }
+    let cancelled = false;
+    setDirectToLoading(true);
+    setDirectToError(null);
+    fetchDirectToBriefing({
+      data: {
+        from: { lat: origin.lat, lon: origin.lon },
+        to: { lat: mapClickPopup.lat, lon: mapClickPopup.lon },
+        cruiseAltFt: fp.cruiseAltFt,
+        corridorNm: 10,
+      },
+    })
+      .then((b) => {
+        if (!cancelled) setDirectToBriefing(b);
+      })
+      .catch((e) => {
+        if (!cancelled) setDirectToError(e?.message ?? "Briefing failed");
+      })
+      .finally(() => {
+        if (!cancelled) setDirectToLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapClickPopup?.lat, mapClickPopup?.lon, userLoc?.lat, userLoc?.lon, livePos?.lat, livePos?.lon, flightMode, fp.cruiseAltFt]);
+
+  // Dynamic route winds + ceiling/CB as aircraft moves during flight
+  useEffect(() => {
+    if (!flightMode || !livePos || fp.waypoints.length < 2) return;
+    const legs = remainingRouteLegs(livePos, fp.waypoints);
+    if (legs.length < 2) return;
+    let cancelled = false;
+    setInflightWxLoading(true);
+    Promise.all([
+      fetchRouteWinds({ data: { altitudeFt: fp.cruiseAltFt, legs } }),
+      fetchCeiling({ data: { lat: livePos.lat, lon: livePos.lon } }),
+      fetchStability({ data: { lat: livePos.lat, lon: livePos.lon } }),
+    ])
+      .then(([windRows, ceil, stab]) => {
+        if (cancelled) return;
+        const map: Record<number, { speedKts: number; dirFromTrue: number; tempC: number }> = {};
+        windRows.forEach((r: any, i: number) => {
+          map[i] = r;
+        });
+        fp.setLegWinds(map);
+        setLiveCeiling(ceil);
+        setLiveCbRisk(cbRiskFromStability(stab.cape, stab.liftedIndex));
+      })
+      .catch(console.error)
+      .finally(() => {
+        if (!cancelled) setInflightWxLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    flightMode,
+    Math.round((livePos?.lat ?? 0) * 20),
+    Math.round((livePos?.lon ?? 0) * 20),
+    fp.waypoints,
+    fp.cruiseAltFt,
+  ]);
+
+  // Fetch winds for each leg whenever route or cruise alt changes (planning)
+  useEffect(() => {
+    if (flightMode) return;
     if (fp.waypoints.length < 2) return;
     fetchRouteWinds({
       data: {
@@ -302,30 +435,98 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     }
   };
 
-  const handleGPS = () => {
-    if (!navigator.geolocation) return;
+  const requestGps = useCallback(async (opts?: { panMap?: boolean }) => {
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lon = pos.coords.longitude;
-        setUserLoc({ lat, lon });
-        setSelected({ lat, lon });
-        setLocating(false);
-      },
-      (err) => {
-        console.error(err);
-        setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
-  };
+    setGpsError(null);
+    try {
+      const pos = await getCurrentPositionReliable({ allowNetworkFallback: true });
+      setUserLoc({ lat: pos.lat, lon: pos.lon });
+      setGpsApproximate(Boolean(pos.approximate));
+      if (opts?.panMap !== false) setSelected({ lat: pos.lat, lon: pos.lon });
+      setGpsConsentOpen(false);
+    } catch (e) {
+      console.error(e);
+      setGpsApproximate(false);
+      setGpsError(e instanceof Error ? e.message : "Could not get GPS position.");
+    } finally {
+      setLocating(false);
+    }
+  }, []);
+
+  const handleGPS = () => requestGps({ panMap: true });
+
+  // Prompt for GPS when flight plan opens (needed for Direct To origin)
+  useEffect(() => {
+    if (!fpOpen || mode !== "aviation") return;
+    if (resolveOrigin()) {
+      setGpsConsentOpen(false);
+      return;
+    }
+    setGpsConsentOpen(true);
+  }, [fpOpen, mode, userLoc, livePos, flightMode]);
 
   const ModeIcon = MODE_META[mode].icon;
   const severeAlert = alerts.find((a) => a.severity === "severe") || cyclones[0];
 
+  const activeFlightLeg = useMemo(() => {
+    if (!flightMode || !livePos || !fp.legs.length) return null;
+    return fp.legs.reduce((best, leg) =>
+      haversineNm(livePos, leg.from) < haversineNm(livePos, best.from) ? leg : best,
+    );
+  }, [flightMode, livePos, fp.legs]);
+
+  const hasRouteOrigin = Boolean(resolveOrigin());
+
   return (
     <div className="flex flex-col h-screen w-screen bg-background text-foreground overflow-hidden">
+      {/* GPS consent — shown when opening flight plan without a position */}
+      {gpsConsentOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+            <div className="w-full max-w-sm rounded-xl bg-panel border border-border shadow-2xl p-4 text-sm">
+              <div className="flex items-center gap-2 mb-2">
+                <MapPin className="h-5 w-5 text-aviation shrink-0" />
+                <h3 className="font-semibold text-base">Enable GPS for flight planning</h3>
+              </div>
+              <p className="text-muted-foreground text-xs leading-relaxed mb-4">
+                Direct To routes start from your current position. Choose <b>Allow GPS</b> and accept the browser
+                prompt. If device GPS is unavailable (common on desktop), we use an approximate network location
+                so you can still activate routes.
+              </p>
+              {!isGeolocationSupported() && (
+                <p className="mb-3 text-[11px] text-muted-foreground">
+                  GPS not supported here — we will use approximate network location if you continue.
+                </p>
+              )}
+              {gpsError && (
+                <div className="mb-3 text-[11px] text-destructive bg-destructive/10 border border-destructive/30 rounded px-2 py-1.5">
+                  {gpsError}
+                </div>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGpsConsentOpen(false)}
+                  className="flex-1 h-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground text-xs font-medium"
+                >
+                  Not now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requestGps({ panMap: true })}
+                  disabled={locating}
+                  className="flex-1 h-9 rounded-md bg-aviation text-slate-900 font-semibold text-xs flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
+                >
+                  {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />}
+                  {locating ? "Locating…" : "Allow GPS"}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
       {/* Top bar */}
       {headerOpen && (
         <header className="flex items-center gap-3 px-4 h-14 border-b border-border bg-panel backdrop-blur-md z-[1000]">
@@ -694,8 +895,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           className="flex-1 relative"
           ref={mapContainerRef}
           onClick={(e) => {
-            // Close popup if clicking outside of it
             const target = e.target as HTMLElement;
+            if (target.closest(".leaflet-container")) return;
             if (!target.closest("[data-map-popup]")) setMapClickPopup(null);
           }}
         >
@@ -714,14 +915,19 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 userLocation={userLoc}
                 selected={selected}
                 onSelect={(p, pixelEvent) => {
+                  if (inFlightDirectToPick && livePos) {
+                    activateDirectToRoute(p);
+                    return;
+                  }
+                  if (inFlightMarkPick) {
+                    setPendingMarkerCoords({ lat: p.lat, lon: p.lon, addToRoute: true });
+                    setFpOpen(true);
+                    setInFlightMarkPick(false);
+                    return;
+                  }
                   if (fpPickMode) {
-                    fp.addWaypoint({
-                      ident: "USER",
-                      name: `User ${fp.waypoints.length + 1}`,
-                      lat: p.lat,
-                      lon: p.lon,
-                      type: "user",
-                    });
+                    setPendingMarkerCoords({ lat: p.lat, lon: p.lon, addToRoute: true });
+                    setFpOpen(true);
                     setFpPickMode(false);
                   } else {
                     setSelected(p);
@@ -848,77 +1054,36 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
           {/* ── Map click pin popup (aviation) ── */}
           {mode === "aviation" && mapClickPopup && (
-            <div
-              data-map-popup="true"
-              className="absolute z-[600]"
-              style={{
-                left: mapClickPopup.px,
-                top: mapClickPopup.py,
-                transform: "translate(-50%, calc(-100% - 12px))",
+            <DirectToPanel
+              lat={mapClickPopup.lat}
+              lon={mapClickPopup.lon}
+              px={mapClickPopup.px}
+              py={mapClickPopup.py}
+              originLabel={resolveOrigin()?.label ?? null}
+              briefing={directToBriefing}
+              loading={directToLoading}
+              error={directToError}
+              cruiseAltFt={fp.cruiseAltFt}
+              onActivate={() => activateDirectToRoute({ lat: mapClickPopup.lat, lon: mapClickPopup.lon })}
+              onMarkPoint={() => {
+                setPendingMarkerCoords({
+                  lat: mapClickPopup.lat,
+                  lon: mapClickPopup.lon,
+                  addToRoute: true,
+                });
+                setFpOpen(true);
+                setMapClickPopup(null);
+                setDirectToBriefing(null);
               }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="rounded-lg bg-panel/97 backdrop-blur-md border border-border shadow-2xl p-3 w-[240px] text-xs">
-                {/* Header */}
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-1.5">
-                    <MapPin className="h-3.5 w-3.5 text-aviation" />
-                    <span className="font-semibold text-[11px] uppercase tracking-wider text-aviation">
-                      Selected Point
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => setMapClickPopup(null)}
-                    className="h-5 w-5 flex items-center justify-center rounded hover:bg-secondary text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-                {/* DMS Coordinates */}
-                <div className="font-mono text-[10px] text-muted-foreground mb-2 space-y-0.5 bg-card/60 rounded px-2 py-1.5 border border-border/40">
-                  <div>{toDMS(mapClickPopup.lat, true)}</div>
-                  <div>{toDMS(mapClickPopup.lon, false)}</div>
-                </div>
-                {/* Action buttons */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    onClick={() => {
-                      const deg = Math.floor(Math.abs(mapClickPopup.lat));
-                      const ident = `${deg}${mapClickPopup.lat >= 0 ? "N" : "S"}${Math.floor(Math.abs(mapClickPopup.lon))}${mapClickPopup.lon >= 0 ? "E" : "W"}`;
-                      fp.addWaypoint({
-                        ident,
-                        name: `Direct ${ident}`,
-                        lat: mapClickPopup.lat,
-                        lon: mapClickPopup.lon,
-                        type: "user",
-                      });
-                      setFpOpen(true);
-                      setMapClickPopup(null);
-                    }}
-                    className="h-8 rounded bg-aviation text-slate-900 font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90 transition"
-                  >
-                    <Plane className="h-3 w-3" />
-                    Direct To
-                  </button>
-                  <button
-                    onClick={() => {
-                      setPendingMarkerCoords({ lat: mapClickPopup.lat, lon: mapClickPopup.lon });
-                      setFpOpen(true);
-                      setMapClickPopup(null);
-                    }}
-                    className="h-8 rounded bg-pink-500 text-white font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90 transition"
-                  >
-                    <MapPin className="h-3 w-3" />
-                    Mark Point
-                  </button>
-                </div>
-                <div className="mt-1.5 text-[9px] text-muted-foreground text-center">
-                  Direct To → adds to route · Mark → save waypoint
-                </div>
-              </div>
-              {/* Triangle pointer */}
-              <div className="mx-auto w-0 h-0 border-l-[7px] border-r-[7px] border-t-[7px] border-l-transparent border-r-transparent border-t-border/80" />
-            </div>
+              onClose={() => {
+                setMapClickPopup(null);
+                setDirectToBriefing(null);
+              }}
+              onRequestGps={() => {
+                if (!hasRouteOrigin) setGpsConsentOpen(true);
+                requestGps({ panMap: false });
+              }}
+            />
           )}
 
           {/* Layer legend overlay */}
@@ -1034,7 +1199,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           );
         })()}
 
-        {mode === "aviation" && fpOpen && !flightMode && (
+        {mode === "aviation" && fpOpen && (
           <Suspense fallback={null}>
             <FlightPlanPanel
               fp={fp}
@@ -1045,9 +1210,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 setFpOpen(false);
                 setDismissedProx(new Set());
               }}
-              onClose={() => setFpOpen(false)}
+              onClose={() => {
+                setFpOpen(false);
+                setGpsConsentOpen(false);
+              }}
               onAircraftChange={(params) => setActiveAircraftParams(params)}
-              currentPosition={livePos}
+              currentPosition={livePos ?? userLoc}
+              hasRouteOrigin={hasRouteOrigin}
+              gpsLocating={locating}
+              gpsError={gpsError}
+              gpsApproximate={gpsApproximate}
+              onRequestGps={() => requestGps({ panMap: false })}
               pendingMarkerCoords={pendingMarkerCoords}
               onPendingMarkerConsumed={() => setPendingMarkerCoords(null)}
             />
@@ -1068,9 +1241,20 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 setLiveGs(0);
                 setHudOpen(false);
                 setLiveWx(null);
+                setInFlightDirectToPick(false);
               }}
               hudOpen={hudOpen}
               onHudToggle={() => setHudOpen((v) => !v)}
+              onDirectToPick={() => {
+                setInFlightMarkPick(false);
+                setInFlightDirectToPick((v) => !v);
+              }}
+              onMarkOnMap={() => {
+                setInFlightDirectToPick(false);
+                setInFlightMarkPick((v) => !v);
+              }}
+              inFlightDirectToActive={inFlightDirectToPick}
+              inFlightMarkActive={inFlightMarkPick}
             />
           </Suspense>
         )}
@@ -1090,9 +1274,20 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 setLiveGs(0);
                 setHudOpen(false);
                 setLiveWx(null);
+                setInFlightDirectToPick(false);
               }}
               hudOpen={hudOpen}
               onHudToggle={() => setHudOpen((v) => !v)}
+              onDirectToPick={() => {
+                setInFlightMarkPick(false);
+                setInFlightDirectToPick((v) => !v);
+              }}
+              onMarkOnMap={() => {
+                setInFlightDirectToPick(false);
+                setInFlightMarkPick((v) => !v);
+              }}
+              inFlightDirectToActive={inFlightDirectToPick}
+              inFlightMarkActive={inFlightMarkPick}
             />
           </Suspense>
         )}
@@ -1102,47 +1297,25 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <>
             {/* HUD toggle now lives inside the top-right 3-dot menu */}
 
-            {/* Live wind widget — bottom left, collapsible */}
+            {/* Live weather — bottom left, updates as aircraft moves */}
             <div className="fixed bottom-4 left-3 z-[800] font-mono text-xs">
-              {wxCollapsed ? (
-                <button
-                  onClick={() => setWxCollapsed(false)}
-                  className="h-9 w-9 flex items-center justify-center rounded-full bg-slate-900/95 border border-cyan-500/50 text-cyan-300 hover:text-white shadow-xl transition"
-                  title="Show live wind"
-                >
-                  <Wind className="h-4 w-4" />
-                </button>
-              ) : (
-                <div className="rounded-lg bg-slate-900/95 border border-cyan-500/30 shadow-xl p-2.5 min-w-[170px]">
-                  <div className="flex items-center justify-between mb-1">
-                    <div className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-cyan-400/70">
-                      <Wind className="h-2.5 w-2.5" />
-                      {flightMode === "actual" ? "Live GPS wind" : "Sim position wind"}
-                    </div>
-                    <button onClick={() => setWxCollapsed(true)} className="text-cyan-400/50 hover:text-cyan-300 ml-2">
-                      <EyeOff className="h-3 w-3" />
-                    </button>
-                  </div>
-                  {liveWx ? (
-                    <>
-                      <div className="text-sm font-bold text-cyan-100">
-                        {liveWx.dir}° / {Math.round(liveWx.spd)}kt
-                        {liveWx.gust > liveWx.spd + 5 && (
-                          <span className="text-amber-400 ml-1">G{Math.round(liveWx.gust)}</span>
-                        )}
-                      </div>
-                      <div className="text-[10px] text-cyan-300/70 mt-0.5">
-                        {liveWx.tempC}°C · {liveWx.desc}
-                      </div>
-                      <div className="text-[9px] text-cyan-400/40 mt-0.5">
-                        {new Date(liveWx.fetchedAt).toLocaleTimeString()}
-                      </div>
-                    </>
-                  ) : (
-                    <div className="text-[10px] text-cyan-400/50 italic">Waiting for position…</div>
-                  )}
-                </div>
-              )}
+              <InFlightWeatherPanel
+                collapsed={wxCollapsed}
+                onToggleCollapsed={() => setWxCollapsed((v) => !v)}
+                flightMode={flightMode}
+                liveWx={liveWx}
+                liveWinds={liveWinds}
+                liveCeiling={liveCeiling}
+                cbRisk={liveCbRisk}
+                cruiseAltFt={fp.cruiseAltFt}
+                legWind={activeFlightLeg?.wind ?? null}
+                legLabel={
+                  activeFlightLeg
+                    ? `${activeFlightLeg.from.ident}→${activeFlightLeg.to.ident}`
+                    : undefined
+                }
+                loading={inflightWxLoading}
+              />
             </div>
           </>
         )}

@@ -137,6 +137,10 @@
   color: oklch(0.96 0.005 250) !important;
   border: 1px solid oklch(0.30 0.025 250) !important;
 }
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+  max-width: none !important;
+}
 
 /* Custom marker pulse */
 @keyframes pulse-ring {
