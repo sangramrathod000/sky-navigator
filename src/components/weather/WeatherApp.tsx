@@ -980,16 +980,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         {/* ── Flight HUD overlays — rendered in WeatherApp so z-index is correct ── */}
         {mode === "aviation" && flightMode && (
           <>
-            {/* Toggle button — show when HUD is hidden */}
-            {!hudOpen && (
-              <button
-                onClick={() => setHudOpen(true)}
-                className="fixed top-3 right-3 z-[800] h-9 w-9 flex items-center justify-center rounded-md bg-slate-900/90 border border-cyan-500/50 text-cyan-300 hover:text-white shadow-xl transition"
-                title="Show flight HUD"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            )}
+            {/* HUD toggle now lives inside the top-right 3-dot menu */}
+
 
             {/* Live wind widget — bottom left, collapsible */}
             <div className="fixed bottom-4 left-3 z-[800] font-mono text-xs">
