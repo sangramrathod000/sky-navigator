@@ -870,27 +870,56 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </div>
           </aside>
         )}
-        {mode === "ground" && forecast && !rightOpen && (
-          <button
-            onClick={() => setRightOpen(true)}
-            title="Open forecast"
-            className="absolute top-3 right-3 z-[500] h-9 w-9 flex items-center justify-center rounded-md bg-panel backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
-          >
-            <PanelRightOpen className="h-4 w-4" />
-          </button>
-        )}
+        {/* Unified top-right menu (3-dot) — holds forecast / flight plan / HUD toggle */}
+        {(() => {
+          const showForecast = mode === "ground" && forecast && !rightOpen;
+          const showFlightPlan = mode === "aviation" && !fpOpen && !flightMode;
+          const showHud = mode === "aviation" && !!flightMode && !hudOpen;
+          if (!showForecast && !showFlightPlan && !showHud) return null;
+          return (
+            <div className="absolute top-3 right-3 z-[900] flex flex-col items-end gap-2">
+              <button
+                onClick={() => setTopMenuOpen((v) => !v)}
+                title="Actions"
+                className="h-9 w-9 flex items-center justify-center rounded-md bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+              >
+                {topMenuOpen ? <X className="h-4 w-4" /> : <MoreVertical className="h-4 w-4" />}
+              </button>
+              {topMenuOpen && (
+                <div className="flex flex-col gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-xl p-1.5">
+                  {showFlightPlan && (
+                    <button
+                      onClick={() => { setFpOpen(true); setTopMenuOpen(false); }}
+                      className="h-9 px-3 flex items-center gap-2 rounded-md bg-aviation text-slate-900 text-xs font-semibold hover:opacity-90 transition"
+                    >
+                      <Plane className="h-3.5 w-3.5" />
+                      Flight Plan
+                    </button>
+                  )}
+                  {showHud && (
+                    <button
+                      onClick={() => { setHudOpen(true); setTopMenuOpen(false); }}
+                      className="h-9 px-3 flex items-center gap-2 rounded-md bg-slate-900/90 border border-cyan-500/50 text-cyan-300 hover:text-white text-xs font-semibold transition"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                      Flight HUD
+                    </button>
+                  )}
+                  {showForecast && (
+                    <button
+                      onClick={() => { setRightOpen(true); setTopMenuOpen(false); }}
+                      className="h-9 px-3 flex items-center gap-2 rounded-md bg-secondary text-foreground text-xs font-semibold hover:bg-accent transition"
+                    >
+                      <PanelRightOpen className="h-3.5 w-3.5" />
+                      Forecast
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
-        {/* Flight Plan — aviation mode */}
-        {mode === "aviation" && !fpOpen && !flightMode && (
-          <button
-            onClick={() => setFpOpen(true)}
-            title="Flight plan"
-            className="absolute top-3 right-3 z-[500] h-9 px-3 flex items-center gap-1.5 rounded-md bg-aviation text-slate-900 text-xs font-semibold shadow-lg hover:opacity-90 transition"
-          >
-            <Plane className="h-3.5 w-3.5" />
-            Flight Plan
-          </button>
-        )}
         {mode === "aviation" && fpOpen && !flightMode && (
           <Suspense fallback={null}>
             <FlightPlanPanel
