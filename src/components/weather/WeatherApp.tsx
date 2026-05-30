@@ -36,6 +36,9 @@ import {
   PanelRightOpen,
   Menu,
   X,
+  Wind,
+  EyeOff,
+  ChevronRight,
 } from "lucide-react";
 
 const MapShell = lazy(() => import("./MapShell"));
@@ -110,6 +113,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [livePos, setLivePos] = useState<Pt | null>(null);
   const [liveHdg, setLiveHdg] = useState(0);
   const [liveGs, setLiveGs] = useState(0);
+  const [hudOpen, setHudOpen] = useState(false);
+  const [wxCollapsed, setWxCollapsed] = useState(false);
+  const [liveWx, setLiveWx] = useState<{
+    dir: number;
+    spd: number;
+    gust: number;
+    tempC: number;
+    desc: string;
+    fetchedAt: number;
+  } | null>(null);
   const [dismissedProx, setDismissedProx] = useState<Set<string>>(new Set());
   const fetchRouteWinds = useSF(getRouteWinds);
 
@@ -147,6 +160,43 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       .catch(console.error);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fp.waypoints, fp.cruiseAltFt]);
+
+  // Live weather at aircraft position during flight
+  useEffect(() => {
+    if (!flightMode || !livePos) return;
+    const WMO: Record<number, string> = {
+      0: "Clear",
+      1: "Mainly clear",
+      2: "Partly cloudy",
+      3: "Overcast",
+      45: "Fog",
+      51: "Drizzle",
+      61: "Light rain",
+      63: "Rain",
+      65: "Heavy rain",
+      71: "Snow",
+      80: "Showers",
+      95: "Thunderstorm",
+    };
+    fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${livePos.lat.toFixed(4)}&longitude=${livePos.lon.toFixed(4)}&current=temperature_2m,windspeed_10m,winddirection_10m,windgusts_10m,weathercode&wind_speed_unit=kn&timezone=auto`,
+    )
+      .then((r) => r.json())
+      .then((d) => {
+        const c = d.current;
+        setLiveWx({
+          dir: c.winddirection_10m,
+          spd: c.windspeed_10m,
+          gust: c.windgusts_10m,
+          tempC: c.temperature_2m,
+          desc: WMO[c.weathercode] ?? "—",
+          fetchedAt: Date.now(),
+        });
+      })
+      .catch(() => {});
+    // throttle: only refetch when position changes by ~0.1 deg (~10km)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Math.round((livePos?.lat ?? 0) * 10), Math.round((livePos?.lon ?? 0) * 10), flightMode]);
 
   const userKeys = useUserKeys();
 
@@ -816,7 +866,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 setFlightMode(null);
                 setLivePos(null);
                 setLiveGs(0);
+                setHudOpen(false);
+                setLiveWx(null);
               }}
+              hudOpen={hudOpen}
+              onHudToggle={() => setHudOpen((v) => !v)}
             />
           </Suspense>
         )}
@@ -833,9 +887,72 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 setFlightMode(null);
                 setLivePos(null);
                 setLiveGs(0);
+                setHudOpen(false);
+                setLiveWx(null);
               }}
+              hudOpen={hudOpen}
+              onHudToggle={() => setHudOpen((v) => !v)}
             />
           </Suspense>
+        )}
+
+        {/* ── Flight HUD overlays — rendered in WeatherApp so z-index is correct ── */}
+        {mode === "aviation" && flightMode && (
+          <>
+            {/* Toggle button — show when HUD is hidden */}
+            {!hudOpen && (
+              <button
+                onClick={() => setHudOpen(true)}
+                className="fixed top-3 right-3 z-[800] h-9 w-9 flex items-center justify-center rounded-md bg-slate-900/90 border border-cyan-500/50 text-cyan-300 hover:text-white shadow-xl transition"
+                title="Show flight HUD"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            )}
+
+            {/* Live wind widget — bottom left, collapsible */}
+            <div className="fixed bottom-4 left-3 z-[800] font-mono text-xs">
+              {wxCollapsed ? (
+                <button
+                  onClick={() => setWxCollapsed(false)}
+                  className="h-9 w-9 flex items-center justify-center rounded-full bg-slate-900/95 border border-cyan-500/50 text-cyan-300 hover:text-white shadow-xl transition"
+                  title="Show live wind"
+                >
+                  <Wind className="h-4 w-4" />
+                </button>
+              ) : (
+                <div className="rounded-lg bg-slate-900/95 border border-cyan-500/30 shadow-xl p-2.5 min-w-[170px]">
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-cyan-400/70">
+                      <Wind className="h-2.5 w-2.5" />
+                      {flightMode === "actual" ? "Live GPS wind" : "Sim position wind"}
+                    </div>
+                    <button onClick={() => setWxCollapsed(true)} className="text-cyan-400/50 hover:text-cyan-300 ml-2">
+                      <EyeOff className="h-3 w-3" />
+                    </button>
+                  </div>
+                  {liveWx ? (
+                    <>
+                      <div className="text-sm font-bold text-cyan-100">
+                        {liveWx.dir}° / {Math.round(liveWx.spd)}kt
+                        {liveWx.gust > liveWx.spd + 5 && (
+                          <span className="text-amber-400 ml-1">G{Math.round(liveWx.gust)}</span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-cyan-300/70 mt-0.5">
+                        {liveWx.tempC}°C · {liveWx.desc}
+                      </div>
+                      <div className="text-[9px] text-cyan-400/40 mt-0.5">
+                        {new Date(liveWx.fetchedAt).toLocaleTimeString()}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-[10px] text-cyan-400/50 italic">Waiting for position…</div>
+                  )}
+                </div>
+              )}
+            </div>
+          </>
         )}
       </main>
     </div>
