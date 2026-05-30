@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { X, Plane } from "lucide-react";
+import { X, Plane, EyeOff } from "lucide-react";
 import { haversineNm, initialBearing, formatHM, type Pt } from "@/lib/weather/flightMath";
 import type { UseFlightPlan } from "@/lib/weather/flightPlan";
 
@@ -8,12 +8,12 @@ interface Props {
   fp: UseFlightPlan;
   onPosition: (p: Pt | null, headingDeg: number, gsKts: number) => void;
   onExit: () => void;
+  /** Controlled from WeatherApp — panel visibility */
   hudOpen?: boolean;
   onHudToggle?: () => void;
 }
 
 export default function ActualFlightHUD({ fp, onPosition, onExit, hudOpen = false, onHudToggle }: Props) {
-  // Use props for panel open state (controlled by WeatherApp)
   const { legs, waypoints, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
   const aircraft = (() => {
     if (typeof window === "undefined") return fpAircraft;
@@ -27,6 +27,7 @@ export default function ActualFlightHUD({ fp, onPosition, onExit, hudOpen = fals
     } catch {}
     return fpAircraft;
   })();
+
   const [pos, setPos] = useState<Pt | null>(null);
   const [hdg, setHdg] = useState(0);
   const [gsKts, setGsKts] = useState(0);
@@ -44,9 +45,7 @@ export default function ActualFlightHUD({ fp, onPosition, onExit, hudOpen = fals
         const np: Pt = { lat: g.coords.latitude, lon: g.coords.longitude };
         setPos(np);
         if (g.coords.altitude != null) setAltFt(g.coords.altitude * 3.281);
-        // GPS speed (m/s) → kt
         let speed = g.coords.speed != null ? g.coords.speed * 1.9438 : NaN;
-        // Heading from GPS or derive from last fix
         let heading = g.coords.heading != null && !isNaN(g.coords.heading) ? g.coords.heading : NaN;
         const last = lastRef.current;
         if (last) {
@@ -71,7 +70,7 @@ export default function ActualFlightHUD({ fp, onPosition, onExit, hudOpen = fals
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pos?.lat, pos?.lon, hdg, gsKts]);
 
-  // Nearest upcoming waypoint along plan
+  // Nearest upcoming waypoint
   let nextWp = waypoints[0] ?? null;
   let nextDistNm = 0;
   let nextBrg = 0;
@@ -90,22 +89,38 @@ export default function ActualFlightHUD({ fp, onPosition, onExit, hudOpen = fals
     }
   }
   const nextEteH = gsKts > 1 ? nextDistNm / gsKts : NaN;
-
-  // Determine which leg we are on (closest upcoming)
   const legIdx = Math.max(0, waypoints.findIndex((w) => w === nextWp) - 1);
   const curLeg = legs[legIdx];
 
+  // Panel hidden — render nothing (WeatherApp shows the toggle button)
+  if (!hudOpen) return null;
+
   return (
     <aside className="w-[340px] shrink-0 border-l border-border bg-gradient-to-b from-emerald-950 to-slate-900 p-3 overflow-y-auto panel-scroll relative text-xs text-emerald-100">
-      <button
-        onClick={onExit}
-        className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-slate-800 text-emerald-300 hover:text-white z-10"
-      >
-        <X className="h-4 w-4" />
-      </button>
-      <div className="flex items-center gap-2 mb-3">
-        <Plane className="h-4 w-4 text-emerald-300 animate-pulse" />
-        <h2 className="font-semibold uppercase tracking-widest text-emerald-200">Live GPS Flight</h2>
+      {/* Header with hide + exit */}
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2">
+          <Plane className="h-4 w-4 text-emerald-300 animate-pulse" />
+          <h2 className="font-semibold uppercase tracking-widest text-emerald-200">Live GPS Flight</h2>
+        </div>
+        <div className="flex items-center gap-1">
+          {/* Hide panel — flight continues */}
+          <button
+            onClick={() => onHudToggle?.()}
+            title="Hide panel (flight continues)"
+            className="h-7 w-7 flex items-center justify-center rounded-md bg-slate-800 text-emerald-300 hover:text-white"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+          </button>
+          {/* End flight */}
+          <button
+            onClick={onExit}
+            title="End flight"
+            className="h-7 w-7 flex items-center justify-center rounded-md bg-rose-900/60 text-rose-300 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -136,7 +151,7 @@ export default function ActualFlightHUD({ fp, onPosition, onExit, hudOpen = fals
             <span>
               {Math.round(curLeg.wind.dirFromTrue)}° / {Math.round(curLeg.wind.speedKts)}kt
             </span>
-            <span className={curLeg.crosswindKts > aircraft.maxCrosswindKts ? "text-severe" : ""}>
+            <span className={curLeg.crosswindKts > aircraft.maxCrosswindKts ? "text-red-400" : ""}>
               XW {Math.round(curLeg.crosswindKts)}kt
             </span>
           </div>

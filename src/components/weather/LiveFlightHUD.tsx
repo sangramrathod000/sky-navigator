@@ -1,40 +1,37 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Pause, Play, RotateCcw, X } from "lucide-react";
+import { Pause, Play, RotateCcw, X, EyeOff } from "lucide-react";
 import { haversineNm, initialBearing, interpolate, formatHM, type Pt } from "@/lib/weather/flightMath";
 import type { UseFlightPlan, ComputedLeg } from "@/lib/weather/flightPlan";
-import type { Aircraft } from "@/lib/weather/aircraft";
 
 interface Props {
   fp: UseFlightPlan;
   onPosition: (p: Pt | null, headingDeg: number) => void;
   onExit: () => void;
+  /** Controlled from WeatherApp */
   hudOpen?: boolean;
   onHudToggle?: () => void;
 }
 
 export default function LiveFlightHUD({ fp, onPosition, onExit, hudOpen = false, onHudToggle }: Props) {
-  // Use props for panel open state (controlled by WeatherApp)
   const { legs, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
-  // Read selected aircraft from localStorage (written by FlightPlanPanel on every selection change)
   const aircraft = (() => {
     if (typeof window === "undefined") return fpAircraft;
     try {
       const id = localStorage.getItem("skyNav_activeAircraftId");
       const customs: any[] = JSON.parse(localStorage.getItem("skyNavigator_customAircraft") || "[]");
       const overrides: Record<string, any> = JSON.parse(localStorage.getItem("skyNav_aircraftOverrides") || "{}");
-      // check custom list first
       const custom = customs.find((c: any) => c.id === id);
       if (custom) return { ...custom, ...(overrides[custom.id] ?? {}) };
-      // fallback to fpAircraft with overrides applied
       if (id && overrides[id]) return { ...fpAircraft, ...overrides[id] };
     } catch {}
     return fpAircraft;
   })();
+
   const [legIdx, setLegIdx] = useState(0);
-  const [legFrac, setLegFrac] = useState(0); // 0..1 along current leg
+  const [legFrac, setLegFrac] = useState(0);
   const [running, setRunning] = useState(true);
-  const [speedMult, setSpeedMult] = useState(60); // simulated time multiplier
+  const [speedMult, setSpeedMult] = useState(60);
   const lastTickRef = useRef<number>(0);
   const rafRef = useRef<number | null>(null);
 
@@ -46,33 +43,29 @@ export default function LiveFlightHUD({ fp, onPosition, onExit, hudOpen = false,
     }
     const tick = (now: number) => {
       if (!lastTickRef.current) lastTickRef.current = now;
-      const dtSec = (now - lastTickRef.current) / 1000;
+      const dtHours = (((now - lastTickRef.current) / 1000) * speedMult) / 3600;
       lastTickRef.current = now;
-      // simulated hours elapsed this frame
-      const dtHours = (dtSec * speedMult) / 3600;
       setLegIdx((curIdx) => {
         setLegFrac((curFrac) => {
-          let idx = curIdx;
-          let frac = curFrac;
-          let remaining = dtHours;
+          let idx = curIdx,
+            frac = curFrac,
+            remaining = dtHours;
           while (remaining > 0 && idx < legs.length) {
             const leg = legs[idx];
-            const legHoursLeft = leg.eteHours * (1 - frac);
-            if (remaining < legHoursLeft) {
+            const left = leg.eteHours * (1 - frac);
+            if (remaining < left) {
               frac += remaining / leg.eteHours;
               remaining = 0;
             } else {
-              remaining -= legHoursLeft;
-              idx += 1;
+              remaining -= left;
+              idx++;
               frac = 0;
             }
           }
           if (idx >= legs.length) {
-            // flight complete
             setRunning(false);
             return 1;
           }
-          // schedule next idx
           if (idx !== curIdx) queueMicrotask(() => setLegIdx(idx));
           return frac;
         });
@@ -86,30 +79,29 @@ export default function LiveFlightHUD({ fp, onPosition, onExit, hudOpen = false,
     };
   }, [running, speedMult, legs]);
 
-  // Compute current position and report up
   const safeIdx = Math.min(legIdx, Math.max(0, legs.length - 1));
   const curLeg: ComputedLeg | undefined = legs[safeIdx];
-  let pos: Pt | null = null;
-  let heading = 0;
-  let distRemainingLeg = 0;
+  let pos: Pt | null = null,
+    heading = 0,
+    distRemainingLeg = 0;
   if (curLeg) {
     pos = interpolate(curLeg.from, curLeg.to, Math.min(1, legFrac));
     heading = initialBearing(pos, curLeg.to);
     distRemainingLeg = curLeg.distanceNm * (1 - legFrac);
   }
+
   useEffect(() => {
     onPosition(pos, heading);
     return () => onPosition(null, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pos?.lat, pos?.lon, heading]);
 
-  // Elapsed and remaining
   const elapsedH =
     legs.slice(0, safeIdx).reduce((s, l) => s + l.eteHours, 0) + (curLeg ? curLeg.eteHours * legFrac : 0);
   const remainingH = Math.max(0, totals.eteH - elapsedH);
   const fuelUsed = legs.slice(0, safeIdx).reduce((s, l) => s + l.fuelGal, 0) + (curLeg ? curLeg.fuelGal * legFrac : 0);
   const fuelRemaining = Math.max(0, aircraft.fuelCapacityGal - fuelUsed);
-  const oatC = curLeg?.wind?.tempC ?? estimateOAT(cruiseAltFt);
+  const oatC = (curLeg?.wind as any)?.tempC ?? 15 - (cruiseAltFt / 1000) * 1.98;
 
   const reset = () => {
     setLegIdx(0);
@@ -117,17 +109,33 @@ export default function LiveFlightHUD({ fp, onPosition, onExit, hudOpen = false,
     setRunning(false);
   };
 
+  // Panel hidden — render nothing (WeatherApp shows the toggle button)
+  if (!hudOpen) return null;
+
   return (
     <aside className="w-[340px] shrink-0 border-l border-border bg-gradient-to-b from-slate-950 to-slate-900 p-3 overflow-y-auto panel-scroll relative text-xs text-cyan-100">
-      <button
-        onClick={onExit}
-        className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-slate-800 text-cyan-300 hover:text-white z-10"
-      >
-        <X className="h-4 w-4" />
-      </button>
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-aviation animate-pulse">●</span>
-        <h2 className="font-semibold uppercase tracking-widest text-cyan-200">Live Flight HUD</h2>
+      {/* Header with hide + exit */}
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2">
+          <span className="text-aviation animate-pulse">●</span>
+          <h2 className="font-semibold uppercase tracking-widest text-cyan-200">Live Flight HUD</h2>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => onHudToggle?.()}
+            title="Hide panel (sim continues)"
+            className="h-7 w-7 flex items-center justify-center rounded-md bg-slate-800 text-cyan-300 hover:text-white"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={onExit}
+            title="End simulation"
+            className="h-7 w-7 flex items-center justify-center rounded-md bg-rose-900/60 text-rose-300 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 mb-3">
@@ -135,17 +143,15 @@ export default function LiveFlightHUD({ fp, onPosition, onExit, hudOpen = false,
         <div className="font-semibold text-sm">{aircraft.name}</div>
       </div>
 
-      {/* Primary flight readout */}
       <div className="grid grid-cols-2 gap-2 mb-3 font-num">
         <HudStat label="GS" value={`${Math.round(curLeg?.groundSpeedKts ?? aircraft.cruiseKts)}`} unit="kt" />
         <HudStat label="TAS" value={`${aircraft.cruiseKts}`} unit="kt" />
         <HudStat label="ALT" value={cruiseAltFt.toLocaleString()} unit="ft" />
         <HudStat label="HDG" value={`${Math.round(heading)}°`} />
         <HudStat label="OAT" value={`${Math.round(oatC)}°C`} />
-        <HudStat label="VS" value={`0`} unit="fpm" />
+        <HudStat label="VS" value="0" unit="fpm" />
       </div>
 
-      {/* Wind / cross */}
       {curLeg?.wind && (
         <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 mb-3 font-num">
           <div className="text-[10px] uppercase tracking-wider text-cyan-400/70 mb-1">
@@ -155,7 +161,7 @@ export default function LiveFlightHUD({ fp, onPosition, onExit, hudOpen = false,
             <span>
               {Math.round(curLeg.wind.dirFromTrue)}° / {Math.round(curLeg.wind.speedKts)}kt
             </span>
-            <span className={curLeg.crosswindKts > aircraft.maxCrosswindKts ? "text-severe" : ""}>
+            <span className={curLeg.crosswindKts > aircraft.maxCrosswindKts ? "text-red-400" : ""}>
               XW {Math.round(curLeg.crosswindKts)}kt
             </span>
           </div>
@@ -167,7 +173,6 @@ export default function LiveFlightHUD({ fp, onPosition, onExit, hudOpen = false,
         </div>
       )}
 
-      {/* Progress */}
       <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 mb-3 font-num">
         <div className="text-[10px] uppercase tracking-wider text-cyan-400/70 mb-2">Progress</div>
         {curLeg && (
@@ -216,7 +221,6 @@ export default function LiveFlightHUD({ fp, onPosition, onExit, hudOpen = false,
         </div>
       </div>
 
-      {/* Sim controls */}
       <div className="rounded-lg bg-slate-900/70 border border-cyan-500/30 p-3 font-num">
         <div className="text-[10px] uppercase tracking-wider text-cyan-400/70 mb-2">Simulation</div>
         <div className="flex gap-1.5 mb-2">
@@ -271,10 +275,5 @@ function HudStat({ label, value, unit }: { label: string; value: string; unit?: 
   );
 }
 
-// ISA: temp decreases ~1.98°C per 1000ft from 15°C at sea level
-function estimateOAT(altFt: number): number {
-  return 15 - (altFt / 1000) * 1.98;
-}
-
-// reference to keep haversine usage available if needed later
 void haversineNm;
+void initialBearing;
