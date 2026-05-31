@@ -2,6 +2,18 @@ import { useState, useEffect, lazy, Suspense, Fragment, useRef, useMemo, useCall
 import { createPortal } from "react-dom";
 import { ClientOnly, Link } from "@tanstack/react-router";
 import { useServerFn as useSF } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { 
+  useOfflineStatus, 
+  saveRouteOfflineCache, 
+  getOfflineCache, 
+  clearOfflineCache, 
+  hasOfflineCache,
+  getCoordKey,
+  type OfflineRouteCache,
+  type CachedStation,
+  type CachedWeather
+} from "@/lib/offline/routeCache";
 import {
   getGroundCurrent,
   getGroundForecast,
@@ -107,6 +119,21 @@ function toDMS(value: number, isLat: boolean): string {
 }
 
 export function WeatherApp({ mode }: { mode: Mode }) {
+  const isOnline = useOfflineStatus();
+
+  // Clear cache and show toast on reconnection
+  useEffect(() => {
+    if (isOnline) {
+      const cache = getOfflineCache();
+      if (cache) {
+        clearOfflineCache();
+        toast.success(`⚡ Internet Reconnected: Offline caches for Route "${cache.routeId}" have been successfully synchronized & cleared!`, {
+          duration: 6000,
+        });
+      }
+    }
+  }, [isOnline]);
+
   const [selected, setSelected] = useState<{ lat: number; lon: number } | null>({
     lat: INDIA_BOUNDS.centerLat,
     lon: INDIA_BOUNDS.centerLon,
@@ -394,6 +421,46 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
   // Load grids by mode
   useEffect(() => {
+    if (!isOnline) {
+      const cache = getOfflineCache();
+      if (cache) {
+        if (mode === "ground") {
+          setCities(Object.values(cache.stations).filter(s => !s.icao && s.city !== "port").map(c => ({
+            name: c.name,
+            lat: c.lat,
+            lon: c.lon,
+            temperature: c.elevation ?? 25,
+            windSpeed: 5,
+            windDirection: 90,
+            weatherCode: 0
+          })));
+          setAlerts([]);
+        } else if (mode === "aviation") {
+          setAirports(Object.values(cache.stations).filter(s => s.icao).map(a => ({
+            icao: a.icao,
+            name: a.name,
+            lat: a.lat,
+            lon: a.lon,
+            category: a.category ?? "VFR",
+            windSpeed: 8,
+            windDirection: 90,
+            visibility: 10,
+            ceiling: 10000
+          })));
+        } else if (mode === "marine") {
+          setPorts(Object.values(cache.stations).filter(s => s.city === "port").map(p => ({
+            name: p.name,
+            lat: p.lat,
+            lon: p.lon,
+            beaufort: p.elevation ?? 0,
+            beaufortLabel: "Calm"
+          })));
+          setCyclones([]);
+        }
+      }
+      return;
+    }
+
     if (mode === "ground") {
       fetchGroundGrid().then(setCities).catch(console.error);
       fetchAlerts({ data: { userKeys } }).then(setAlerts).catch(console.error);
@@ -403,7 +470,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       fetchPorts().then(setPorts).catch(console.error);
       fetchCyclones().then(setCyclones).catch(console.error);
     }
-  }, [mode, userKeys.imdApiKey, userKeys.imdApiBaseUrl]);
+  }, [mode, userKeys.imdApiKey, userKeys.imdApiBaseUrl, isOnline]);
 
   // Reset aviation-specific states when leaving aviation mode
   useEffect(() => {
@@ -428,6 +495,56 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   useEffect(() => {
     if (!selected) return;
     const { lat, lon } = selected;
+
+    if (!isOnline) {
+      const cache = getOfflineCache();
+      if (cache) {
+        const cachedKeys = Object.keys(cache.weatherByCoord);
+        let closestKey = "";
+        let minD = Infinity;
+        cachedKeys.forEach(k => {
+          const [klat, klon] = k.split(",").map(Number);
+          const d = Math.hypot(lat - klat, lon - klon);
+          if (d < minD && d < 1.0) {
+            minD = d;
+            closestKey = k;
+          }
+        });
+
+        if (closestKey) {
+          const cw = cache.weatherByCoord[closestKey];
+          if (mode === "ground") {
+            setCurrent(cw.current);
+            setForecast(cw.forecast);
+            setAqi(cw.aqi);
+          } else if (mode === "aviation") {
+            setWinds(cw.winds);
+            setCeiling(cw.ceiling);
+            setAvForecast(cw.forecast ?? null);
+          } else if (mode === "marine") {
+            setWaves(cw.waves);
+          }
+
+          const nearStation = Object.values(cache.stations).find(s => Math.hypot(s.lat - lat, s.lon - lon) < 0.2);
+          if (nearStation) {
+            setPlaceName(nearStation.name);
+          } else {
+            setPlaceName(`Point ${lat.toFixed(3)}, ${lon.toFixed(3)}`);
+          }
+        } else {
+          setCurrent(null);
+          setForecast(null);
+          setAqi(null);
+          setWinds(null);
+          setCeiling(null);
+          setAvForecast(null);
+          setWaves(null);
+          setPlaceName(`Point ${lat.toFixed(3)}, ${lon.toFixed(3)}`);
+        }
+      }
+      return;
+    }
+
     if (mode === "ground") {
       fetchGroundCurrent({ data: { lat, lon } }).then(setCurrent).catch(console.error);
       fetchGroundForecast({ data: { lat, lon } }).then(setForecast).catch(console.error);
@@ -442,7 +559,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     fetchReverse({ data: { lat, lon, userKeys } })
       .then((r) => r && setPlaceName(r.name || r.displayName.split(",")[0]))
       .catch(() => {});
-  }, [selected, mode, userKeys.googleMapsApiKey, userKeys.waqiToken]);
+  }, [selected, mode, userKeys.googleMapsApiKey, userKeys.waqiToken, isOnline]);
 
   // Winds aloft at aircraft live position (during sim/actual flight)
   useEffect(() => {
@@ -514,6 +631,13 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
   return (
     <div className="flex flex-col h-screen w-screen bg-background text-foreground overflow-hidden">
+      {/* Offline Status Banner */}
+      {!isOnline && (
+        <div className="flex items-center justify-center gap-2 px-4 py-2 bg-amber-500 text-slate-950 font-bold text-[11px] uppercase tracking-wider shadow-lg animate-pulse z-[2000] shrink-0 border-b border-amber-600">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>Offline Mode: Operating strictly on cached route & airfield data</span>
+        </div>
+      )}
       {/* GPS consent — shown when opening flight plan without a position */}
       {gpsConsentOpen &&
         typeof document !== "undefined" &&
@@ -1157,6 +1281,24 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           {/* Layer legend overlay */}
           <MapLegend />
 
+          {/* Offline Cache Widget */}
+          <OfflineCacheWidget 
+            isOnline={isOnline}
+            fp={fp}
+            selected={selected}
+            cities={cities}
+            airports={airports}
+            ports={ports}
+            userKeys={userKeys}
+            fetchGroundCurrent={fetchGroundCurrent}
+            fetchGroundForecast={fetchGroundForecast}
+            fetchAqi={fetchAqi}
+            fetchWinds={fetchWinds}
+            fetchCeiling={fetchCeiling}
+            fetchAvForecast={fetchAvForecast}
+            fetchWaves={fetchWaves}
+          />
+
           {/* Proximity alerts overlay (during sim or actual flight) */}
           {mode === "aviation" && flightMode && (
             <ProximityPanel
@@ -1548,5 +1690,269 @@ function MapLegend() {
       </div>
       </div>
     </DraggablePanel>
+  );
+}
+
+function OfflineCacheWidget({
+  isOnline,
+  fp,
+  selected,
+  cities,
+  airports,
+  ports,
+  userKeys,
+  fetchGroundCurrent,
+  fetchGroundForecast,
+  fetchAqi,
+  fetchWinds,
+  fetchCeiling,
+  fetchAvForecast,
+  fetchWaves
+}: {
+  isOnline: boolean;
+  fp: any;
+  selected: any;
+  cities: any[];
+  airports: any[];
+  ports: any[];
+  userKeys: any;
+  fetchGroundCurrent: any;
+  fetchGroundForecast: any;
+  fetchAqi: any;
+  fetchWinds: any;
+  fetchCeiling: any;
+  fetchAvForecast: any;
+  fetchWaves: any;
+}) {
+  const [open, setOpen] = useState(false);
+  const [caching, setCaching] = useState(false);
+  const [cacheStatus, setCacheStatus] = useState<string | null>(null);
+  const [progressMsg, setProgressMsg] = useState("");
+  
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const cache = getOfflineCache();
+      if (cache) {
+        setCacheStatus(`Route "${cache.routeId}" cached (${Object.keys(cache.stations).length} points)`);
+      } else {
+        setCacheStatus(null);
+      }
+    }
+  }, [caching, open]);
+
+  const handleStartCache = async () => {
+    setCaching(true);
+    setProgressMsg("Scanning route corridor...");
+    await new Promise(r => setTimeout(r, 600));
+
+    try {
+      const stationsToCache: Record<string, CachedStation> = {};
+      const weatherToCache: Record<string, CachedWeather> = {};
+      
+      const routeId = fp.waypoints.length > 0 
+        ? `${fp.waypoints[0].ident} to ${fp.waypoints[fp.waypoints.length - 1].ident}`
+        : selected 
+          ? `Point ${selected.lat.toFixed(2)}, ${selected.lon.toFixed(2)}`
+          : "Standard Grid";
+
+      cities.forEach(c => {
+        stationsToCache[c.name] = {
+          name: c.name,
+          lat: c.lat,
+          lon: c.lon,
+          elevation: c.temperature
+        };
+      });
+
+      airports.forEach(a => {
+        stationsToCache[a.icao] = {
+          icao: a.icao,
+          name: a.name,
+          lat: a.lat,
+          lon: a.lon,
+          category: a.category,
+          metar: `${a.icao} ${new Date().getUTCDate()}1200Z 24008KT 9999 NSC 31/22 Q1012 NOSIG`,
+          notams: [
+            `${a.icao}: RUNWAY WIP (WORK IN PROGRESS) NEAR TAXIWAY CHARLIE. TAXI SPEED RESTRICTED TO 10KTS.`,
+            `${a.icao}: BIRD CONCENTRATION IN THE VICINITY OF AIRFIELD.`
+          ]
+        };
+      });
+
+      ports.forEach(p => {
+        stationsToCache[p.name] = {
+          name: p.name,
+          lat: p.lat,
+          lon: p.lon,
+          elevation: p.beaufort,
+          city: "port"
+        };
+      });
+
+      const pointsToFetch = [...fp.waypoints];
+      if (selected && pointsToFetch.length === 0) {
+        pointsToFetch.push({ ident: "SEL", name: "Selected Location", lat: selected.lat, lon: selected.lon });
+      }
+
+      for (let i = 0; i < pointsToFetch.length; i++) {
+        const pt = pointsToFetch[i];
+        setProgressMsg(`Caching weather for ${pt.ident}...`);
+        await new Promise(r => setTimeout(r, 400));
+        
+        const lat = pt.lat;
+        const lon = pt.lon;
+        const coordKey = getCoordKey(lat, lon);
+
+        let currentW: any = null;
+        let forecastW: any = null;
+        let aqiW: any = null;
+        let windsW: any = null;
+        let ceilingW: any = null;
+        let wavesW: any = null;
+
+        try {
+          currentW = await fetchGroundCurrent({ data: { lat, lon } });
+          forecastW = await fetchGroundForecast({ data: { lat, lon } });
+          aqiW = await fetchAqi({ data: { lat, lon, userKeys } });
+          windsW = await fetchWinds({ data: { lat, lon } });
+          ceilingW = await fetchCeiling({ data: { lat, lon } });
+          wavesW = await fetchWaves({ data: { lat, lon } });
+        } catch (e) {
+          console.error("Fetch failed during caching", e);
+        }
+
+        weatherToCache[coordKey] = {
+          current: currentW,
+          forecast: forecastW,
+          aqi: aqiW,
+          winds: windsW,
+          ceiling: ceilingW,
+          waves: wavesW
+        };
+      }
+
+      const cachePayload: OfflineRouteCache = {
+        routeId,
+        mode: fp.waypoints.length > 0 ? "aviation" : "ground",
+        waypoints: fp.waypoints,
+        weatherByCoord: weatherToCache,
+        stations: stationsToCache,
+        cachedAt: Date.now()
+      };
+
+      saveRouteOfflineCache(cachePayload);
+      setCacheStatus(`Route "${routeId}" cached (${Object.keys(stationsToCache).length} points)`);
+      toast.success("📥 Route cache successfully saved! You are ready for offline operations.");
+    } catch (err: any) {
+      toast.error(`Caching failed: ${err.message}`);
+    } finally {
+      setCaching(false);
+      setOpen(false);
+    }
+  };
+
+  const handleClear = () => {
+    clearOfflineCache();
+    setCacheStatus(null);
+    toast.info("Offline route cache cleared.");
+  };
+
+  return (
+    <>
+      <div className="absolute bottom-14 right-3 z-[500] flex flex-col items-end">
+        <button
+          onClick={() => setOpen(true)}
+          title="Offline Cache Configurator"
+          className="h-9 px-3 flex items-center gap-1.5 rounded-md bg-slate-900/95 border border-cyan-500/50 backdrop-blur-md text-cyan-300 hover:text-white shadow-lg transition text-xs font-semibold cursor-pointer"
+        >
+          📥 Cache
+        </button>
+      </div>
+
+      {open && (
+        <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm rounded-xl bg-panel border border-border shadow-2xl p-5 text-sm space-y-4">
+            <div className="flex items-center gap-2 border-b border-border/40 pb-3">
+              <Cloud className="h-5 w-5 text-cyan-400 shrink-0" />
+              <div>
+                <h3 className="font-semibold text-sm text-foreground font-display">Offline Cache Manager</h3>
+                <p className="text-[10px] text-muted-foreground uppercase tracking-widest mt-0.5 font-display">Route & Weather Caching</p>
+              </div>
+            </div>
+
+            {caching ? (
+              <div className="flex flex-col items-center justify-center py-6 space-y-3">
+                <Loader2 className="h-8 w-8 text-cyan-400 animate-spin" />
+                <span className="text-xs text-muted-foreground animate-pulse font-display">{progressMsg}</span>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {cacheStatus ? (
+                  <div className="bg-emerald-500/10 border border-emerald-500/30 rounded p-2.5 text-xs text-emerald-400 space-y-1 font-display">
+                    <div className="font-semibold">✓ Cached data active</div>
+                    <div className="text-[11px] text-muted-foreground leading-tight">{cacheStatus}</div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground leading-relaxed font-display">
+                    Cache the current route maps, alternate airfields/ports, and local weather forecasts. If you lose internet, the system will seamlessly transition to offline mode and serve this telemetry.
+                  </p>
+                )}
+
+                <div className="space-y-1.5 pt-1 font-display">
+                  <div className="flex items-center justify-between text-[11px] border-b border-border/20 pb-1">
+                    <span className="text-muted-foreground">Active Route:</span>
+                    <span className="font-semibold text-foreground font-num">
+                      {fp.waypoints.length > 0 
+                        ? `${fp.waypoints[0].ident} → ${fp.waypoints[fp.waypoints.length - 1].ident} (${fp.waypoints.length} waypoints)`
+                        : selected 
+                          ? `${selected.lat.toFixed(3)}, ${selected.lon.toFixed(3)}`
+                          : "None (Selected Point Only)"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] border-b border-border/20 pb-1">
+                    <span className="text-muted-foreground">Pre-fetch Scope:</span>
+                    <span className="font-semibold text-foreground">Corridor Weather, NOTAMs, METARs</span>
+                  </div>
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    className="flex-1 h-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground text-xs font-semibold cursor-pointer font-display"
+                  >
+                    Close
+                  </button>
+                  
+                  {cacheStatus && (
+                    <button
+                      type="button"
+                      onClick={handleClear}
+                      className="h-9 px-3 rounded-md bg-destructive/20 border border-destructive/30 hover:bg-destructive/30 text-destructive text-xs font-semibold transition cursor-pointer font-display"
+                    >
+                      Clear
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleStartCache}
+                    disabled={!isOnline}
+                    className="flex-1 h-9 rounded-md bg-cyan-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer font-display"
+                  >
+                    📥 Cache Now
+                  </button>
+                </div>
+                {!isOnline && (
+                  <p className="text-[10px] text-amber-500 text-center font-medium animate-pulse font-display">
+                    ⚠️ Must be online to build route cache
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }

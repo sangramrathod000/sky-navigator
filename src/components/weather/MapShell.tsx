@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { getMetar } from "@/lib/weather/aviation.functions";
 import { AlertTriangle, Info, Calendar, Navigation, Compass } from "lucide-react";
 import { MapLibreTileLayer } from "./MapLibreTileLayer";
+import { getOfflineCache } from "@/lib/offline/routeCache";
 import {
   getMapStyleById,
   resolveMapStyleUrl,
@@ -184,6 +185,18 @@ function AirportMarker({
     setLoading(true);
 
     const loadData = async () => {
+      if (typeof window !== "undefined" && !window.navigator.onLine) {
+        const cache = getOfflineCache();
+        const cachedStation = cache?.stations[a.icao];
+        if (cachedStation) {
+          setMetar(cachedStation.metar ?? "Cached METAR: Offline");
+          setNotams(cachedStation.notams ?? ["Offline: No cached NOTAMs"]);
+          setWarnings(cachedStation.warnings ?? ["Offline Mode"]);
+          setLoading(false);
+          return;
+        }
+      }
+
       try {
         const metarData = await fetchMetar({ data: { icao: a.icao } });
         if (!active) return;
