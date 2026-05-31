@@ -187,7 +187,7 @@ export default function WeatherLayerPanel({
     return (
       <button
         onClick={() => setCollapsed(false)}
-        className="absolute left-3 bottom-10 z-[1000] flex items-center gap-1.5 px-3 h-9 rounded-xl
+        className="absolute left-3 bottom-0 z-[1000] flex items-center gap-1.5 px-3 h-9 rounded-xl
                    bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold
                    text-muted-foreground hover:text-foreground transition"
         style={{ pointerEvents: "all" }}
