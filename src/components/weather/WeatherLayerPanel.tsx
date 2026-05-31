@@ -215,7 +215,7 @@ export default function WeatherLayerPanel({
       )}
 
       <div
-        className="absolute left-3 bottom-10 z-[1000] w-56 rounded-xl border border-border
+        className="absolute left-3 bottom-0 z-[1000] w-56 rounded-xl border border-border
                    bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
         style={{ pointerEvents: "all" }}
       >
