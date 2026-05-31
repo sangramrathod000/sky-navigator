@@ -178,7 +178,7 @@ export default function MapShell({
       attributionControl={true}
     >
       {activeStyle.kind === "vector" ? (
-        <MapLibreTileLayer key={activeStyle.id} url={activeUrl} attribution={activeStyle.attribution} />
+        <MapLibreTileLayer key={activeStyle.id} url={activeUrl} attribution={activeStyle.attribution} style={activeUrl} />
       ) : (
         <TileLayer
           key={activeStyle.id}
