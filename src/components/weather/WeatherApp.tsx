@@ -1003,7 +1003,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   <button
                     onClick={() => setWindsCollapsed(false)}
                     title={flying ? "Show winds at aircraft" : "Show point info"}
-                    className="absolute bottom-3 left-3 z-[500] h-9 w-9 flex items-center justify-center rounded-full bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+                    className="absolute left-3 bottom-10 z-[1000] gap-1.5 h-9 rounded-xl bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition px-[15px] flex-col flex items-end justify-center"
                   >
                     <Wind className="h-4 w-4" />
                   </button>
