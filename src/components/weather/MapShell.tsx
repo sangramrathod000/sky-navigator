@@ -522,7 +522,7 @@ export default function MapShell({
       attributionControl={true}
     >
       {activeStyle.kind === "vector" ? (
-        <MapLibreTileLayer key={activeStyle.id} url={activeUrl} style={activeUrl} attribution={activeStyle.attribution} />
+        <MapLibreTileLayer key={activeStyle.id} url={activeUrl} style={activeUrl} attribution={activeStyle.attribution} mode={mode} />
       ) : (
         <TileLayer
           key={activeStyle.id}
@@ -719,7 +719,7 @@ export default function MapShell({
         </Marker>
       )}
 
-      {(routeWaypoints?.length || proximityTargets?.length) && (
+      {mode === "aviation" && (routeWaypoints?.length || proximityTargets?.length) && (
         <RouteLayer
           waypoints={routeWaypoints ?? []}
           currentPosition={livePosition ?? null}

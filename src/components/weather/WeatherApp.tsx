@@ -405,6 +405,25 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     }
   }, [mode, userKeys.imdApiKey, userKeys.imdApiBaseUrl]);
 
+  // Reset aviation-specific states when leaving aviation mode
+  useEffect(() => {
+    if (mode !== "aviation") {
+      setActiveAirportBriefing(null);
+      setFlightMode(null);
+      setLivePos(null);
+      setLiveHdg(0);
+      setLiveGs(0);
+      setHudOpen(false);
+      setFpOpen(false);
+      setParamsOpen(false);
+      setFpPickMode(false);
+      setPendingMarkerCoords(null);
+      setDirectToBriefing(null);
+      setInFlightDirectToPick(false);
+      setInFlightMarkPick(false);
+    }
+  }, [mode]);
+
   // Load point data on selection change
   useEffect(() => {
     if (!selected) return;
