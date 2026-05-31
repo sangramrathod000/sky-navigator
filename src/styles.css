@@ -166,3 +166,20 @@
   border-radius: 3px;
 }
 
+/* Premium Leaflet Tooltip override styling */
+.leaflet-tooltip.custom-tooltip {
+  background: oklch(0.21 0.022 250 / 0.96) !important;
+  color: oklch(0.96 0.005 250) !important;
+  border: 1px solid oklch(0.30 0.025 250) !important;
+  border-radius: 0.75rem !important;
+  box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.5), 0 8px 10px -6px rgb(0 0 0 / 0.5) !important;
+  padding: 0 !important;
+  opacity: 1 !important;
+  font-family: var(--font-display) !important;
+  pointer-events: auto !important; /* Enable mouse hover & scrolling inside the tooltip! */
+}
+.leaflet-tooltip-top.custom-tooltip::before {
+  border-top-color: oklch(0.30 0.025 250) !important;
+}
+
+

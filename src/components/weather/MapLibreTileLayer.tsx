@@ -14,13 +14,13 @@ export interface MapLibreTileLayerProps extends L.MaplibreGLOptions, LayerProps 
   attribution: string;
 }
 
-export const MapLibreTileLayer = createTileLayerComponent<L.MaplibreGL, MapLibreTileLayerProps>(
-  function createTileLayer({ url, attribution, ...options }, context) {
-    const layer = L.maplibreGL({ style: url, attribution, noWrap: true }, withPane(options, context));
+export const MapLibreTileLayer = createTileLayerComponent<any, MapLibreTileLayerProps>(
+  function createTileLayer({ url, attribution, style, ...options }, context) {
+    const layer = (L as any).maplibreGL({ style: url, attribution, noWrap: true, ...withPane(options, context) });
     return createElementObject(layer, context);
   },
   function updateTileLayer(layer, props, prevProps) {
-    updateGridLayer(layer, props, prevProps);
+    updateGridLayer(layer as any, props, prevProps);
     if (props.url != null && props.url !== prevProps.url) {
       layer.getMaplibreMap().setStyle(props.url);
     }

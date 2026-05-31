@@ -46,6 +46,7 @@ import {
   EyeOff,
   ChevronRight,
   MoreVertical,
+  Sliders,
 } from "lucide-react";
 
 const MapShell = lazy(() => import("./MapShell"));
@@ -53,14 +54,17 @@ const WeatherLayerPanel = lazy(() => import("./WeatherLayerPanel"));
 const FlightPlanPanel = lazy(() => import("./FlightPlanPanel"));
 const LiveFlightHUD = lazy(() => import("./LiveFlightHUD"));
 const ActualFlightHUD = lazy(() => import("./ActualFlightHUD"));
+const AirportBriefingPanel = lazy(() => import("./AirportBriefingPanel").then(m => ({ default: m.AirportBriefingPanel })));
 
 import { useFlightPlan } from "@/lib/weather/flightPlan";
+import { DraggablePanel } from "@/components/ui/DraggablePanel";
 import { haversineNm, type Pt } from "@/lib/weather/flightMath";
 import { remainingRouteLegs, cbRiskFromStability } from "@/lib/weather/routeUtils";
 import { getCurrentPositionReliable, isGeolocationSupported } from "@/lib/geolocation";
 import ProximityPanel, { useProximityAlerts } from "./ProximityAlerts";
 import DirectToPanel from "./DirectToPanel";
 import InFlightWeatherPanel from "./InFlightWeatherPanel";
+import { AircraftParametersPanel } from "./AircraftParametersPanel";
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
@@ -123,12 +127,14 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   // Flight planning state
   const fp = useFlightPlan();
   const [fpOpen, setFpOpen] = useState(false);
+  const [paramsOpen, setParamsOpen] = useState(false);
   const [fpPickMode, setFpPickMode] = useState(false);
   const [flightMode, setFlightMode] = useState<"sim" | "actual" | null>(null);
   const [livePos, setLivePos] = useState<Pt | null>(null);
   const [liveHdg, setLiveHdg] = useState(0);
   const [liveGs, setLiveGs] = useState(0);
   const [hudOpen, setHudOpen] = useState(false);
+  const [activeAirportBriefing, setActiveAirportBriefing] = useState<string | null>(null);
   const [wxCollapsed, setWxCollapsed] = useState(false);
   const [windsCollapsed, setWindsCollapsed] = useState(false);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
@@ -179,6 +185,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       n.delete(id);
       return n;
     });
+
+  const selectedBriefingData = useMemo(() => {
+    if (!activeAirportBriefing) return null;
+    return AVIATION_STATIONS.find((s) => s.icao === activeAirportBriefing) || null;
+  }, [activeAirportBriefing]);
 
   const resolveOrigin = (): { lat: number; lon: number; label: string } | null => {
     if (flightMode && livePos) return { lat: livePos.lat, lon: livePos.lon, label: "Aircraft position" };
@@ -967,6 +978,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                     : undefined
                 }
                 onPoiClick={flightMode ? restoreProx : undefined}
+                onSelectAirport={setActiveAirportBriefing}
               />
             </Suspense>
           </ClientOnly>
@@ -1010,7 +1022,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 );
               }
               return (
-                <div className="absolute bottom-3 left-3 z-[500] max-w-[280px] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg p-3 text-xs">
+                <DraggablePanel
+                  id="selected-point-info"
+                  defaultWidth={260}
+                  minWidth={200}
+                  maxWidth={350}
+                  minHeight={100}
+                  maxHeight={400}
+                  className="absolute bottom-3 left-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
+                >
+                  <div className="p-3 flex-1 flex flex-col min-h-0 text-xs">
                   <div className="flex items-center justify-between mb-1.5 gap-2">
                     <span className="font-semibold truncate">
                       {flying ? "✈ " : ""}
@@ -1075,7 +1096,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                       <div>🌡 {waves.sst?.toFixed(1)}°C</div>
                     </div>
                   )}
-                </div>
+                  </div>
+                </DraggablePanel>
               );
             })()}
 
@@ -1185,16 +1207,28 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               {topMenuOpen && (
                 <div className="flex flex-col gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-xl p-1.5">
                   {showFlightPlan && (
-                    <button
-                      onClick={() => {
-                        setFpOpen(true);
-                        setTopMenuOpen(false);
-                      }}
-                      className="h-9 px-3 flex items-center gap-2 rounded-md bg-aviation text-slate-900 text-xs font-semibold hover:opacity-90 transition"
-                    >
-                      <Plane className="h-3.5 w-3.5" />
-                      Flight Plan
-                    </button>
+                    <div className="flex flex-col gap-1 w-full">
+                      <button
+                        onClick={() => {
+                          setFpOpen(true);
+                          setTopMenuOpen(false);
+                        }}
+                        className="h-9 px-3 flex items-center gap-2 rounded-md bg-aviation text-slate-900 text-xs font-semibold hover:opacity-90 transition w-full text-left justify-start"
+                      >
+                        <Plane className="h-3.5 w-3.5" />
+                        Flight Plan
+                      </button>
+                      <button
+                        onClick={() => {
+                          setParamsOpen(true);
+                          setTopMenuOpen(false);
+                        }}
+                        className="h-9 px-3 flex items-center gap-2 rounded-md bg-secondary text-foreground text-xs font-semibold hover:bg-accent transition w-full text-left justify-start"
+                      >
+                        <Sliders className="h-3.5 w-3.5 text-aviation" />
+                        Parameters
+                      </button>
+                    </div>
                   )}
                   {showHud && (
                     <button
@@ -1252,6 +1286,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               onPendingMarkerConsumed={() => setPendingMarkerCoords(null)}
             />
           </Suspense>
+        )}
+        {mode === "aviation" && paramsOpen && (
+          <AircraftParametersPanel onClose={() => setParamsOpen(false)} />
         )}
         {mode === "aviation" && flightMode === "sim" && (
           <Suspense fallback={null}>
@@ -1346,6 +1383,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </div>
           </>
         )}
+        {activeAirportBriefing && selectedBriefingData && (
+          <Suspense fallback={null}>
+            <AirportBriefingPanel
+              icao={activeAirportBriefing}
+              refData={selectedBriefingData}
+              onClose={() => setActiveAirportBriefing(null)}
+            />
+          </Suspense>
+        )}
       </main>
     </div>
   );
@@ -1437,7 +1483,16 @@ function MapLegend() {
   }
   const cur = LEGENDS[active];
   return (
-    <div className="absolute bottom-3 right-3 z-[500] w-[240px] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg p-3 text-xs">
+    <DraggablePanel
+      id="map-legend"
+      defaultWidth={240}
+      minWidth={200}
+      maxWidth={350}
+      minHeight={150}
+      maxHeight={300}
+      className="absolute bottom-3 right-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
+    >
+      <div className="p-3 flex-1 flex flex-col min-h-0 text-xs">
       <div className="flex items-center justify-between mb-2">
         <span className="font-semibold">Layer legend</span>
         <button onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground">
@@ -1472,6 +1527,7 @@ function MapLegend() {
           <span key={i}>{s.v}</span>
         ))}
       </div>
-    </div>
+      </div>
+    </DraggablePanel>
   );
 }

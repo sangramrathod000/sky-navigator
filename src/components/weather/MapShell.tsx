@@ -1,7 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import L from "leaflet";
-import { MapContainer, TileLayer, Marker, CircleMarker, Popup, useMapEvents } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, CircleMarker, Popup, Tooltip, useMapEvents, Polyline } from "react-leaflet";
+import { useServerFn } from "@tanstack/react-start";
+import { getMetar } from "@/lib/weather/aviation.functions";
+import { AlertTriangle, Info, Calendar, Navigation, Compass } from "lucide-react";
 import { MapLibreTileLayer } from "./MapLibreTileLayer";
 import {
   getMapStyleById,
@@ -52,6 +55,7 @@ interface Props {
   liveHeading?: number;
   proximityTargets?: Array<{ id: string; ident: string; lat: number; lon: number; kind: string }>;
   onPoiClick?: (id: string) => void;
+  onSelectAirport?: (icao: string) => void;
 }
 
 function formatDMS(value: number, isLat: boolean): string {
@@ -87,6 +91,345 @@ const CATEGORY_COLORS: Record<string, string> = {
   LIFR: "#a855f7",
 };
 
+let customPinIcon: any = null;
+if (typeof window !== "undefined") {
+  customPinIcon = L.divIcon({
+    html: `<div class="flex items-center justify-center filter drop-shadow-[0_4px_8px_rgba(0,0,0,0.5)]">
+             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#22d3ee" class="w-8 h-8 animate-bounce">
+               <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+             </svg>
+           </div>`,
+    className: "custom-leaflet-pin",
+    iconSize: [32, 32],
+    iconAnchor: [16, 32],
+    popupAnchor: [0, -32],
+  });
+}
+
+function generateMockNotams(icao: string, name: string): string[] {
+  const common = [
+    `${icao}: BIRD CONCENTRATION IN THE VICINITY OF AIRFIELD. EXERCISE VIGILANCE during takeoff/landing.`,
+    `${icao}: AIRPORT OBSTACLE (TEMPORARY MOBILE CRANE) 1.8NM NE OF FIELD. HEIGHT 142FT AGL. NIGHT MARKED.`,
+  ];
+  
+  if (icao === "VIDP") {
+    return [
+      "VIDP: RUNWAY 11R/29L CLOSED FOR SCHEDULED PREVENTATIVE MAINTENANCE EVERY WEDNESDAY BETWEEN 1830 - 2130 UTC.",
+      "VIDP: CAT-III ILS RWY 28 CALIBRATION IN PROGRESS. EXPECT MINOR ATC VECTORING DELAYS.",
+      ...common
+    ];
+  }
+  if (icao === "VABB") {
+    return [
+      "VABB: RUNWAY 09/27 WIP (WORK IN PROGRESS) NEAR TAXIWAY NOVEMBER. TAXI SPEED RESTRICTED TO 10KTS.",
+      "VABB: DISPLACED THRESHOLD RUNWAY 27 BY 150 METERS DUE TO RESURFACING WORKS.",
+      ...common
+    ];
+  }
+  if (icao === "VOBL") {
+    return [
+      "VOBL: HELIPAD CHARLIE TEMPORARILY CLOSED FOR REARRANGEMENT.",
+      "VOBL: NEW ATIS FREQUENCY 126.45 MHZ IN OPERATION. MONITOR COMPASS BEARINGS.",
+      ...common
+    ];
+  }
+  if (icao === "VECC") {
+    return [
+      "VECC: PRIMARY RADAR OUTAGE SCHEDULED ON 31ST MAY BETWEEN 0100-0300 UTC. PROCEDURAL CONTROL IN FORCE.",
+      ...common
+    ];
+  }
+  if (icao === "VOMM") {
+    return [
+      "VOMM: TAXIWAY BRAVO CLOSED FOR RESURFACING WORKS. FOLLOW SIGNAGE.",
+      ...common
+    ];
+  }
+
+  const seeds = [
+    `${icao}: NAVIGATION AID (VOR/DME) 'IBB' 115.30 MHZ OPERATING IN STANDBY MODE DUE TO ANCILLARY APU MAINTENANCE.`,
+    `${icao}: APCH LIGHTS RUNWAY 27 UNAVAILABLE DUE TO UPGRADE TO DIRECT LED LAMPS.`,
+    `${icao}: TAXIWAY FOXTROT WIDTH REDUCED TO 15 METERS. WIDEBODY AIRCRAFT EXERCISE CAUTION.`,
+    `${icao}: GPS AND GNSS SATELLITE NAVIGATION ADVISORY: EXPECT MINOR SIGNAL DEGRADATION DUE TO REGIONAL IONOSPHERIC ACTIVITY.`
+  ];
+  const index = Math.abs(icao.charCodeAt(0) + icao.charCodeAt(1)) % seeds.length;
+  return [seeds[index], common[0]];
+}
+
+function generateMockWarnings(category: string, metarObs: any): string[] {
+  const warnings: string[] = [];
+
+  if (metarObs?.windSpeed && metarObs.windSpeed > 15) {
+    warnings.push(`STRONG WIND WARNING: Surface wind is ${Math.round(metarObs.windSpeed)}kt from ${Math.round(metarObs.windDirection)}°. Expect low-level wind shear on final.`);
+  } else if (category === "IFR" || category === "LIFR") {
+    warnings.push("IFR CONDITIONS ADVISORY: Ceiling/visibility below VFR minima. Instrument flight rules strictly in force.");
+  }
+
+  if (metarObs?.weatherCode && metarObs.weatherCode >= 95) {
+    warnings.push("SEVERE CONVECTIVE WARNING: Convective cells / heavy thunderstorms active in terminal control area. Wind shear alert active.");
+  }
+
+  return warnings;
+}
+
+function AirportMarker({
+  a,
+  refData,
+  onSelect,
+  onPoiClick,
+  onSelectAirport,
+}: {
+  a: any;
+  refData: any;
+  onSelect: any;
+  onPoiClick: any;
+  onSelectAirport?: (icao: string) => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const [metar, setMetar] = useState<string | null>(null);
+  const [notams, setNotams] = useState<string[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  const handleMouseOver = () => {
+    if (hoverTimeoutRef.current) {
+      clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = null;
+    }
+    setHovered(true);
+  };
+
+  const handleMouseOut = () => {
+    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+    hoverTimeoutRef.current = setTimeout(() => {
+      setHovered(false);
+    }, 3000); // 3-second (3000ms) window to move the cursor into the tooltip
+  };
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+    };
+  }, []);
+
+  const fetchMetar = useServerFn(getMetar);
+
+  useEffect(() => {
+    if (!hovered) return;
+    let active = true;
+    setLoading(true);
+
+    const loadData = async () => {
+      try {
+        const metarData = await fetchMetar({ data: { icao: a.icao } });
+        if (!active) return;
+        setMetar(metarData?.raw ?? "No METAR reported");
+
+        const notamList = generateMockNotams(a.icao, refData?.name || a.icao);
+        const warningList = generateMockWarnings(a.category, metarData?.observation);
+
+        setNotams(notamList);
+        setWarnings(warningList);
+      } catch (e) {
+        console.error("Error loading hover data", e);
+        if (active) {
+          setMetar("METAR temporarily unavailable");
+          setNotams(generateMockNotams(a.icao, refData?.name || a.icao));
+          setWarnings(["API Error: Unable to fetch live meteorological observations."]);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    loadData();
+
+    return () => {
+      active = false;
+      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+    };
+  }, [hovered, a.icao, a.category, refData?.name]);
+
+  const catColor = CATEGORY_COLORS[a.category] ?? "#22c55e";
+
+  return (
+    <CircleMarker
+      center={[a.lat, a.lon]}
+      radius={9}
+      pathOptions={{
+        color: catColor,
+        fillColor: catColor,
+        fillOpacity: 0.9,
+        weight: 2,
+      }}
+      eventHandlers={{
+        click: () => {
+          onPoiClick?.(`apt:${a.icao}`);
+          onSelect({ lat: a.lat, lon: a.lon });
+          onSelectAirport?.(a.icao);
+        },
+        mouseover: handleMouseOver,
+        mouseout: handleMouseOut,
+      }}
+    >
+      {hovered && (
+        <Tooltip
+          permanent={true}
+          interactive={true}
+          direction="top"
+          opacity={0.98}
+          className="custom-tooltip"
+        >
+          <div 
+            onMouseEnter={handleMouseOver}
+            onMouseLeave={handleMouseOut}
+            className="p-3 text-xs text-foreground space-y-2.5 font-display w-[325px] leading-relaxed"
+          >
+          {/* Header */}
+          <div className="flex items-start justify-between border-b border-border/40 pb-1.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 text-[9px] uppercase tracking-widest text-muted-foreground font-semibold">
+                <Navigation className="h-2.5 w-2.5 text-aviation" />
+                Aviation Terminal
+              </div>
+              <div className="font-bold text-xs tracking-tight text-foreground flex items-center gap-1 mt-0.5">
+                <span className="text-aviation font-mono">{a.icao}</span>
+                <span className="text-muted-foreground font-normal">·</span>
+                <span className="truncate max-w-[150px]">{refData?.city || a.name}</span>
+              </div>
+              <div className="text-[10px] text-muted-foreground truncate max-w-[200px] mt-0.5">
+                {refData?.name}
+              </div>
+            </div>
+            <span
+              className="text-[9px] font-bold px-1.5 py-0.5 rounded shadow-sm border h-fit shrink-0"
+              style={{
+                backgroundColor: catColor + "15",
+                borderColor: catColor + "40",
+                color: catColor,
+              }}
+            >
+              {a.category}
+            </span>
+          </div>
+
+          {/* Aerodrome Details */}
+          <div className="grid grid-cols-2 gap-x-2.5 gap-y-1 text-[10px] bg-secondary/20 p-2 rounded-lg border border-border/30">
+            <div>
+              <span className="text-muted-foreground">Elevation:</span>{" "}
+              <span className="font-semibold font-num text-foreground">
+                {refData?.elevation != null ? `${refData.elevation} ft` : "—"}
+              </span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">Runways:</span>{" "}
+              <span className="font-semibold font-num text-foreground truncate block">
+                {refData?.runways?.join(", ") ?? "—"}
+              </span>
+            </div>
+            {refData?.terminals && (
+              <div className="col-span-2">
+                <span className="text-muted-foreground">Terminals:</span>{" "}
+                <span className="font-semibold text-foreground">
+                  {refData.terminals.join(", ")}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Active Warnings Section */}
+          {warnings.length > 0 && (
+            <div className="space-y-1 bg-severe/10 border border-severe/30 p-2 rounded-lg text-[10px] text-severe font-medium flex items-start gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-severe mt-0.5" />
+              <div className="flex-1 space-y-0.5">
+                <div className="uppercase text-[9px] tracking-wider font-semibold">Active Warnings</div>
+                {warnings.map((w, idx) => (
+                  <div key={idx} className="text-foreground/90 leading-tight">
+                    {w}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* METAR Section */}
+          <div className="space-y-1 bg-black/40 p-2 rounded-lg border border-border/40">
+            <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-muted-foreground font-semibold">
+              <span className="flex items-center gap-1">
+                <Compass className="h-3 w-3 text-aviation" />
+                Observations (METAR)
+              </span>
+              {loading && <span className="animate-spin text-aviation text-[8px]">⏳</span>}
+            </div>
+            <div className="font-mono text-[9px] leading-relaxed break-words text-cyan-200 select-all selection:bg-aviation selection:text-slate-950 p-1.5 bg-black/30 rounded border border-border/20 max-h-[80px] overflow-y-auto panel-scroll">
+              {loading ? "Fetching real-time metar..." : metar}
+            </div>
+            {!loading && a.windSpeed != null && (
+              <div className="flex flex-wrap gap-x-2 text-[10px] font-num text-muted-foreground mt-1 pt-1 border-t border-border/20">
+                <span>
+                  💨 Wind:{" "}
+                  <b className="text-foreground">
+                    {Math.round(a.windSpeed)}kt @ {Math.round(a.windDirection ?? 0)}°
+                  </b>
+                </span>
+                <span>·</span>
+                <span>
+                  👁 Vis:{" "}
+                  <b className="text-foreground">
+                    {a.visibility != null ? `${a.visibility.toFixed(1)}mi` : "—"}
+                  </b>
+                </span>
+                {a.ceiling != null && (
+                  <>
+                    <span>·</span>
+                    <span>
+                      ☁ Ceil: <b className="text-foreground">{Math.round(a.ceiling)}ft</b>
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* NOTAMs Section */}
+          {notams.length > 0 && (
+            <div className="space-y-1 bg-warning/5 border border-warning/20 p-2 rounded-lg">
+              <div className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-warning font-semibold">
+                <Calendar className="h-3 w-3 text-warning" />
+                Active NOTAMs ({notams.length})
+              </div>
+              <div className="space-y-1 max-h-[80px] overflow-y-auto panel-scroll pr-1">
+                {notams.map((notam, idx) => (
+                  <div
+                    key={idx}
+                    className="text-[9.5px] leading-tight text-foreground/80 font-mono pl-1.5 border-l-2 border-warning/40 py-0.5 hover:text-foreground transition-colors"
+                  >
+                    {notam}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {onSelectAirport && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectAirport(a.icao);
+              }}
+              className="w-full mt-2.5 h-7 rounded bg-aviation text-slate-950 hover:opacity-90 font-bold text-[9.5px] tracking-wider uppercase transition flex items-center justify-center gap-1.5 shadow-sm font-display cursor-pointer"
+            >
+              ✈️ Open Airport Briefing
+            </button>
+          )}
+        </div>
+      </Tooltip>
+      )}
+    </CircleMarker>
+  );
+}
+
 const BEAUFORT_COLORS = [
   "#22c55e",
   "#22c55e",
@@ -121,6 +464,7 @@ export default function MapShell({
   liveHeading,
   proximityTargets,
   onPoiClick,
+  onSelectAirport,
 }: Props) {
   const styleDef = getMapStyleById(mapStyleId);
   const styleUrl = resolveMapStyleUrl(styleDef, { googleMapsApiKey, maplibreStyleUrl });
@@ -178,7 +522,7 @@ export default function MapShell({
       attributionControl={true}
     >
       {activeStyle.kind === "vector" ? (
-        <MapLibreTileLayer key={activeStyle.id} url={activeUrl} attribution={activeStyle.attribution} />
+        <MapLibreTileLayer key={activeStyle.id} url={activeUrl} style={activeUrl} attribution={activeStyle.attribution} />
       ) : (
         <TileLayer
           key={activeStyle.id}
@@ -260,48 +604,14 @@ export default function MapShell({
         (airportData ?? AVIATION_STATIONS.map((a) => ({ ...a, category: "VFR" }))).map((a: any) => {
           const ref = AVIATION_STATIONS.find((s) => s.icao === a.icao);
           return (
-            <CircleMarker
+            <AirportMarker
               key={a.icao}
-              center={[a.lat, a.lon]}
-              radius={9}
-              pathOptions={{
-                color: CATEGORY_COLORS[a.category] ?? "#22c55e",
-                fillColor: CATEGORY_COLORS[a.category] ?? "#22c55e",
-                fillOpacity: 0.9,
-                weight: 2,
-              }}
-              eventHandlers={{
-                click: () => {
-                  onPoiClick?.(`apt:${a.icao}`);
-                  onSelect({ lat: a.lat, lon: a.lon });
-                },
-              }}
-            >
-              <Popup>
-                <div className="font-display text-sm min-w-[180px]">
-                  <div className="font-semibold">
-                    {a.icao} — {a.name}
-                  </div>
-                  {ref?.city && <div className="text-xs opacity-70">{ref.city}</div>}
-                  <div className="font-num mt-1">
-                    Category: <b>{a.category}</b>
-                  </div>
-                  {a.windSpeed != null && (
-                    <div className="font-num text-xs mt-0.5">
-                      Wind {Math.round(a.windSpeed)}kt · {Math.round(a.windDirection ?? 0)}°
-                    </div>
-                  )}
-                  {a.visibility != null && (
-                    <div className="font-num text-xs">
-                      Vis {a.visibility?.toFixed(1)}mi · Ceil {Math.round(a.ceiling ?? 0)}ft
-                    </div>
-                  )}
-                  {ref?.elevation != null && <div className="text-xs mt-1">Elev: {ref.elevation} ft AMSL</div>}
-                  {ref?.runways && <div className="text-xs">Runways: {ref.runways.join(", ")}</div>}
-                  {ref?.terminals && <div className="text-xs">Terminals: {ref.terminals.join(", ")}</div>}
-                </div>
-              </Popup>
-            </CircleMarker>
+              a={a}
+              refData={ref}
+              onSelect={onSelect}
+              onPoiClick={onPoiClick}
+              onSelectAirport={onSelectAirport}
+            />
           );
         })}
 
@@ -400,7 +710,7 @@ export default function MapShell({
       )}
 
       {selected && (
-        <Marker position={[selected.lat, selected.lon]}>
+        <Marker position={[selected.lat, selected.lon]} icon={customPinIcon}>
           <Popup>
             <div className="font-num text-xs">
               {formatDMS(selected.lat, true)}, {formatDMS(selected.lon, false)}

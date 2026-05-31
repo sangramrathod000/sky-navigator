@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Layers, Map, Info, Settings, X, EyeOff } from "lucide-react";
+import { DraggablePanel } from "@/components/ui/DraggablePanel";
 import {
   MAP_STYLES,
   OVERLAYS,
@@ -214,10 +215,14 @@ export default function WeatherLayerPanel({
         />
       )}
 
-      <div
-        className="absolute left-3 bottom-10 z-[1000] w-56 rounded-xl border border-border
-                   bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
-        style={{ pointerEvents: "all" }}
+      <DraggablePanel
+        id="weather-layer"
+        defaultWidth={224}
+        minWidth={200}
+        maxWidth={350}
+        minHeight={250}
+        maxHeight={550}
+        className="absolute left-3 bottom-10 z-[1000] rounded-xl border border-border bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
       >
         <div className="flex items-center justify-between px-3 py-2 border-b border-border">
           <div className="flex items-center gap-1.5">
@@ -432,7 +437,7 @@ export default function WeatherLayerPanel({
             )}
           </div>
         )}
-      </div>
+      </DraggablePanel>
     </>
   );
 }

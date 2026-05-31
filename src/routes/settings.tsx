@@ -1,13 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useApiKeysEditor, type UserApiKeys } from "@/lib/settings/apiKeys";
-import { ArrowLeft, Eye, EyeOff, Check, Trash2, ShieldCheck, KeyRound } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Check, Trash2, ShieldCheck, KeyRound, Settings as SettingsIcon } from "lucide-react";
+import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
     meta: [
       { title: "Settings — India Weather" },
-      { name: "description", content: "Configure private API keys for IMD, Google Maps, and WAQI." },
+      { name: "description", content: "Configure measurement units and private API keys for IMD, Google Maps, and WAQI." },
     ],
   }),
   component: SettingsPage,
@@ -91,6 +92,7 @@ const FIELDS: KeyFieldDef[] = [
 
 function SettingsPage() {
   const { keys, update, clearOne } = useApiKeysEditor();
+  const { units, updateUnits } = useMeasurementUnits();
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -103,51 +105,239 @@ function SettingsPage() {
           Back
         </Link>
         <div className="flex items-center gap-2 ml-2">
-          <KeyRound className="h-4 w-4 text-primary" />
-          <h1 className="text-sm font-semibold tracking-tight">Settings · Private APIs</h1>
+          <SettingsIcon className="h-4 w-4 text-primary animate-pulse" />
+          <h1 className="text-sm font-semibold tracking-tight">System Settings & Preferences</h1>
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 py-8 space-y-8">
-        <section>
-          <h2 className="text-xs uppercase tracking-widest text-muted-foreground mb-1">Private API keys</h2>
-          <p className="text-sm text-muted-foreground">
-            Add your own keys to unlock higher-quality data sources. The app keeps working on free APIs when no key is set.
-          </p>
+      <main className="max-w-3xl mx-auto px-4 py-8 space-y-10">
+        
+        {/* SECTION 1: MEASUREMENT UNITS */}
+        <section className="space-y-4">
+          <div>
+            <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Global Measurement Units</h2>
+            <p className="text-xs text-muted-foreground">
+              Configure your preferred unit of measurements. These values apply reactively across aviation flight instruments, ground tracks, and marine logs.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            
+            {/* Height & Altitude */}
+            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+              <div>
+                <h3 className="text-sm font-semibold">Altitude & Elevation</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">Used for flight levels, vertical speed, and terrain clearances.</p>
+              </div>
+              <div className="flex gap-2 mt-3">
+                <button
+                  onClick={() => updateUnits({ height: "ft" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.height === "ft"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Feet (ft)
+                </button>
+                <button
+                  onClick={() => updateUnits({ height: "m" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.height === "m"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Meters (m)
+                </button>
+              </div>
+            </div>
+
+            {/* Fuel & Liquid Quantity */}
+            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+              <div>
+                <h3 className="text-sm font-semibold">Fuel & Capacity</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">Used for remaining fuel quantities, tank capacities, and consumption rates.</p>
+              </div>
+              <div className="flex gap-2 mt-3">
+                <button
+                  onClick={() => updateUnits({ fuel: "gal" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.fuel === "gal"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Gallons (gal)
+                </button>
+                <button
+                  onClick={() => updateUnits({ fuel: "ltr" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.fuel === "ltr"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Liters (ltr)
+                </button>
+                <button
+                  onClick={() => updateUnits({ fuel: "kg" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.fuel === "kg"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Kilograms (kg)
+                </button>
+              </div>
+            </div>
+
+            {/* Speed & Velocity */}
+            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+              <div>
+                <h3 className="text-sm font-semibold">Speed & Wind Velocity</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">Used for speedometer tape, circular dials, wind indicators, and track speeds.</p>
+              </div>
+              <div className="flex gap-2 mt-3">
+                <button
+                  onClick={() => updateUnits({ speed: "kts" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.speed === "kts"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Knots (kts)
+                </button>
+                <button
+                  onClick={() => updateUnits({ speed: "kmh" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.speed === "kmh"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  km/h
+                </button>
+                <button
+                  onClick={() => updateUnits({ speed: "mph" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.speed === "mph"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  mph
+                </button>
+              </div>
+            </div>
+
+            {/* Mass & Weight */}
+            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+              <div>
+                <h3 className="text-sm font-semibold">Weight & Balance Mass</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">Used for Max Takeoff Weights (MTOW) and All Up Weights (AUW) calculations.</p>
+              </div>
+              <div className="flex gap-2 mt-3">
+                <button
+                  onClick={() => updateUnits({ weight: "lbs" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.weight === "lbs"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Pounds (lbs)
+                </button>
+                <button
+                  onClick={() => updateUnits({ weight: "kg" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.weight === "kg"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Kilograms (kg)
+                </button>
+              </div>
+            </div>
+
+            {/* Temperature scale */}
+            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+              <div>
+                <h3 className="text-sm font-semibold">Temperature scale</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">Used for METAR, weather indicators, and deck temp readings.</p>
+              </div>
+              <div className="flex gap-2 mt-3">
+                <button
+                  onClick={() => updateUnits({ temp: "C" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.temp === "C"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Celsius (°C)
+                </button>
+                <button
+                  onClick={() => updateUnits({ temp: "F" })}
+                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                    units.temp === "F"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Fahrenheit (°F)
+                </button>
+              </div>
+            </div>
+
+          </div>
         </section>
 
-        <div className="space-y-4">
-          {FIELDS.map((f) => (
-            <KeyCard
-              key={f.id}
-              field={f}
-              value={keys[f.id] ?? ""}
-              pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
-              onSave={(v, pairV) => {
-                const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
-                if (f.pairWith) (patch as any)[f.pairWith] = pairV;
-                update(patch);
-              }}
-              onClear={() => {
-                clearOne(f.id);
-                if (f.pairWith) clearOne(f.pairWith);
-              }}
-            />
-          ))}
-        </div>
+        {/* SECTION 2: PRIVATE APIS */}
+        <section className="space-y-4">
+          <div>
+            <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Private API Keys</h2>
+            <p className="text-xs text-muted-foreground">
+              Add your private cloud credentials to unlock high-fidelity data layers. The system continues working on free public servers when unset.
+            </p>
+          </div>
 
-        <section className="rounded-lg border border-border bg-card p-4">
-          <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-3">Active data sources</h3>
+          <div className="space-y-4">
+            {FIELDS.map((f) => (
+              <KeyCard
+                key={f.id}
+                field={f}
+                value={keys[f.id] ?? ""}
+                pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
+                onSave={(v, pairV) => {
+                  const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
+                  if (f.pairWith) (patch as any)[f.pairWith] = pairV;
+                  update(patch);
+                }}
+                onClear={() => {
+                  clearOne(f.id);
+                  if (f.pairWith) clearOne(f.pairWith);
+                }}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+          <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-3 font-semibold">Active Server Data Sources</h3>
           <div className="space-y-2">
             {FIELDS.map((f) => {
               const active = Boolean(keys[f.id]);
               return (
-                <div key={f.id} className="flex items-center justify-between text-sm">
+                <div key={f.id} className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">{f.feature}</span>
                   <span
-                    className={`font-num text-xs px-2 py-0.5 rounded-full border ${
+                    className={`font-num text-[10px] px-2.5 py-0.5 rounded-full border ${
                       active
-                        ? "bg-primary/15 border-primary/40 text-primary"
+                        ? "bg-primary/15 border-primary/40 text-primary font-semibold"
                         : "bg-secondary border-border text-muted-foreground"
                     }`}
                   >
