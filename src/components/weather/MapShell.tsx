@@ -41,7 +41,7 @@ interface Props {
   userLocation: { lat: number; lon: number } | null;
   selected: { lat: number; lon: number } | null;
   onSelect: (p: { lat: number; lon: number }, pixelEvent?: { clientX: number; clientY: number }) => void;
-  cityData?: Array<{ name: string; lat: number; lon: number; temperature: number; windSpeed: number }>;
+  cityData?: Array<{ name: string; lat: number; lon: number; temperature: number; windSpeed: number; weatherCode?: number }>;
   airportData?: Array<{ icao: string; name: string; lat: number; lon: number; category: string }>;
   portData?: Array<{ name: string; lat: number; lon: number; beaufort: number; beaufortLabel: string }>;
   mapStyleId?: string;
@@ -191,29 +191,6 @@ function AirportMarker({
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  const handleMouseOver = () => {
-    if (hoverTimeoutRef.current) {
-      clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
-    }
-    setHovered(true);
-  };
-
-  const handleMouseOut = () => {
-    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-    hoverTimeoutRef.current = setTimeout(() => {
-      setHovered(false);
-    }, 3000); // 3-second (3000ms) window to move the cursor into the tooltip
-  };
-
-  useEffect(() => {
-    return () => {
-      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-    };
-  }, []);
-
   const fetchMetar = useServerFn(getMetar);
 
   useEffect(() => {
@@ -233,7 +210,7 @@ function AirportMarker({
         setNotams(notamList);
         setWarnings(warningList);
       } catch (e) {
-        console.error("Error loading hover data", e);
+        console.error("Error loading dblclick data", e);
         if (active) {
           setMetar("METAR temporarily unavailable");
           setNotams(generateMockNotams(a.icao, refData?.name || a.icao));
@@ -248,7 +225,6 @@ function AirportMarker({
 
     return () => {
       active = false;
-      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
     };
   }, [hovered, a.icao, a.category, refData?.name]);
 
@@ -270,8 +246,10 @@ function AirportMarker({
           onSelect({ lat: a.lat, lon: a.lon });
           onSelectAirport?.(a.icao);
         },
-        mouseover: handleMouseOver,
-        mouseout: handleMouseOut,
+        dblclick: (e) => {
+          e.originalEvent.stopPropagation();
+          setHovered((v) => !v);
+        },
       }}
     >
       {hovered && (
@@ -283,8 +261,6 @@ function AirportMarker({
           className="custom-tooltip"
         >
           <div 
-            onMouseEnter={handleMouseOver}
-            onMouseLeave={handleMouseOut}
             className="p-3 text-xs text-foreground space-y-2.5 font-display w-[325px] leading-relaxed"
           >
           {/* Header */}
@@ -303,16 +279,28 @@ function AirportMarker({
                 {refData?.name}
               </div>
             </div>
-            <span
-              className="text-[9px] font-bold px-1.5 py-0.5 rounded shadow-sm border h-fit shrink-0"
-              style={{
-                backgroundColor: catColor + "15",
-                borderColor: catColor + "40",
-                color: catColor,
-              }}
-            >
-              {a.category}
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span
+                className="text-[9px] font-bold px-1.5 py-0.5 rounded shadow-sm border h-fit"
+                style={{
+                  backgroundColor: catColor + "15",
+                  borderColor: catColor + "40",
+                  color: catColor,
+                }}
+              >
+                {a.category}
+              </span>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHovered(false);
+                }}
+                className="text-muted-foreground hover:text-foreground text-[11px] font-bold p-0.5 cursor-pointer"
+                title="Close Popup"
+              >
+                ✕
+              </button>
+            </div>
           </div>
 
           {/* Aerodrome Details */}
@@ -445,6 +433,20 @@ const BEAUFORT_COLORS = [
   "#a855f7",
   "#a855f7",
 ];
+
+function getWeatherEmoji(code: number): string {
+  if (code === 0) return "☀️";
+  if (code === 1 || code === 2) return "🌤️";
+  if (code === 3) return "☁️";
+  if (code >= 45 && code <= 48) return "🌫️";
+  if (code >= 51 && code <= 55) return "🌧️";
+  if (code >= 61 && code <= 65) return "🌧️";
+  if (code >= 71 && code <= 75) return "❄️";
+  if (code >= 80 && code <= 82) return "🌦️";
+  if (code >= 95) return "⛈️";
+  return "🌡️";
+}
+
 export default function MapShell({
   mode,
   userLocation,
@@ -576,29 +578,43 @@ export default function MapShell({
       <ClickHandler onSelect={onSelect} />
 
       {mode === "ground" &&
-        cityData?.map((c) => (
-          <CircleMarker
-            key={c.name}
-            center={[c.lat, c.lon]}
-            radius={8}
-            pathOptions={{
-              color: interpolateColor(c.temperature ?? 25, SCALES.temperature),
-              fillColor: interpolateColor(c.temperature ?? 25, SCALES.temperature),
-              fillOpacity: 0.85,
-              weight: 2,
-            }}
-            eventHandlers={{ click: () => onSelect({ lat: c.lat, lon: c.lon }) }}
-          >
-            <Popup>
-              <div className="font-display text-sm">
-                <div className="font-semibold mb-1">{c.name}</div>
-                <div className="font-num">
-                  {Math.round(c.temperature)}°C · {c.windSpeed?.toFixed(1)} m/s
-                </div>
+        cityData?.map((c) => {
+          const temp = Math.round(c.temperature ?? 25);
+          const color = interpolateColor(temp, SCALES.temperature);
+          const emoji = getWeatherEmoji(c.weatherCode ?? 0);
+          
+          const icon = L.divIcon({
+            html: `
+              <div class="flex items-center gap-1.5 bg-slate-950/95 backdrop-blur-sm border rounded-full px-2.5 py-1 shadow-lg hover:scale-110 transition-transform cursor-pointer border-cyan-500/30" style="border-color: ${color}aa">
+                <span class="text-xs shrink-0">${emoji}</span>
+                <span class="text-[10.5px] font-bold font-num shrink-0" style="color: ${color}">${temp}°</span>
+                <span class="text-[9.5px] font-medium text-slate-200 max-w-[55px] truncate shrink-0">${c.name}</span>
               </div>
-            </Popup>
-          </CircleMarker>
-        ))}
+            `,
+            className: "custom-city-marker-div",
+            iconSize: [85, 24],
+            iconAnchor: [42, 12],
+          });
+
+          return (
+            <Marker
+              key={c.name}
+              position={[c.lat, c.lon]}
+              icon={icon}
+              eventHandlers={{ click: () => onSelect({ lat: c.lat, lon: c.lon }) }}
+            >
+              <Popup>
+                <div className="font-display text-sm">
+                  <div className="font-semibold mb-1">{c.name}</div>
+                  <div className="font-num text-xs text-muted-foreground space-y-0.5">
+                    <div>🌡️ Temperature: <span className="font-semibold text-foreground font-num">${temp}°C</span></div>
+                    <div>💨 Wind: <span className="font-semibold text-foreground font-num">${c.windSpeed?.toFixed(1)} m/s</span></div>
+                  </div>
+                </div>
+              </Popup>
+            </Marker>
+          );
+        })}
 
       {mode === "aviation" &&
         (airportData ?? AVIATION_STATIONS.map((a) => ({ ...a, category: "VFR" }))).map((a: any) => {
