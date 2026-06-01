@@ -22,6 +22,7 @@ interface Props {
   onSaveKeys: (google: string, owm: string, maplibreStyleUrl: string) => void;
   rvRadarReady: boolean;
   rvSatReady: boolean;
+  mode?: "ground" | "aviation" | "marine";
 }
 
 function SettingsModal({
@@ -166,6 +167,7 @@ export default function WeatherLayerPanel({
   onSaveKeys,
   rvRadarReady,
   rvSatReady,
+  mode = "aviation",
 }: Props) {
   const [tab, setTab] = useState<"map" | "wx">("map");
   const [collapsed, setCollapsed] = useState(false);
@@ -405,8 +407,12 @@ export default function WeatherLayerPanel({
 
                     {showTip && (
                       <div className="mx-2 mb-1 rounded bg-card border border-aviation/20 px-2 py-1.5 text-[10px] text-muted-foreground leading-relaxed">
-                        <span className="text-aviation font-semibold">Pilot: </span>
-                        {lyr.pilotTip}
+                        {mode === "aviation" && (
+                          <span className="text-aviation font-semibold">Pilot: </span>
+                        )}
+                        {mode === "aviation"
+                          ? lyr.pilotTip
+                          : lyr.sublabel}
                         {lyr.needsOwm && !hasOwm && (
                           <button onClick={() => setSettings(true)} className="block mt-1 text-aviation hover:underline">
                             → Add OWM key in settings
