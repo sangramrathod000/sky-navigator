@@ -1134,6 +1134,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
           <Suspense fallback={null}>
             <WeatherLayerPanel
+              mode={mode}
               activeStyleId={styleId}
               onStyleChange={(s: MapStyle) => setStyleId(s.id)}
               activeOverlays={overlays}
