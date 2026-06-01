@@ -22,6 +22,7 @@ interface Props {
   onSaveKeys: (google: string, owm: string, maplibreStyleUrl: string) => void;
   rvRadarReady: boolean;
   rvSatReady: boolean;
+  mode?: "ground" | "aviation" | "marine";
 }
 
 function SettingsModal({
