@@ -739,7 +739,13 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 setQuery(e.target.value);
                 handleSearch(e.target.value);
               }}
-              placeholder="Search a city, port, airport in India…"
+              placeholder={
+                mode === "aviation"
+                  ? "Search a city or airport in India…"
+                  : mode === "marine"
+                    ? "Search a city or port in India…"
+                    : "Search a city in India…"
+              }
               className="w-full pl-8 pr-8 h-9 rounded-md bg-input border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
             {searching && (
