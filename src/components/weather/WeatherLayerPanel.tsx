@@ -167,6 +167,7 @@ export default function WeatherLayerPanel({
   onSaveKeys,
   rvRadarReady,
   rvSatReady,
+  mode = "aviation",
 }: Props) {
   const [tab, setTab] = useState<"map" | "wx">("map");
   const [collapsed, setCollapsed] = useState(false);
