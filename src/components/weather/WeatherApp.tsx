@@ -1329,6 +1329,19 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               aircraftPos={livePos}
             />
           )}
+
+          {/* Bottom flight-parameter strip (sim or actual flight) */}
+          {mode === "aviation" && flightMode && (
+            <FlightParamStrip
+              fp={fp}
+              pos={livePos}
+              hdg={liveHdg}
+              gsKts={liveGs}
+              winds={liveWinds ?? winds}
+              expanded={stripExpanded}
+              onToggle={() => setStripExpanded((v) => !v)}
+            />
+          )}
         </div>
 
         {/* Right panel — forecast (ground only) */}
