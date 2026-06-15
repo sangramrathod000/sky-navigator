@@ -94,6 +94,7 @@ const FIELDS: KeyFieldDef[] = [
 function SettingsPage() {
   const { keys, update, clearOne } = useApiKeysEditor();
   const { units, updateUnits } = useMeasurementUnits();
+  const [hudParams, setHudParams] = useHudParams();
 
   return (
     <div className="min-h-screen bg-background text-foreground">
