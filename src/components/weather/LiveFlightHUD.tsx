@@ -15,7 +15,7 @@ interface Props {
     fuelCapacityGal: number;
     maxCrosswindKts: number;
   } | null;
-  onPosition: (p: Pt | null, headingDeg: number) => void;
+  onPosition: (p: Pt | null, headingDeg: number, gsKts: number, altFt: number | null) => void;
   onExit: () => void;
   /** Controlled from WeatherApp */
   hudOpen?: boolean;
@@ -118,10 +118,10 @@ export default function LiveFlightHUD({
   }
 
   useEffect(() => {
-    onPosition(pos, heading);
-    return () => onPosition(null, 0);
+    onPosition(pos, heading, curLeg?.groundSpeedKts ?? aircraft.cruiseKts, cruiseAltFt);
+    return () => onPosition(null, 0, 0, null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pos?.lat, pos?.lon, heading]);
+  }, [pos?.lat, pos?.lon, heading, curLeg?.groundSpeedKts, aircraft.cruiseKts, cruiseAltFt]);
 
   const elapsedH =
     legs.slice(0, safeIdx).reduce((s, l) => s + l.eteHours, 0) + (curLeg ? curLeg.eteHours * legFrac : 0);

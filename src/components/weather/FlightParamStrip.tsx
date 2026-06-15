@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Gauge } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { haversineNm, initialBearing, formatHM, type Pt } from "@/lib/weather/flightMath";
@@ -14,6 +15,8 @@ interface Props {
   winds?: any | null;
   expanded: boolean;
   onToggle: () => void;
+  flightStartTime?: number | null;
+  onHeightChange?: (height: number) => void;
 }
 
 export default function FlightParamStrip({
@@ -25,11 +28,87 @@ export default function FlightParamStrip({
   winds,
   expanded,
   onToggle,
+  flightStartTime,
+  onHeightChange,
 }: Props) {
   const [params] = useHudParams();
-  const showAny = params.nextWp || params.core || params.wind;
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
-  // Compute next waypoint
+  // 1. Dynamic Height Reporting
+  useEffect(() => {
+    if (!onHeightChange) return;
+    if (!expanded) {
+      // Collapsed button has height 36px (h-9) + 8px bottom spacing = 44px
+      onHeightChange(44);
+      return;
+    }
+    const el = containerRef.current;
+    if (!el) return;
+
+    // Report initial height
+    onHeightChange(el.offsetHeight + 8);
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        onHeightChange(entry.target.clientHeight + 8);
+      }
+    });
+    resizeObserver.observe(el);
+
+    return () => resizeObserver.disconnect();
+  }, [expanded, onHeightChange, params]);
+
+  // 2. Flight EET Timer Stopwatch
+  const [elapsedSec, setElapsedSec] = useState(0);
+  useEffect(() => {
+    if (!flightStartTime) {
+      setElapsedSec(0);
+      return;
+    }
+    const updateTime = () => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - flightStartTime) / 1000)));
+    };
+    updateTime();
+    const interval = setInterval(updateTime, 1000);
+    return () => clearInterval(interval);
+  }, [flightStartTime]);
+
+  const formatStopwatch = (totalSec: number) => {
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+  };
+
+  // 3. Vertical Speed (VS) Calculator
+  const lastAltRef = useRef<number | null>(null);
+  const lastTimeRef = useRef<number | null>(null);
+  const [vsFpm, setVsFpm] = useState(0);
+  useEffect(() => {
+    if (altFt == null) {
+      lastAltRef.current = null;
+      lastTimeRef.current = null;
+      setVsFpm(0);
+      return;
+    }
+    const now = Date.now();
+    if (lastAltRef.current !== null && lastTimeRef.current !== null) {
+      const dtMinutes = (now - lastTimeRef.current) / 60000;
+      if (dtMinutes > 0.01) {
+        const diffAlt = altFt - lastAltRef.current;
+        const vs = Math.round(diffAlt / dtMinutes);
+        setVsFpm((prev) => Math.round(prev * 0.6 + vs * 0.4));
+        lastAltRef.current = altFt;
+        lastTimeRef.current = now;
+      }
+    } else {
+      lastAltRef.current = altFt;
+      lastTimeRef.current = now;
+      setVsFpm(0);
+    }
+  }, [altFt]);
+
+  // 4. Next Waypoint Calculations
   let nextWp = fp.waypoints[0] ?? null;
   let nextDistNm = 0;
   let nextBrg = 0;
@@ -49,7 +128,40 @@ export default function FlightParamStrip({
   }
   const nextEteH = gsKts > 1 ? nextDistNm / gsKts : NaN;
 
-  // Wind components — use first altitude entry
+  // 5. Destination Calculations
+  const destWp = fp.waypoints[fp.waypoints.length - 1] ?? null;
+  let destDistNm = 0;
+  let destEteH = NaN;
+  let destEtaLabel = "—";
+  if (pos && fp.waypoints.length) {
+    let bestDist = Infinity;
+    let nextWpIdx = -1;
+    fp.waypoints.forEach((w, idx) => {
+      const d = haversineNm(pos, w);
+      if (d < bestDist) {
+        bestDist = d;
+        nextWpIdx = idx;
+      }
+    });
+    if (nextWpIdx !== -1) {
+      destDistNm = bestDist;
+      for (let i = nextWpIdx; i < fp.waypoints.length - 1; i++) {
+        destDistNm += haversineNm(fp.waypoints[i], fp.waypoints[i + 1]);
+      }
+      if (gsKts > 1) {
+        destEteH = destDistNm / gsKts;
+        const etaMs = Date.now() + destEteH * 3600 * 1000;
+        const etaDate = new Date(etaMs);
+        destEtaLabel =
+          etaDate.getUTCHours().toString().padStart(2, "0") +
+          ":" +
+          etaDate.getUTCMinutes().toString().padStart(2, "0") +
+          "Z";
+      }
+    }
+  }
+
+  // 6. Wind Components Calculations
   const w = winds?.altitudes?.[0];
   let headwind = 0;
   let crosswind = 0;
@@ -59,6 +171,8 @@ export default function FlightParamStrip({
     headwind = Math.round(w.speed * Math.cos(delta));
     crosswind = Math.round(Math.abs(w.speed * Math.sin(delta)));
   }
+
+  const showAny = params.nextWp || params.core || params.wind || params.destWp || params.timer || params.pos;
 
   if (!expanded) {
     return (
@@ -75,8 +189,11 @@ export default function FlightParamStrip({
   }
 
   return (
-    <div className="absolute left-1/2 -translate-x-1/2 bottom-2 z-[1100] max-w-[calc(100%-1.5rem)] rounded-xl border border-emerald-500/40 bg-emerald-950/90 backdrop-blur-md shadow-2xl text-emerald-100">
-      <div className="flex items-center gap-1 px-2 py-1 border-b border-emerald-500/30">
+    <div
+      ref={containerRef}
+      className="absolute left-1/2 -translate-x-1/2 bottom-2 z-[1100] max-w-[calc(100%-1.5rem)] rounded-xl border border-emerald-500/40 bg-emerald-950/90 backdrop-blur-md shadow-2xl text-emerald-100"
+    >
+      <div className="flex items-center gap-1 px-2.5 py-1 border-b border-emerald-500/30">
         <Gauge className="h-3.5 w-3.5 text-emerald-300" />
         <span className="text-[10px] uppercase tracking-wider font-semibold text-emerald-200">
           Flight parameters
@@ -91,7 +208,7 @@ export default function FlightParamStrip({
         <button
           onClick={onToggle}
           title="Collapse"
-          className="ml-1 text-emerald-300 hover:text-white"
+          className="ml-1.5 text-emerald-300 hover:text-white transition"
         >
           <ChevronDown className="h-3.5 w-3.5" />
         </button>
@@ -101,6 +218,15 @@ export default function FlightParamStrip({
           <div className="px-3 py-2 italic text-emerald-300/70">
             No parameters selected — open Settings to choose.
           </div>
+        )}
+        {params.timer && (
+          <Group>
+            <Cell
+              label="EET"
+              value={formatStopwatch(elapsedSec)}
+              valueClass="text-emerald-300 font-mono"
+            />
+          </Group>
         )}
         {params.core && (
           <Group>
@@ -125,6 +251,18 @@ export default function FlightParamStrip({
             <Cell label="ETE" value={formatHM(nextEteH)} />
           </Group>
         )}
+        {params.destWp && (
+          <Group>
+            <Cell
+              label="DEST"
+              value={destWp ? destWp.ident : "—"}
+              valueClass="text-emerald-300"
+            />
+            <Cell label="D.DIST" value={pos && destWp ? `${destDistNm.toFixed(1)}` : "—"} unit="nm" />
+            <Cell label="D.ETE" value={formatHM(destEteH)} />
+            <Cell label="D.ETA" value={destEtaLabel} valueClass="text-amber-200" />
+          </Group>
+        )}
         {params.wind && (
           <Group>
             <Cell
@@ -142,6 +280,21 @@ export default function FlightParamStrip({
               label="XW"
               value={w ? `${crosswind}` : "—"}
               unit={w ? "kt" : ""}
+            />
+          </Group>
+        )}
+        {params.pos && (
+          <Group>
+            <Cell
+              label="POS"
+              value={pos ? `${pos.lat.toFixed(4)}, ${pos.lon.toFixed(4)}` : "—"}
+              valueClass="text-emerald-300/90 text-[10px]"
+            />
+            <Cell
+              label="VS"
+              value={altFt != null ? `${vsFpm >= 0 ? "+" : ""}${vsFpm}` : "—"}
+              unit="fpm"
+              valueClass={vsFpm > 100 ? "text-emerald-300" : vsFpm < -100 ? "text-red-400" : ""}
             />
           </Group>
         )}
@@ -168,7 +321,7 @@ function Cell({
   return (
     <div className="px-2.5 py-1.5 flex flex-col items-start min-w-[58px]">
       <span className="text-[9px] uppercase tracking-wider text-emerald-400/70">{label}</span>
-      <span className={`text-sm font-bold leading-tight ${valueClass ?? ""}`}>
+      <span className={`text-xs font-bold leading-tight ${valueClass ?? ""}`}>
         {value}
         {unit ? <span className="text-[9px] font-normal opacity-70 ml-0.5">{unit}</span> : null}
       </span>

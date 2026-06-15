@@ -16,7 +16,7 @@ interface Props {
     fuelCapacityGal: number;
     maxCrosswindKts: number;
   } | null;
-  onPosition: (p: Pt | null, headingDeg: number, gsKts: number) => void;
+  onPosition: (p: Pt | null, headingDeg: number, gsKts: number, altFt: number | null) => void;
   onExit: () => void;
   /** Controlled from WeatherApp — panel visibility */
   hudOpen?: boolean;
@@ -98,10 +98,10 @@ export default function ActualFlightHUD({
   }, []);
 
   useEffect(() => {
-    onPosition(pos, hdg, gsKts);
-    return () => onPosition(null, 0, 0);
+    onPosition(pos, hdg, gsKts, altFt);
+    return () => onPosition(null, 0, 0, null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pos?.lat, pos?.lon, hdg, gsKts]);
+  }, [pos?.lat, pos?.lon, hdg, gsKts, altFt]);
 
   // Nearest upcoming waypoint
   let nextWp = waypoints[0] ?? null;

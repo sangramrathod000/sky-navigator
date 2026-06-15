@@ -161,8 +161,25 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [livePos, setLivePos] = useState<Pt | null>(null);
   const [liveHdg, setLiveHdg] = useState(0);
   const [liveGs, setLiveGs] = useState(0);
+  const [flightStartTime, setFlightStartTime] = useState<number | null>(null);
+  const [liveAlt, setLiveAlt] = useState<number | null>(null);
+  const [stripHeight, setStripHeight] = useState(0);
   const [hudOpen, setHudOpen] = useState(false);
   const [stripExpanded, setStripExpanded] = useState(true);
+
+  useEffect(() => {
+    if (flightMode) {
+      if (!flightStartTime) {
+        setFlightStartTime(Date.now());
+      }
+    } else {
+      setFlightStartTime(null);
+      setLiveAlt(null);
+      setStripHeight(0);
+    }
+  }, [flightMode]);
+
+  const stripOffset = mode === "aviation" && !!flightMode ? stripHeight : 0;
   const [activeAirportBriefing, setActiveAirportBriefing] = useState<string | null>(null);
   const [wxCollapsed, setWxCollapsed] = useState(false);
   const [windsCollapsed, setWindsCollapsed] = useState(false);
@@ -1146,36 +1163,30 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </Suspense>
           </ClientOnly>
 
-          {(() => {
-            const stripActive = mode === "aviation" && !!flightMode;
-            const stripOffset = stripActive && stripExpanded ? 56 : stripActive ? 44 : 0;
-            return (
-              <Suspense fallback={null}>
-                <WeatherLayerPanel
-                  mode={mode}
-                  activeStyleId={styleId}
-                  onStyleChange={(s: MapStyle) => setStyleId(s.id)}
-                  activeOverlays={overlays}
-                  onToggleOverlay={toggleOverlay}
-                  onClearOverlays={clearOverlays}
-                  googleKey={userKeys.googleMapsApiKey ?? ""}
-                  owmKey={userKeys.owmApiKey ?? ""}
-                  maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
-                  onSaveKeys={(google, owm, maplibreStyleUrl) =>
-                    saveApiKeys({ ...userKeys, googleMapsApiKey: google, owmApiKey: owm, maplibreStyleUrl })
-                  }
-                  rvRadarReady={rvReady.radar}
-                  rvSatReady={rvReady.satellite}
-                  gibsSatellite={userKeys.gibsSatellite}
-                  gibsDate={userKeys.gibsDate}
-                  gibsBaseUrl={userKeys.gibsBaseUrl}
-                  satelliteOpacity={satelliteOpacity}
-                  onUpdateSatelliteOpacity={setSatelliteOpacity}
-                  bottomOffsetPx={stripOffset}
-                />
-              </Suspense>
-            );
-          })()}
+          <Suspense fallback={null}>
+            <WeatherLayerPanel
+              mode={mode}
+              activeStyleId={styleId}
+              onStyleChange={(s: MapStyle) => setStyleId(s.id)}
+              activeOverlays={overlays}
+              onToggleOverlay={toggleOverlay}
+              onClearOverlays={clearOverlays}
+              googleKey={userKeys.googleMapsApiKey ?? ""}
+              owmKey={userKeys.owmApiKey ?? ""}
+              maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
+              onSaveKeys={(google, owm, maplibreStyleUrl) =>
+                saveApiKeys({ ...userKeys, googleMapsApiKey: google, owmApiKey: owm, maplibreStyleUrl })
+              }
+              rvRadarReady={rvReady.radar}
+              rvSatReady={rvReady.satellite}
+              gibsSatellite={userKeys.gibsSatellite}
+              gibsDate={userKeys.gibsDate}
+              gibsBaseUrl={userKeys.gibsBaseUrl}
+              satelliteOpacity={satelliteOpacity}
+              onUpdateSatelliteOpacity={setSatelliteOpacity}
+              bottomOffsetPx={stripOffset}
+            />
+          </Suspense>
 
           {/* Selected point info overlay — collapsible to icon */}
           {selected &&
@@ -1185,8 +1196,6 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               const displayLat = flying ? livePos!.lat : selected.lat;
               const displayLon = flying ? livePos!.lon : selected.lon;
               const displayName = flying ? "Aircraft position" : `📍 ${placeName}`;
-              const stripActive = mode === "aviation" && !!flightMode;
-              const stripOffset = stripActive && stripExpanded ? 56 : stripActive ? 44 : 0;
 
               if (windsCollapsed) {
                 return (
@@ -1354,9 +1363,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               pos={livePos}
               hdg={liveHdg}
               gsKts={liveGs}
+              altFt={liveAlt}
               winds={liveWinds ?? winds}
               expanded={stripExpanded}
               onToggle={() => setStripExpanded((v) => !v)}
+              flightStartTime={flightStartTime}
+              onHeightChange={setStripHeight}
             />
           )}
         </div>
@@ -1506,9 +1518,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <LiveFlightHUD
               fp={fp}
               aircraftOverride={activeAircraftParams}
-              onPosition={(p, h) => {
+              onPosition={(p, h, gs, alt) => {
                 setLivePos(p);
                 setLiveHdg(h);
+                setLiveGs(gs);
+                setLiveAlt(alt);
               }}
               onExit={() => {
                 setFlightMode(null);
@@ -1538,10 +1552,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <ActualFlightHUD
               fp={fp}
               aircraftOverride={activeAircraftParams}
-              onPosition={(p, h, gs) => {
+              onPosition={(p, h, gs, alt) => {
                 setLivePos(p);
                 setLiveHdg(h);
                 setLiveGs(gs);
+                setLiveAlt(alt);
               }}
               onExit={() => {
                 setFlightMode(null);
@@ -1573,7 +1588,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             {/* HUD toggle now lives inside the top-right 3-dot menu */}
 
             {/* Live weather — bottom left, updates as aircraft moves */}
-            <div className="fixed bottom-4 left-3 z-[800] font-mono text-xs">
+            <div className="fixed left-3 z-[800] font-mono text-xs" style={{ bottom: stripOffset + 16 }}>
               <InFlightWeatherPanel
                 collapsed={wxCollapsed}
                 onToggleCollapsed={() => setWxCollapsed((v) => !v)}

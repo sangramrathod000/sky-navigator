@@ -268,6 +268,7 @@ function SettingsPage() {
   const { keys, update, clearOne } = useApiKeysEditor();
   const { units, updateUnits } = useMeasurementUnits();
   const [hudParams, setHudParams] = useHudParams();
+  const [activeTab, setActiveTab] = useState<"units" | "hud" | "api" | "maps">("units");
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -285,384 +286,448 @@ function SettingsPage() {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 py-8 space-y-10">
+      <main className="max-w-3xl mx-auto px-4 py-8 space-y-8">
         
-        {/* SECTION 1: MEASUREMENT UNITS */}
-        <section className="space-y-4">
-          <div>
-            <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Global Measurement Units</h2>
-            <p className="text-xs text-muted-foreground">
-              Configure your preferred unit of measurements. These values apply reactively across aviation flight instruments, ground tracks, and marine logs.
-            </p>
-          </div>
+        {/* Navigation Tabs */}
+        <div className="flex border-b border-border gap-1 overflow-x-auto pb-px scrollbar-none">
+          <button
+            onClick={() => setActiveTab("units")}
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
+              activeTab === "units"
+                ? "text-primary border-primary font-bold"
+                : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
+            }`}
+          >
+            📏 General Units
+          </button>
+          <button
+            onClick={() => setActiveTab("hud")}
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
+              activeTab === "hud"
+                ? "text-primary border-primary font-bold"
+                : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
+            }`}
+          >
+            ✈️ In-Flight HUD
+          </button>
+          <button
+            onClick={() => setActiveTab("api")}
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
+              activeTab === "api"
+                ? "text-primary border-primary font-bold"
+                : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
+            }`}
+          >
+            🔑 API Credentials
+          </button>
+          <button
+            onClick={() => setActiveTab("maps")}
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
+              activeTab === "maps"
+                ? "text-primary border-primary font-bold"
+                : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
+            }`}
+          >
+            🗺️ Maps & Layers
+          </button>
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            
-            {/* Height & Altitude */}
-            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
-              <div>
-                <h3 className="text-sm font-semibold">Altitude & Elevation</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Used for flight levels, vertical speed, and terrain clearances.</p>
-              </div>
-              <div className="flex gap-2 mt-3">
-                <button
-                  onClick={() => updateUnits({ height: "ft" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.height === "ft"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Feet (ft)
-                </button>
-                <button
-                  onClick={() => updateUnits({ height: "m" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.height === "m"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Meters (m)
-                </button>
-              </div>
-            </div>
-
-            {/* Fuel & Liquid Quantity */}
-            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
-              <div>
-                <h3 className="text-sm font-semibold">Fuel & Capacity</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Used for remaining fuel quantities, tank capacities, and consumption rates.</p>
-              </div>
-              <div className="flex gap-2 mt-3">
-                <button
-                  onClick={() => updateUnits({ fuel: "gal" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.fuel === "gal"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Gallons (gal)
-                </button>
-                <button
-                  onClick={() => updateUnits({ fuel: "ltr" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.fuel === "ltr"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Liters (ltr)
-                </button>
-                <button
-                  onClick={() => updateUnits({ fuel: "kg" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.fuel === "kg"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Kilograms (kg)
-                </button>
-              </div>
-            </div>
-
-            {/* Speed & Velocity */}
-            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
-              <div>
-                <h3 className="text-sm font-semibold">Speed & Wind Velocity</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Used for speedometer tape, circular dials, wind indicators, and track speeds.</p>
-              </div>
-              <div className="flex gap-2 mt-3">
-                <button
-                  onClick={() => updateUnits({ speed: "kts" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.speed === "kts"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Knots (kts)
-                </button>
-                <button
-                  onClick={() => updateUnits({ speed: "kmh" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.speed === "kmh"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  km/h
-                </button>
-                <button
-                  onClick={() => updateUnits({ speed: "mph" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.speed === "mph"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  mph
-                </button>
-              </div>
-            </div>
-
-            {/* Mass & Weight */}
-            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
-              <div>
-                <h3 className="text-sm font-semibold">Weight & Balance Mass</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Used for Max Takeoff Weights (MTOW) and All Up Weights (AUW) calculations.</p>
-              </div>
-              <div className="flex gap-2 mt-3">
-                <button
-                  onClick={() => updateUnits({ weight: "lbs" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.weight === "lbs"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Pounds (lbs)
-                </button>
-                <button
-                  onClick={() => updateUnits({ weight: "kg" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.weight === "kg"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Kilograms (kg)
-                </button>
-              </div>
-            </div>
-
-            {/* Temperature scale */}
-            <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
-              <div>
-                <h3 className="text-sm font-semibold">Temperature scale</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Used for METAR, weather indicators, and deck temp readings.</p>
-              </div>
-              <div className="flex gap-2 mt-3">
-                <button
-                  onClick={() => updateUnits({ temp: "C" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.temp === "C"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Celsius (°C)
-                </button>
-                <button
-                  onClick={() => updateUnits({ temp: "F" })}
-                  className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                    units.temp === "F"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  Fahrenheit (°F)
-                </button>
-              </div>
-            </div>
-
-          </div>
-        </section>
-
-        {/* SECTION 1B: IN-FLIGHT DISPLAY */}
-        <section className="space-y-4">
-          <div>
-            <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1 flex items-center gap-2">
-              <Gauge className="h-3.5 w-3.5 text-primary" /> In-Flight Display
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Choose which parameter groups appear in the bottom strip while flying (simulator or actual flight). The strip is collapsible to a chip.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {(Object.keys(HUD_PARAM_META) as HudParamKey[]).map((k) => {
-              const meta = HUD_PARAM_META[k];
-              const active = hudParams[k];
-              return (
-                <button
-                  key={k}
-                  onClick={() => setHudParams({ [k]: !active })}
-                  className={`text-left rounded-lg border p-3 transition ${
-                    active
-                      ? "bg-primary/10 border-primary/50"
-                      : "bg-card border-border hover:border-muted-foreground/40"
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm font-semibold">{meta.label}</span>
-                    <span
-                      className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full ${
-                        active
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-secondary text-muted-foreground"
-                      }`}
-                    >
-                      {active ? "On" : "Off"}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground leading-snug">{meta.description}</p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* SECTION 2: WEATHER DATA APIS */}
-        <section className="space-y-4">
-          <div className="border-b border-border pb-2">
-            <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
-              🌤️ Weather Data APIs
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Configure private cloud API keys for meteorological warnings, air quality models, and Chicago/Windy style map overlays.
-            </p>
-          </div>
-
-          <div className="space-y-4">
-            {FIELDS.filter(f => f.category === "weather").map((f) => (
-              <KeyCard
-                key={f.id}
-                field={f}
-                value={keys[f.id] ?? ""}
-                pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
-                onSave={(v, pairV) => {
-                  const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
-                  if (f.pairWith) (patch as any)[f.pairWith] = pairV;
-                  update(patch);
-                }}
-                onClear={() => {
-                  clearOne(f.id);
-                  if (f.pairWith) clearOne(f.pairWith);
-                }}
-              />
-            ))}
-          </div>
-        </section>
-
-        {/* SECTION 3: MAPS & VISUAL APIS */}
-        <section className="space-y-4">
-          <div className="border-b border-border pb-2">
-            <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
-              🗺️ Maps & Visual APIs
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Configure premium geocoding servers, Google Maps map tiles, and custom vector styles with GPU 3D buildings.
-            </p>
-          </div>
-
-          <div className="space-y-4">
-            {FIELDS.filter(f => f.category === "map").map((f) => (
-              <KeyCard
-                key={f.id}
-                field={f}
-                value={keys[f.id] ?? ""}
-                pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
-                onSave={(v, pairV) => {
-                  const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
-                  if (f.pairWith) (patch as any)[f.pairWith] = pairV;
-                  update(patch);
-                }}
-                onClear={() => {
-                  clearOne(f.id);
-                  if (f.pairWith) clearOne(f.pairWith);
-                }}
-              />
-            ))}
-            <GibsConfigCard keys={keys} update={update} />
-          </div>
-        </section>
-
-        {/* SECTION 4: AVIATION DATA APIS */}
-        <section className="space-y-4">
-          <div className="border-b border-border pb-2">
-            <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
-              ✈️ Aviation Data APIs
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Configure authentic international aviation weather feeds, decoded METAR streams, and preferred data providers.
-            </p>
-          </div>
-
-          {/* Preferred Provider Selection Dropdown */}
-          <div className="rounded-lg border border-border bg-card p-4">
-            <div className="flex items-center justify-between gap-3 mb-3">
-              <div>
-                <h3 className="text-sm font-semibold">Preferred Aviation Data Provider</h3>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Select which authentic global network provides METAR observations. NOAA is free and doesn't require any key.
-                </p>
-              </div>
-            </div>
-            <select
-              value={keys.aviationProvider ?? "noaa"}
-              onChange={(e) => update({ aviationProvider: e.target.value as any })}
-              className="w-full h-9 rounded-md bg-input border border-border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring font-medium"
-            >
-              <option value="noaa">🇺🇸 NOAA Aviation Weather (Free, Default)</option>
-              <option value="avwx">✈️ AVWX.rest API (Requires AVWX token)</option>
-              <option value="checkwx">🌦️ CheckWX API (Requires CheckWX key)</option>
-              <option value="aerodatabox">📦 AeroDataBox API (Requires RapidAPI key)</option>
-            </select>
-          </div>
-
-          <div className="space-y-4">
-            {FIELDS.filter(f => f.category === "aviation").map((f) => (
-              <KeyCard
-                key={f.id}
-                field={f}
-                value={keys[f.id] ?? ""}
-                pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
-                onSave={(v, pairV) => {
-                  const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
-                  if (f.pairWith) (patch as any)[f.pairWith] = pairV;
-                  update(patch);
-                }}
-                onClear={() => {
-                  clearOne(f.id);
-                  if (f.pairWith) clearOne(f.pairWith);
-                }}
-              />
-            ))}
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
-          <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-3 font-semibold">Active Server Data Sources</h3>
-          <div className="space-y-2">
-            {FIELDS.map((f) => {
-              const active = Boolean(keys[f.id]);
-              return (
-                <div key={f.id} className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">{f.feature}</span>
-                  <span
-                    className={`font-num text-[10px] px-2.5 py-0.5 rounded-full border ${
-                      active
-                        ? "bg-primary/15 border-primary/40 text-primary font-semibold"
-                        : "bg-secondary border-border text-muted-foreground"
-                    }`}
-                  >
-                    {active ? `Private (${f.label.split(" ")[0]})` : f.fallback}
-                  </span>
+        {/* Tab content area */}
+        <div className="mt-4">
+          {activeTab === "units" && (
+            <div className="space-y-6 animate-in fade-in duration-200">
+              {/* SECTION 1: MEASUREMENT UNITS */}
+              <section className="space-y-4">
+                <div>
+                  <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Global Measurement Units</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Configure your preferred unit of measurements. These values apply reactively across aviation flight instruments, ground tracks, and marine logs.
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-        </section>
 
-        <section className="flex items-start gap-3 rounded-lg border border-border bg-secondary/40 p-4 text-xs text-muted-foreground">
-          <ShieldCheck className="h-4 w-4 mt-0.5 shrink-0 text-primary" />
-          <p>
-            Your keys are stored only in this browser (localStorage) and are sent per-request to the app's server
-            functions, which forward them to the respective provider. Keys are never logged or persisted server-side.
-          </p>
-        </section>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  
+                  {/* Height & Altitude */}
+                  <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+                    <div>
+                      <h3 className="text-sm font-semibold">Altitude & Elevation</h3>
+                      <p className="text-xs text-muted-foreground mt-0.5">Used for flight levels, vertical speed, and terrain clearances.</p>
+                    </div>
+                    <div className="flex gap-2 mt-3">
+                      <button
+                        onClick={() => updateUnits({ height: "ft" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.height === "ft"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Feet (ft)
+                      </button>
+                      <button
+                        onClick={() => updateUnits({ height: "m" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.height === "m"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Meters (m)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Fuel & Liquid Quantity */}
+                  <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+                    <div>
+                      <h3 className="text-sm font-semibold">Fuel & Capacity</h3>
+                      <p className="text-xs text-muted-foreground mt-0.5">Used for remaining fuel quantities, tank capacities, and consumption rates.</p>
+                    </div>
+                    <div className="flex gap-2 mt-3">
+                      <button
+                        onClick={() => updateUnits({ fuel: "gal" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.fuel === "gal"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Gallons (gal)
+                      </button>
+                      <button
+                        onClick={() => updateUnits({ fuel: "ltr" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.fuel === "ltr"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Liters (ltr)
+                      </button>
+                      <button
+                        onClick={() => updateUnits({ fuel: "kg" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.fuel === "kg"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Kilograms (kg)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Speed & Velocity */}
+                  <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+                    <div>
+                      <h3 className="text-sm font-semibold">Speed & Wind Velocity</h3>
+                      <p className="text-xs text-muted-foreground mt-0.5">Used for speedometer tape, circular dials, wind indicators, and track speeds.</p>
+                    </div>
+                    <div className="flex gap-2 mt-3">
+                      <button
+                        onClick={() => updateUnits({ speed: "kts" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.speed === "kts"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Knots (kts)
+                      </button>
+                      <button
+                        onClick={() => updateUnits({ speed: "kmh" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.speed === "kmh"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        km/h
+                      </button>
+                      <button
+                        onClick={() => updateUnits({ speed: "mph" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.speed === "mph"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        mph
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Mass & Weight */}
+                  <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+                    <div>
+                      <h3 className="text-sm font-semibold">Weight & Balance Mass</h3>
+                      <p className="text-xs text-muted-foreground mt-0.5">Used for Max Takeoff Weights (MTOW) and All Up Weights (AUW) calculations.</p>
+                    </div>
+                    <div className="flex gap-2 mt-3">
+                      <button
+                        onClick={() => updateUnits({ weight: "lbs" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.weight === "lbs"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Pounds (lbs)
+                      </button>
+                      <button
+                        onClick={() => updateUnits({ weight: "kg" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.weight === "kg"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Kilograms (kg)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Temperature scale */}
+                  <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
+                    <div>
+                      <h3 className="text-sm font-semibold">Temperature scale</h3>
+                      <p className="text-xs text-muted-foreground mt-0.5">Used for METAR, weather indicators, and deck temp readings.</p>
+                    </div>
+                    <div className="flex gap-2 mt-3">
+                      <button
+                        onClick={() => updateUnits({ temp: "C" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.temp === "C"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Celsius (°C)
+                      </button>
+                      <button
+                        onClick={() => updateUnits({ temp: "F" })}
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
+                          units.temp === "F"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        Fahrenheit (°F)
+                      </button>
+                    </div>
+                  </div>
+
+                </div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === "hud" && (
+            <div className="space-y-6 animate-in fade-in duration-200">
+              {/* SECTION 1B: IN-FLIGHT DISPLAY */}
+              <section className="space-y-4">
+                <div>
+                  <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1 flex items-center gap-2">
+                    <Gauge className="h-3.5 w-3.5 text-primary" /> In-Flight Display
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Choose which parameter groups appear in the bottom strip while flying (simulator or actual flight). The strip is collapsible to a chip.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {(Object.keys(HUD_PARAM_META) as HudParamKey[]).map((k) => {
+                    const meta = HUD_PARAM_META[k];
+                    const active = hudParams[k];
+                    return (
+                      <button
+                        key={k}
+                        onClick={() => setHudParams({ [k]: !active })}
+                        className={`text-left rounded-lg border p-3 transition ${
+                          active
+                            ? "bg-primary/10 border-primary/50"
+                            : "bg-card border-border hover:border-muted-foreground/40"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-sm font-semibold">{meta.label}</span>
+                          <span
+                            className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full ${
+                              active
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-secondary text-muted-foreground"
+                            }`}
+                          >
+                            {active ? "On" : "Off"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground leading-snug">{meta.description}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === "api" && (
+            <div className="space-y-6 animate-in fade-in duration-200">
+              {/* SECTION 2: WEATHER DATA APIS */}
+              <section className="space-y-4">
+                <div className="border-b border-border pb-2">
+                  <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
+                    🌤️ Weather Data APIs
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Configure private cloud API keys for meteorological warnings, air quality models, and Chicago/Windy style map overlays.
+                  </p>
+                </div>
+
+                <div className="space-y-4">
+                  {FIELDS.filter(f => f.category === "weather").map((f) => (
+                    <KeyCard
+                      key={f.id}
+                      field={f}
+                      value={keys[f.id] ?? ""}
+                      pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
+                      onSave={(v, pairV) => {
+                        const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
+                        if (f.pairWith) (patch as any)[f.pairWith] = pairV;
+                        update(patch);
+                      }}
+                      onClear={() => {
+                        clearOne(f.id);
+                        if (f.pairWith) clearOne(f.pairWith);
+                      }}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* SECTION 4: AVIATION DATA APIS */}
+              <section className="space-y-4">
+                <div className="border-b border-border pb-2">
+                  <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
+                    ✈️ Aviation Data APIs
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Configure authentic international aviation weather feeds, decoded METAR streams, and preferred data providers.
+                  </p>
+                </div>
+
+                {/* Preferred Provider Selection Dropdown */}
+                <div className="rounded-lg border border-border bg-card p-4">
+                  <div className="flex items-center justify-between gap-3 mb-3">
+                    <div>
+                      <h3 className="text-sm font-semibold">Preferred Aviation Data Provider</h3>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Select which authentic global network provides METAR observations. NOAA is free and doesn't require any key.
+                      </p>
+                    </div>
+                  </div>
+                  <select
+                    value={keys.aviationProvider ?? "noaa"}
+                    onChange={(e) => update({ aviationProvider: e.target.value as any })}
+                    className="w-full h-9 rounded-md bg-input border border-border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring font-medium"
+                  >
+                    <option value="noaa">🇺🇸 NOAA Aviation Weather (Free, Default)</option>
+                    <option value="avwx">✈️ AVWX.rest API (Requires AVWX token)</option>
+                    <option value="checkwx">🌦️ CheckWX API (Requires CheckWX key)</option>
+                    <option value="aerodatabox">📦 AeroDataBox API (Requires RapidAPI key)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-4">
+                  {FIELDS.filter(f => f.category === "aviation").map((f) => (
+                    <KeyCard
+                      key={f.id}
+                      field={f}
+                      value={keys[f.id] ?? ""}
+                      pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
+                      onSave={(v, pairV) => {
+                        const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
+                        if (f.pairWith) (patch as any)[f.pairWith] = pairV;
+                        update(patch);
+                      }}
+                      onClear={() => {
+                        clearOne(f.id);
+                        if (f.pairWith) clearOne(f.pairWith);
+                      }}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* Server data source configuration status */}
+              <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+                <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-3 font-semibold">Active Server Data Sources</h3>
+                <div className="space-y-2">
+                  {FIELDS.map((f) => {
+                    const active = Boolean(keys[f.id]);
+                    return (
+                      <div key={f.id} className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">{f.feature}</span>
+                        <span
+                          className={`font-num text-[10px] px-2.5 py-0.5 rounded-full border ${
+                            active
+                              ? "bg-primary/15 border-primary/40 text-primary font-semibold"
+                              : "bg-secondary border-border text-muted-foreground"
+                          }`}
+                        >
+                          {active ? `Private (${f.label.split(" ")[0]})` : f.fallback}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="flex items-start gap-3 rounded-lg border border-border bg-secondary/40 p-4 text-xs text-muted-foreground">
+                <ShieldCheck className="h-4 w-4 mt-0.5 shrink-0 text-primary" />
+                <p>
+                  Your keys are stored only in this browser (localStorage) and are sent per-request to the app's server
+                  functions, which forward them to the respective provider. Keys are never logged or persisted server-side.
+                </p>
+              </section>
+            </div>
+          )}
+
+          {activeTab === "maps" && (
+            <div className="space-y-6 animate-in fade-in duration-200">
+              {/* SECTION 3: MAPS & VISUAL APIS */}
+              <section className="space-y-4">
+                <div className="border-b border-border pb-2">
+                  <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
+                    🗺️ Maps & Visual APIs
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Configure premium geocoding servers, Google Maps map tiles, and custom vector styles with GPU 3D buildings.
+                  </p>
+                </div>
+
+                <div className="space-y-4">
+                  {FIELDS.filter(f => f.category === "map").map((f) => (
+                    <KeyCard
+                      key={f.id}
+                      field={f}
+                      value={keys[f.id] ?? ""}
+                      pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
+                      onSave={(v, pairV) => {
+                        const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
+                        if (f.pairWith) (patch as any)[f.pairWith] = pairV;
+                        update(patch);
+                      }}
+                      onClear={() => {
+                        clearOne(f.id);
+                        if (f.pairWith) clearOne(f.pairWith);
+                      }}
+                    />
+                  ))}
+                  <GibsConfigCard keys={keys} update={update} />
+                </div>
+              </section>
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );
