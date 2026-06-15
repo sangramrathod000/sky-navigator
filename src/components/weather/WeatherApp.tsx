@@ -1134,24 +1134,31 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </Suspense>
           </ClientOnly>
 
-          <Suspense fallback={null}>
-            <WeatherLayerPanel
-              mode={mode}
-              activeStyleId={styleId}
-              onStyleChange={(s: MapStyle) => setStyleId(s.id)}
-              activeOverlays={overlays}
-              onToggleOverlay={toggleOverlay}
-              onClearOverlays={clearOverlays}
-              googleKey={userKeys.googleMapsApiKey ?? ""}
-              owmKey={userKeys.owmApiKey ?? ""}
-              maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
-              onSaveKeys={(google, owm, maplibreStyleUrl) =>
-                saveApiKeys({ ...userKeys, googleMapsApiKey: google, owmApiKey: owm, maplibreStyleUrl })
-              }
-              rvRadarReady={rvReady.radar}
-              rvSatReady={rvReady.satellite}
-            />
-          </Suspense>
+          {(() => {
+            const stripActive = mode === "aviation" && !!flightMode;
+            const stripOffset = stripActive && stripExpanded ? 56 : stripActive ? 44 : 0;
+            return (
+              <Suspense fallback={null}>
+                <WeatherLayerPanel
+                  mode={mode}
+                  activeStyleId={styleId}
+                  onStyleChange={(s: MapStyle) => setStyleId(s.id)}
+                  activeOverlays={overlays}
+                  onToggleOverlay={toggleOverlay}
+                  onClearOverlays={clearOverlays}
+                  googleKey={userKeys.googleMapsApiKey ?? ""}
+                  owmKey={userKeys.owmApiKey ?? ""}
+                  maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
+                  onSaveKeys={(google, owm, maplibreStyleUrl) =>
+                    saveApiKeys({ ...userKeys, googleMapsApiKey: google, owmApiKey: owm, maplibreStyleUrl })
+                  }
+                  rvRadarReady={rvReady.radar}
+                  rvSatReady={rvReady.satellite}
+                  bottomOffsetPx={stripOffset}
+                />
+              </Suspense>
+            );
+          })()}
 
           {/* Selected point info overlay — collapsible to icon */}
           {selected &&
