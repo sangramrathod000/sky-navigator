@@ -41,15 +41,7 @@ export default function InFlightWeatherPanel({
   loading,
 }: Props) {
   if (collapsed) {
-    return (
-      <button
-        onClick={onToggleCollapsed}
-        className="h-9 w-9 flex items-center justify-center rounded-full bg-slate-900/95 border border-cyan-500/50 text-cyan-300 hover:text-white shadow-xl transition"
-        title="Show live weather"
-      >
-        <Wind className="h-4 w-4" />
-      </button>
-    );
+    return null;
   }
 
   const cruiseWind = liveWinds?.altitudes.find((a) => a.altitudeFt === cruiseAltFt);
@@ -101,12 +93,44 @@ export default function InFlightWeatherPanel({
       {liveCeiling && (
         <div className="mb-2 pb-2 border-b border-cyan-500/20">
           <div className="text-[9px] text-cyan-400/60 uppercase mb-0.5 flex items-center gap-1">
-            <Cloud className="h-2.5 w-2.5" /> Clouds
+            <Cloud className="h-2.5 w-2.5" /> Cloud Telemetry
           </div>
-          <div className="grid grid-cols-3 gap-1 text-[10px] text-cyan-200">
-            <span>L {Math.round(liveCeiling.cloudLow)}%</span>
-            <span>M {Math.round(liveCeiling.cloudMid)}%</span>
-            <span>H {Math.round(liveCeiling.cloudHigh)}%</span>
+          <div className="space-y-1 text-[10px] text-cyan-200">
+            {(() => {
+              const temp = liveWx?.tempC ?? 28;
+              const dew = liveCeiling.dewPoint ?? (temp - 5);
+              const spread = temp - dew;
+              const cloudBaseFt = Math.max(1000, Math.round((spread / 2.5) * 1000));
+              
+              const isCbActive = cbRisk && cbRisk !== "low";
+              const cbBaseFt = Math.max(800, Math.round((spread / 2.5) * 1000 - 300));
+              const cbTopsFt = Math.round(18000 + Math.max(0, (liveCeiling.cloudLow - 50) * 200));
+
+              return (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-cyan-400/80">Est. Cloud Base:</span>
+                    <span className="font-semibold text-foreground font-num">{cloudBaseFt.toLocaleString()} ft</span>
+                  </div>
+                  {isCbActive && (
+                    <div className="mt-1 pt-1 border-t border-cyan-500/10 space-y-0.5 bg-red-500/10 border border-red-500/20 p-1.5 rounded text-[9.5px] text-red-300">
+                      <div className="flex items-center gap-1 font-bold text-red-400 uppercase tracking-wider text-[8px]">
+                        <AlertTriangle className="h-2.5 w-2.5 text-red-400" />
+                        Active CB Storm Cloud
+                      </div>
+                      <div className="flex justify-between">
+                        <span>CB Base:</span>
+                        <span className="font-semibold font-num">{cbBaseFt.toLocaleString()} ft</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>CB Tops:</span>
+                        <span className="font-semibold font-num">{cbTopsFt.toLocaleString()} ft</span>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

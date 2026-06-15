@@ -83,6 +83,7 @@ export interface AircraftParams {
   id: string;
   name: string;
   category: string;
+  aircraftSymbol?: "fixed-wing" | "rotary-wing" | "other";
   cruiseKts: number;
   vneKts: number;
   vnoKts: number;
@@ -128,6 +129,13 @@ const PARAM_FIELDS: {
     type: "text",
     group: "identity",
     placeholder: "Helo / SEP / MEP / Jet",
+  },
+  {
+    key: "aircraftSymbol",
+    label: "Map Symbol Type",
+    unit: "",
+    type: "text",
+    group: "identity",
   },
   { key: "cruiseKts", label: "Cruise Speed", unit: "kt", type: "number", group: "speeds" },
   { key: "vneKts", label: "Vne", unit: "kt", type: "number", group: "speeds" },
@@ -180,6 +188,7 @@ function toParams(a: (typeof AIRCRAFT)[0]): AircraftParams {
     id: a.id,
     name: a.name,
     category: a.category,
+    aircraftSymbol: a.category === "Helo" ? "rotary-wing" : "fixed-wing",
     cruiseKts: a.cruiseKts,
     vneKts: a.vneKts,
     vnoKts: a.vneKts - 10,
@@ -694,6 +703,7 @@ export default function FlightPlanPanel({
       id: `${CUSTOM_ID_PREFIX}${Date.now()}`,
       name: "",
       category: "Helo",
+      aircraftSymbol: "rotary-wing",
       cruiseKts: 120,
       vneKts: 150,
       vnoKts: 130,
@@ -956,34 +966,54 @@ export default function FlightPlanPanel({
                         {grp.label}
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        {fields.map((f) => (
-                          <div
-                            key={String(f.key)}
-                            className={f.key === "name" || f.key === "notes" ? "col-span-2" : ""}
-                          >
-                            <div className="text-[10px] text-muted-foreground mb-0.5">
-                              {f.label} {f.unit && <span className="opacity-60">({f.unit})</span>}
+                        {fields.map((f) => {
+                          if (f.key === "aircraftSymbol") {
+                            return (
+                              <div key={String(f.key)}>
+                                <div className="text-[10px] text-muted-foreground mb-0.5">
+                                  {f.label}
+                                </div>
+                                <select
+                                  value={editParams.aircraftSymbol ?? "fixed-wing"}
+                                  onChange={(e) => setField("aircraftSymbol", e.target.value)}
+                                  className="w-full h-7 rounded bg-input border border-border px-2 text-xs focus:border-aviation/60 focus:outline-none transition"
+                                >
+                                  <option value="fixed-wing">✈ Fixed Wing</option>
+                                  <option value="rotary-wing">🚁 Rotary Wing</option>
+                                  <option value="other">🧭 Other / Pointer</option>
+                                </select>
+                              </div>
+                            );
+                          }
+                          return (
+                            <div
+                              key={String(f.key)}
+                              className={f.key === "name" || f.key === "notes" ? "col-span-2" : ""}
+                            >
+                              <div className="text-[10px] text-muted-foreground mb-0.5">
+                                {f.label} {f.unit && <span className="opacity-60">({f.unit})</span>}
+                              </div>
+                              <div className="relative">
+                                <input
+                                  type={f.type}
+                                  value={
+                                    editParams[f.key] !== undefined && editParams[f.key] !== null
+                                      ? String(editParams[f.key])
+                                      : ""
+                                  }
+                                  onChange={(e) => setField(f.key, e.target.value)}
+                                  placeholder={f.placeholder ?? (f.type === "number" ? "—" : "")}
+                                  className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-aviation/60 focus:outline-none transition"
+                                />
+                                {f.unit && (
+                                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted-foreground pointer-events-none">
+                                    {f.unit}
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                            <div className="relative">
-                              <input
-                                type={f.type}
-                                value={
-                                  editParams[f.key] !== undefined && editParams[f.key] !== null
-                                    ? String(editParams[f.key])
-                                    : ""
-                                }
-                                onChange={(e) => setField(f.key, e.target.value)}
-                                placeholder={f.placeholder ?? (f.type === "number" ? "—" : "")}
-                                className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-aviation/60 focus:outline-none transition"
-                              />
-                              {f.unit && (
-                                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted-foreground pointer-events-none">
-                                  {f.unit}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   );

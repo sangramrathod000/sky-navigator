@@ -5,6 +5,7 @@ import { X, Plus, MapPin } from "lucide-react";
 import { haversineNm, initialBearing, formatHM, type Pt } from "@/lib/weather/flightMath";
 import { AVIATION_STATIONS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
 import { getMetar } from "@/lib/weather/aviation.functions";
+import { useUserKeys } from "@/lib/settings/apiKeys";
 
 export interface ProximityPoi {
   id: string;
@@ -109,17 +110,32 @@ function AlertCard({ alert, onDismiss }: { alert: ActiveAlert; onDismiss: () => 
   const [metar, setMetar] = useState<string | null>(null);
   const [metarLoading, setMetarLoading] = useState(false);
   const fetchMetar = useServerFn(getMetar);
+  const userKeys = useUserKeys();
 
   useEffect(() => {
     if (alert.kind !== "airport") return;
     let cancelled = false;
     setMetarLoading(true);
-    fetchMetar({ data: { icao: alert.ident } })
+    fetchMetar({
+      data: {
+        icao: alert.ident,
+        provider: userKeys.aviationProvider ?? "noaa",
+        avwxToken: userKeys.avwxToken,
+        checkwxApiKey: userKeys.checkwxApiKey,
+        rapidApiKey: userKeys.rapidApiKey,
+      },
+    })
       .then((r) => { if (!cancelled) setMetar(r?.raw ?? null); })
       .catch(() => { if (!cancelled) setMetar(null); })
       .finally(() => { if (!cancelled) setMetarLoading(false); });
     return () => { cancelled = true; };
-  }, [alert.id]);
+  }, [
+    alert.id,
+    userKeys.aviationProvider,
+    userKeys.avwxToken,
+    userKeys.checkwxApiKey,
+    userKeys.rapidApiKey,
+  ]);
 
   const accent =
     alert.kind === "airport" ? "border-cyan-400/50 bg-cyan-950/70" :

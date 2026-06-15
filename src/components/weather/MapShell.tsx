@@ -57,7 +57,13 @@ interface Props {
   proximityTargets?: Array<{ id: string; ident: string; lat: number; lon: number; kind: string }>;
   onPoiClick?: (id: string) => void;
   onSelectAirport?: (icao: string) => void;
+  // NASA GIBS settings
+  gibsSatellite?: "terra" | "aqua" | "viirs";
+  gibsDate?: string;
+  gibsBaseUrl?: string;
+  satelliteOpacity?: { vis: number; ir: number; wv: number };
 }
+
 
 function formatDMS(value: number, isLat: boolean): string {
   const hemi = isLat ? (value >= 0 ? "N" : "S") : value >= 0 ? "E" : "W";
@@ -465,6 +471,10 @@ export default function MapShell({
   proximityTargets,
   onPoiClick,
   onSelectAirport,
+  gibsSatellite,
+  gibsDate,
+  gibsBaseUrl,
+  satelliteOpacity,
 }: Props) {
   const styleDef = getMapStyleById(mapStyleId);
   const styleUrl = resolveMapStyleUrl(styleDef, { googleMapsApiKey, maplibreStyleUrl });
@@ -472,6 +482,87 @@ export default function MapShell({
   const fallbackUrl = resolveMapStyleUrl(fallbackStyle, { googleMapsApiKey, maplibreStyleUrl })!;
   const activeStyle = styleUrl ? styleDef : fallbackStyle;
   const activeUrl = styleUrl ?? fallbackUrl;
+
+  // NASA GIBS WMTS Parameters
+  const gibsSat = gibsSatellite ?? "terra";
+  
+  // Calculate best live date to avoid incomplete/empty swaths
+  const getBestLiveDate = () => {
+    const now = new Date();
+    const utcHours = now.getUTCHours();
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    
+    const formatDate = (d: Date) => {
+      const y = d.getUTCFullYear();
+      const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+      const day = String(d.getUTCDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
+    
+    // If before 10:00 UTC (3:30 PM IST), today's GIBS swaths for India are not complete.
+    // Use yesterday's date to ensure complete coverage.
+    return utcHours < 10 ? formatDate(yesterday) : formatDate(now);
+  };
+
+  const gibsDt = gibsDate && gibsDate.trim().length > 0 && gibsDate !== "default"
+    ? gibsDate
+    : getBestLiveDate();
+  const gibsEndpoint = gibsBaseUrl && gibsBaseUrl.trim().length > 0 ? gibsBaseUrl.trim() : "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/";
+  
+  const baseUrlClean = gibsEndpoint.endsWith("/") ? gibsEndpoint : `${gibsEndpoint}/`;
+
+  let visLayerPri = "MODIS_Terra_CorrectedReflectance_TrueColor";
+  let visLayerSec = "MODIS_Aqua_CorrectedReflectance_TrueColor";
+  
+  let irLayerPri = "MODIS_Terra_Brightness_Temp_Band31_Day";
+  let irLayerSec = "MODIS_Aqua_Brightness_Temp_Band31_Day";
+  
+  let wvLayerPri = "MODIS_Terra_Water_Vapor_Near_Infrared";
+  let wvLayerSec = "MODIS_Aqua_Water_Vapor_Near_Infrared";
+  
+  let matrixSet = "GoogleMapsCompatible_Level9";
+
+  if (gibsSat === "aqua") {
+    visLayerPri = "MODIS_Aqua_CorrectedReflectance_TrueColor";
+    visLayerSec = "MODIS_Terra_CorrectedReflectance_TrueColor";
+    
+    irLayerPri = "MODIS_Aqua_Brightness_Temp_Band31_Day";
+    irLayerSec = "MODIS_Terra_Brightness_Temp_Band31_Day";
+    
+    wvLayerPri = "MODIS_Aqua_Water_Vapor_Near_Infrared";
+    wvLayerSec = "MODIS_Terra_Water_Vapor_Near_Infrared";
+  } else if (gibsSat === "viirs") {
+    visLayerPri = "VIIRS_SNPP_CorrectedReflectance_TrueColor";
+    visLayerSec = "VIIRS_NOAA20_CorrectedReflectance_TrueColor";
+    
+    irLayerPri = "VIIRS_SNPP_Brightness_Temp_BandM15_Day";
+    irLayerSec = "MODIS_Aqua_Brightness_Temp_Band31_Day"; // fallback to MODIS Aqua
+    
+    wvLayerPri = "MODIS_Terra_Water_Vapor_Near_Infrared";
+    wvLayerSec = "MODIS_Aqua_Water_Vapor_Near_Infrared";
+  }
+
+  const getGibsUrl = (layer: string, isPng: boolean) => {
+    const ext = isPng ? "png" : "jpg";
+    const endpointUrl = baseUrlClean.includes("gibs.earthdata.nasa.gov")
+      ? baseUrlClean.replace("gibs.earthdata.nasa.gov", "gibs-{s}.earthdata.nasa.gov")
+      : baseUrlClean;
+    return `${endpointUrl}${layer}/default/${gibsDt}/${matrixSet}/{z}/{y}/{x}.${ext}`;
+  };
+
+  const visUrlPri = getGibsUrl(visLayerPri, false);
+  const visUrlSec = getGibsUrl(visLayerSec, false);
+  
+  const irUrlPri = getGibsUrl(irLayerPri, false);
+  const irUrlSec = getGibsUrl(irLayerSec, false);
+  
+  const wvUrlPri = getGibsUrl(wvLayerPri, true);
+  const wvUrlSec = getGibsUrl(wvLayerSec, true);
+
+  const visOpacity = satelliteOpacity?.vis ?? 0.5;
+  const irOpacity = satelliteOpacity?.ir ?? 0.6;
+  const wvOpacity = satelliteOpacity?.wv ?? 0.4;
+
 
   const owm = (layer: string) =>
     `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${encodeURIComponent(owmApiKey ?? "")}`;
@@ -508,239 +599,361 @@ export default function MapShell({
   const rvHost = "https://tilecache.rainviewer.com";
 
   return (
-    <MapContainer
-      center={[INDIA_BOUNDS.centerLat, INDIA_BOUNDS.centerLon]}
-      zoom={5}
-      minZoom={4}
-      maxZoom={12}
-      maxBounds={[
-        [INDIA_BOUNDS.latMin - 5, INDIA_BOUNDS.lonMin - 5],
-        [INDIA_BOUNDS.latMax + 5, INDIA_BOUNDS.lonMax + 5],
-      ]}
-      style={{ height: "100%", width: "100%" }}
-      zoomControl={true}
-      attributionControl={true}
-    >
-      {activeStyle.kind === "vector" ? (
-        <MapLibreTileLayer key={activeStyle.id} url={activeUrl} style={activeUrl} attribution={activeStyle.attribution} mode={mode} />
-      ) : (
-        <TileLayer
-          key={activeStyle.id}
-          url={activeUrl}
-          attribution={activeStyle.attribution}
-          {...(activeStyle.subdomains ? { subdomains: activeStyle.subdomains } : {})}
-        />
-      )}
+    <>
+      <MapContainer
+        center={[INDIA_BOUNDS.centerLat, INDIA_BOUNDS.centerLon]}
+        zoom={5}
+        minZoom={4}
+        maxZoom={12}
+        maxBounds={[
+          [INDIA_BOUNDS.latMin - 5, INDIA_BOUNDS.lonMin - 5],
+          [INDIA_BOUNDS.latMax + 5, INDIA_BOUNDS.lonMax + 5],
+        ]}
+        style={{ height: "100%", width: "100%" }}
+        zoomControl={true}
+        attributionControl={true}
+      >
+        {activeStyle.kind === "vector" ? (
+          <MapLibreTileLayer key={activeStyle.id} url={activeUrl} style={activeUrl} attribution={activeStyle.attribution} mode={mode} />
+        ) : (
+          <TileLayer
+            key={activeStyle.id}
+            url={activeUrl}
+            attribution={activeStyle.attribution}
+            {...(activeStyle.subdomains ? { subdomains: activeStyle.subdomains } : {})}
+          />
+        )}
 
-      {activeOverlays.radar && rvRadarPath && (
-        <TileLayer
-          key={`radar-${rvRadarPath}`}
-          url={`${rvHost}${rvRadarPath}/256/{z}/{x}/{y}/2/1_1.png`}
-          opacity={0.75}
-          zIndex={400}
-          attribution="&copy; RainViewer"
-        />
-      )}
-      {activeOverlays.satellite && rvSatPath && (
-        <TileLayer
-          key={`sat-${rvSatPath}`}
-          url={`${rvHost}${rvSatPath}/256/{z}/{x}/{y}/0/0_0.png`}
-          opacity={0.6}
-          zIndex={401}
-          attribution="&copy; RainViewer"
-        />
-      )}
+        {activeOverlays.radar && rvRadarPath && (
+          <TileLayer
+            key={`radar-${rvRadarPath}`}
+            url={`${rvHost}${rvRadarPath}/256/{z}/{x}/{y}/2/1_1.png`}
+            opacity={0.75}
+            zIndex={400}
+            attribution="&copy; RainViewer"
+          />
+        )}
+        {activeOverlays.satellite && rvSatPath && (
+          <TileLayer
+            key={`sat-${rvSatPath}`}
+            url={`${rvHost}${rvSatPath}/256/{z}/{x}/{y}/0/0_0.png`}
+            opacity={0.6}
+            zIndex={401}
+            attribution="&copy; RainViewer"
+          />
+        )}
 
-      {owmApiKey && activeOverlays.wind && (
-        <TileLayer url={owm("wind_new")} opacity={0.6} zIndex={402} attribution="&copy; OpenWeatherMap" />
-      )}
-      {owmApiKey && activeOverlays.temp && (
-        <TileLayer url={owm("temp_new")} opacity={0.6} zIndex={403} attribution="&copy; OpenWeatherMap" />
-      )}
-      {owmApiKey && activeOverlays.clouds && (
-        <TileLayer url={owm("clouds_new")} opacity={0.6} zIndex={404} attribution="&copy; OpenWeatherMap" />
-      )}
-      {owmApiKey && activeOverlays.precip && (
-        <TileLayer url={owm("precipitation_new")} opacity={0.7} zIndex={405} attribution="&copy; OpenWeatherMap" />
-      )}
-      {owmApiKey && activeOverlays.pressure && (
-        <TileLayer url={owm("pressure_new")} opacity={0.5} zIndex={406} attribution="&copy; OpenWeatherMap" />
-      )}
-      {owmApiKey && activeOverlays.humidity && (
-        <TileLayer url={owm("humidity_new")} opacity={0.55} zIndex={407} attribution="&copy; OpenWeatherMap" />
-      )}
-      {owmApiKey && activeOverlays.snow && (
-        <TileLayer url={owm("snow")} opacity={0.6} zIndex={408} attribution="&copy; OpenWeatherMap" />
-      )}
+        {activeOverlays["gibs-vis"] && (
+          <>
+            {/* Secondary layer underneath to fill the orbit gaps */}
+            <TileLayer
+              key={`gibs-vis-sec-${visLayerSec}-${gibsDt}`}
+              url={visUrlSec}
+              opacity={visOpacity * 0.9}
+              zIndex={409}
+              maxNativeZoom={9}
+              maxZoom={12}
+              className="gibs-remove-black"
+              subdomains={["a", "b", "c"]}
+              attribution="&copy; NASA EOSDIS GIBS"
+            />
+            {/* Primary layer on top */}
+            <TileLayer
+              key={`gibs-vis-pri-${visLayerPri}-${gibsDt}`}
+              url={visUrlPri}
+              opacity={visOpacity}
+              zIndex={410}
+              maxNativeZoom={9}
+              maxZoom={12}
+              className="gibs-remove-black"
+              subdomains={["a", "b", "c"]}
+              attribution="&copy; NASA EOSDIS GIBS"
+            />
+          </>
+        )}
+        {activeOverlays["gibs-ir"] && (
+          <>
+            {/* Secondary layer underneath to fill the orbit gaps */}
+            <TileLayer
+              key={`gibs-ir-sec-${irLayerSec}-${gibsDt}`}
+              url={irUrlSec}
+              opacity={irOpacity * 0.9}
+              zIndex={411}
+              maxNativeZoom={9}
+              maxZoom={12}
+              className={activeOverlays["gibs-highlight"] ? "gibs-hazardous-clouds" : "gibs-remove-black"}
+              subdomains={["a", "b", "c"]}
+              attribution="&copy; NASA EOSDIS GIBS"
+            />
+            {/* Primary layer on top */}
+            <TileLayer
+              key={`gibs-ir-pri-${irLayerPri}-${gibsDt}`}
+              url={irUrlPri}
+              opacity={irOpacity}
+              zIndex={412}
+              maxNativeZoom={9}
+              maxZoom={12}
+              className={activeOverlays["gibs-highlight"] ? "gibs-hazardous-clouds" : "gibs-remove-black"}
+              subdomains={["a", "b", "c"]}
+              attribution="&copy; NASA EOSDIS GIBS"
+            />
+          </>
+        )}
+        {activeOverlays["gibs-wv"] && (
+          <>
+            {/* Secondary layer underneath to fill the orbit gaps */}
+            <TileLayer
+              key={`gibs-wv-sec-${wvLayerSec}-${gibsDt}`}
+              url={wvUrlSec}
+              opacity={wvOpacity * 0.9}
+              zIndex={413}
+              maxNativeZoom={9}
+              maxZoom={12}
+              subdomains={["a", "b", "c"]}
+              attribution="&copy; NASA EOSDIS GIBS"
+            />
+            {/* Primary layer on top */}
+            <TileLayer
+              key={`gibs-wv-pri-${wvLayerPri}-${gibsDt}`}
+              url={wvUrlPri}
+              opacity={wvOpacity}
+              zIndex={414}
+              maxNativeZoom={9}
+              maxZoom={12}
+              subdomains={["a", "b", "c"]}
+              attribution="&copy; NASA EOSDIS GIBS"
+            />
+          </>
+        )}
 
-      <ClickHandler onSelect={onSelect} />
 
-      {mode === "ground" &&
-        cityData?.map((c) => {
-          const temp = Math.round(c.temperature ?? 25);
-          const color = interpolateColor(temp, SCALES.temperature);
-          const emoji = getWeatherEmoji(c.weatherCode ?? 0);
-          
-          const icon = L.divIcon({
-            html: `
-              <div class="flex items-center gap-1.5 bg-slate-950/95 backdrop-blur-sm border rounded-full px-2.5 py-1 shadow-lg hover:scale-110 transition-transform cursor-pointer border-cyan-500/30" style="border-color: ${color}aa">
-                <span class="text-xs shrink-0">${emoji}</span>
-                <span class="text-[10.5px] font-bold font-num shrink-0" style="color: ${color}">${temp}°</span>
-                <span class="text-[9.5px] font-medium text-slate-200 max-w-[55px] truncate shrink-0">${c.name}</span>
-              </div>
-            `,
-            className: "custom-city-marker-div",
-            iconSize: [85, 24],
-            iconAnchor: [42, 12],
-          });
+        {owmApiKey && activeOverlays.wind && (
+          <TileLayer url={owm("wind_new")} opacity={0.6} zIndex={402} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.temp && (
+          <TileLayer url={owm("temp_new")} opacity={0.6} zIndex={403} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.clouds && (
+          <TileLayer url={owm("clouds_new")} opacity={0.6} zIndex={404} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.precip && (
+          <TileLayer url={owm("precipitation_new")} opacity={0.7} zIndex={405} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.pressure && (
+          <TileLayer url={owm("pressure_new")} opacity={0.5} zIndex={406} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.humidity && (
+          <TileLayer url={owm("humidity_new")} opacity={0.55} zIndex={407} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.snow && (
+          <TileLayer url={owm("snow")} opacity={0.6} zIndex={408} attribution="&copy; OpenWeatherMap" />
+        )}
 
-          return (
-            <Marker
-              key={c.name}
-              position={[c.lat, c.lon]}
-              icon={icon}
-              eventHandlers={{ click: () => onSelect({ lat: c.lat, lon: c.lon }) }}
+        <ClickHandler onSelect={onSelect} />
+
+        {mode === "ground" &&
+          cityData?.map((c) => {
+            const temp = Math.round(c.temperature ?? 25);
+            const color = interpolateColor(temp, SCALES.temperature);
+            const emoji = getWeatherEmoji(c.weatherCode ?? 0);
+            
+            const icon = L.divIcon({
+              html: `
+                <div class="flex items-center gap-1.5 bg-slate-950/95 backdrop-blur-sm border rounded-full px-2.5 py-1 shadow-lg hover:scale-110 transition-transform cursor-pointer border-cyan-500/30" style="border-color: ${color}aa">
+                  <span class="text-xs shrink-0">${emoji}</span>
+                  <span class="text-[10.5px] font-bold font-num shrink-0" style="color: ${color}">${temp}°</span>
+                  <span class="text-[9.5px] font-medium text-slate-200 max-w-[55px] truncate shrink-0">${c.name}</span>
+                </div>
+              `,
+              className: "custom-city-marker-div",
+              iconSize: [85, 24],
+              iconAnchor: [42, 12],
+            });
+
+            return (
+              <Marker
+                key={c.name}
+                position={[c.lat, c.lon]}
+                icon={icon}
+                eventHandlers={{ click: () => onSelect({ lat: c.lat, lon: c.lon }) }}
+              >
+                <Popup>
+                  <div className="font-display text-sm">
+                    <div className="font-semibold mb-1">{c.name}</div>
+                    <div className="font-num text-xs text-muted-foreground space-y-0.5">
+                      <div>🌡️ Temperature: <span className="font-semibold text-foreground font-num">${temp}°C</span></div>
+                      <div>💨 Wind: <span className="font-semibold text-foreground font-num">${c.windSpeed?.toFixed(1)} m/s</span></div>
+                    </div>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
+
+        {mode === "aviation" &&
+          (airportData ?? AVIATION_STATIONS.map((a) => ({ ...a, category: "VFR" }))).map((a: any) => {
+            const ref = AVIATION_STATIONS.find((s) => s.icao === a.icao);
+            return (
+              <AirportMarker
+                key={a.icao}
+                a={a}
+                refData={ref}
+                onSelect={onSelect}
+                onPoiClick={onPoiClick}
+                onSelectAirport={onSelectAirport}
+              />
+            );
+          })}
+
+        {mode === "aviation" &&
+          INDIA_WAYPOINTS.map((w) => (
+            <CircleMarker
+              key={`wp-${w.ident}`}
+              center={[w.lat, w.lon]}
+              radius={5}
+              pathOptions={{
+                color: w.type === "VOR" ? "#a78bfa" : "#64748b",
+                fillColor: w.type === "VOR" ? "#a78bfa" : "transparent",
+                fillOpacity: 0.6,
+                weight: 2,
+                dashArray: w.type === "FIX" ? "2,2" : undefined,
+              }}
+              eventHandlers={{
+                click: () => {
+                  onPoiClick?.(`wp:${w.ident}`);
+                  onSelect({ lat: w.lat, lon: w.lon });
+                },
+              }}
+            >
+              <Popup>
+                <div className="font-display text-xs">
+                  <div className="font-semibold">
+                    {w.ident} <span className="opacity-60">({w.type})</span>
+                  </div>
+                  <div className="opacity-70">{w.name}</div>
+                </div>
+              </Popup>
+            </CircleMarker>
+          ))}
+
+        {mode === "aviation" &&
+          INDIA_HELIPADS.map((h) => (
+            <CircleMarker
+              key={`hp-${h.name}`}
+              center={[h.lat, h.lon]}
+              radius={6}
+              pathOptions={{
+                color: "#06b6d4",
+                fillColor: "#0e7490",
+                fillOpacity: 0.85,
+                weight: 2,
+              }}
+              eventHandlers={{
+                click: () => {
+                  onPoiClick?.(`hp:${h.name}`);
+                  onSelect({ lat: h.lat, lon: h.lon });
+                },
+              }}
+            >
+              <Popup>
+                <div className="font-display text-xs">
+                  <div className="font-semibold">🚁 {h.name}</div>
+                  <div className="opacity-70">{h.city}</div>
+                </div>
+              </Popup>
+            </CircleMarker>
+          ))}
+
+        {mode === "marine" &&
+          (portData ?? COASTAL_POINTS.map((p) => ({ ...p, beaufort: 0, beaufortLabel: "Calm" }))).map((p) => (
+            <CircleMarker
+              key={p.name}
+              center={[p.lat, p.lon]}
+              radius={9}
+              pathOptions={{
+                color: BEAUFORT_COLORS[p.beaufort] ?? "#22c55e",
+                fillColor: BEAUFORT_COLORS[p.beaufort] ?? "#22c55e",
+                fillOpacity: 0.9,
+                weight: 2,
+              }}
+              eventHandlers={{ click: () => onSelect({ lat: p.lat, lon: p.lon }) }}
             >
               <Popup>
                 <div className="font-display text-sm">
-                  <div className="font-semibold mb-1">{c.name}</div>
-                  <div className="font-num text-xs text-muted-foreground space-y-0.5">
-                    <div>🌡️ Temperature: <span className="font-semibold text-foreground font-num">${temp}°C</span></div>
-                    <div>💨 Wind: <span className="font-semibold text-foreground font-num">${c.windSpeed?.toFixed(1)} m/s</span></div>
+                  <div className="font-semibold">{p.name}</div>
+                  <div className="font-num mt-1">
+                    Force {p.beaufort} · {p.beaufortLabel}
                   </div>
                 </div>
               </Popup>
-            </Marker>
-          );
-        })}
+            </CircleMarker>
+          ))}
 
-      {mode === "aviation" &&
-        (airportData ?? AVIATION_STATIONS.map((a) => ({ ...a, category: "VFR" }))).map((a: any) => {
-          const ref = AVIATION_STATIONS.find((s) => s.icao === a.icao);
-          return (
-            <AirportMarker
-              key={a.icao}
-              a={a}
-              refData={ref}
-              onSelect={onSelect}
-              onPoiClick={onPoiClick}
-              onSelectAirport={onSelectAirport}
-            />
-          );
-        })}
-
-      {mode === "aviation" &&
-        INDIA_WAYPOINTS.map((w) => (
+        {userLocation && (
           <CircleMarker
-            key={`wp-${w.ident}`}
-            center={[w.lat, w.lon]}
-            radius={5}
-            pathOptions={{
-              color: w.type === "VOR" ? "#a78bfa" : "#64748b",
-              fillColor: w.type === "VOR" ? "#a78bfa" : "transparent",
-              fillOpacity: 0.6,
-              weight: 2,
-              dashArray: w.type === "FIX" ? "2,2" : undefined,
-            }}
-            eventHandlers={{
-              click: () => {
-                onPoiClick?.(`wp:${w.ident}`);
-                onSelect({ lat: w.lat, lon: w.lon });
-              },
-            }}
+            center={[userLocation.lat, userLocation.lon]}
+            radius={10}
+            pathOptions={{ color: "#06b6d4", fillColor: "#06b6d4", fillOpacity: 0.6, weight: 3 }}
           >
+            <Popup>You are here</Popup>
+          </CircleMarker>
+        )}
+
+        {selected && (
+          <Marker position={[selected.lat, selected.lon]} icon={customPinIcon}>
             <Popup>
-              <div className="font-display text-xs">
-                <div className="font-semibold">
-                  {w.ident} <span className="opacity-60">({w.type})</span>
-                </div>
-                <div className="opacity-70">{w.name}</div>
+              <div className="font-num text-xs">
+                {formatDMS(selected.lat, true)}, {formatDMS(selected.lon, false)}
               </div>
             </Popup>
-          </CircleMarker>
-        ))}
+          </Marker>
+        )}
 
-      {mode === "aviation" &&
-        INDIA_HELIPADS.map((h) => (
-          <CircleMarker
-            key={`hp-${h.name}`}
-            center={[h.lat, h.lon]}
-            radius={6}
-            pathOptions={{
-              color: "#06b6d4",
-              fillColor: "#0e7490",
-              fillOpacity: 0.85,
-              weight: 2,
-            }}
-            eventHandlers={{
-              click: () => {
-                onPoiClick?.(`hp:${h.name}`);
-                onSelect({ lat: h.lat, lon: h.lon });
-              },
-            }}
-          >
-            <Popup>
-              <div className="font-display text-xs">
-                <div className="font-semibold">🚁 {h.name}</div>
-                <div className="opacity-70">{h.city}</div>
-              </div>
-            </Popup>
-          </CircleMarker>
-        ))}
+        {mode === "aviation" && (routeWaypoints?.length || proximityTargets?.length) && (
+          <RouteLayer
+            waypoints={routeWaypoints ?? []}
+            currentPosition={livePosition ?? null}
+            headingDeg={liveHeading ?? 0}
+            proximityTargets={proximityTargets}
+          />
+        )}
+      </MapContainer>
 
-      {mode === "marine" &&
-        (portData ?? COASTAL_POINTS.map((p) => ({ ...p, beaufort: 0, beaufortLabel: "Calm" }))).map((p) => (
-          <CircleMarker
-            key={p.name}
-            center={[p.lat, p.lon]}
-            radius={9}
-            pathOptions={{
-              color: BEAUFORT_COLORS[p.beaufort] ?? "#22c55e",
-              fillColor: BEAUFORT_COLORS[p.beaufort] ?? "#22c55e",
-              fillOpacity: 0.9,
-              weight: 2,
-            }}
-            eventHandlers={{ click: () => onSelect({ lat: p.lat, lon: p.lon }) }}
-          >
-            <Popup>
-              <div className="font-display text-sm">
-                <div className="font-semibold">{p.name}</div>
-                <div className="font-num mt-1">
-                  Force {p.beaufort} · {p.beaufortLabel}
-                </div>
-              </div>
-            </Popup>
-          </CircleMarker>
-        ))}
+      {/* Off-screen SVG filters for processing GIBS satellite layers */}
+      <svg style={{ position: "absolute", width: 0, height: 0, pointerEvents: "none" }}>
+        {/* Isolates and colorizes high-convective cold cloud tops (CB/TCU) */}
+        <filter id="cbtcu-filter" colorInterpolationFilters="sRGB">
+          {/* Isolate high luminance (bright white/light grey pixels) which correspond to the coldest temperatures */}
+          <feColorMatrix
+            type="matrix"
+            values="
+              0 0 0 0 0.95
+              0 0 0 0 0.27
+              0 0 0 0 0.27
+              1.2 1.2 1.2 0 -2.4
+            "
+          />
+          {/* Glowing blur */}
+          <feGaussianBlur stdDeviation="3" result="glowBlur" />
+          <feMerge>
+            <feMergeNode in="glowBlur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
 
-      {userLocation && (
-        <CircleMarker
-          center={[userLocation.lat, userLocation.lon]}
-          radius={10}
-          pathOptions={{ color: "#06b6d4", fillColor: "#06b6d4", fillOpacity: 0.6, weight: 3 }}
-        >
-          <Popup>You are here</Popup>
-        </CircleMarker>
-      )}
-
-      {selected && (
-        <Marker position={[selected.lat, selected.lon]} icon={customPinIcon}>
-          <Popup>
-            <div className="font-num text-xs">
-              {formatDMS(selected.lat, true)}, {formatDMS(selected.lon, false)}
-            </div>
-          </Popup>
-        </Marker>
-      )}
-
-      {mode === "aviation" && (routeWaypoints?.length || proximityTargets?.length) && (
-        <RouteLayer
-          waypoints={routeWaypoints ?? []}
-          currentPosition={livePosition ?? null}
-          headingDeg={liveHeading ?? 0}
-          proximityTargets={proximityTargets}
-        />
-      )}
-    </MapContainer>
+        {/* Removes black/night backgrounds from GIBS JPEG tiles */}
+        <filter id="gibs-remove-black-filter" colorInterpolationFilters="sRGB">
+          <feColorMatrix
+            type="matrix"
+            values="
+              1 0 0 0 0
+              0 1 0 0 0
+              0 0 1 0 0
+              4 4 4 0 -0.15
+            "
+          />
+        </filter>
+      </svg>
+    </>
   );
 }

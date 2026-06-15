@@ -7,6 +7,15 @@ export interface UserApiKeys {
   waqiToken?: string;
   owmApiKey?: string;
   maplibreStyleUrl?: string;
+  // Aviation Data
+  aviationProvider?: "noaa" | "avwx" | "checkwx" | "aerodatabox";
+  avwxToken?: string;
+  checkwxApiKey?: string;
+  rapidApiKey?: string;
+  // NASA GIBS satellite overlays configuration
+  gibsSatellite?: "terra" | "aqua" | "viirs";
+  gibsDate?: string;
+  gibsBaseUrl?: string;
 }
 
 

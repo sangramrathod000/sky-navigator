@@ -384,7 +384,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   }, [Math.round((livePos?.lat ?? 0) * 10), Math.round((livePos?.lon ?? 0) * 10), flightMode]);
 
   const userKeys = useUserKeys();
-  const { styleId, setStyleId, overlays, toggleOverlay, clearOverlays } = useMapPreferences();
+  const {
+    styleId,
+    setStyleId,
+    overlays,
+    toggleOverlay,
+    clearOverlays,
+    satelliteOpacity,
+    setSatelliteOpacity,
+  } = useMapPreferences();
   const [rvReady, setRvReady] = useState({ radar: false, satellite: false });
 
   // Server fn wrappers
@@ -1122,6 +1130,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 }
                 onPoiClick={flightMode ? restoreProx : undefined}
                 onSelectAirport={setActiveAirportBriefing}
+                gibsSatellite={userKeys.gibsSatellite}
+                gibsDate={userKeys.gibsDate}
+                gibsBaseUrl={userKeys.gibsBaseUrl}
+                satelliteOpacity={satelliteOpacity}
               />
             </Suspense>
           </ClientOnly>
@@ -1141,6 +1153,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               }
               rvRadarReady={rvReady.radar}
               rvSatReady={rvReady.satellite}
+              gibsSatellite={userKeys.gibsSatellite}
+              gibsDate={userKeys.gibsDate}
+              gibsBaseUrl={userKeys.gibsBaseUrl}
+              satelliteOpacity={satelliteOpacity}
+              onUpdateSatelliteOpacity={setSatelliteOpacity}
             />
           </Suspense>
 

@@ -144,15 +144,47 @@ export default function DirectToPanel({
               </div>
 
               <div className="rounded bg-card border border-border p-2">
-                <div className="text-[9px] text-muted-foreground uppercase mb-1 flex items-center gap-1">
-                  <Cloud className="h-2.5 w-2.5" /> Clouds & CB
+                <div className="text-[9px] text-muted-foreground uppercase mb-1.5 flex items-center gap-1">
+                  <Cloud className="h-2.5 w-2.5 text-cyan-400" /> Cloud & CB Telemetry
                 </div>
-                <div className="grid grid-cols-3 gap-1 font-num text-[10px]">
-                  <div>Low {Math.round(briefing.ceiling.cloudLow)}%</div>
-                  <div>Mid {Math.round(briefing.ceiling.cloudMid)}%</div>
-                  <div>High {Math.round(briefing.ceiling.cloudHigh)}%</div>
+                <div className="space-y-1 text-[10px] text-cyan-200 font-mono">
+                  {(() => {
+                    const temp = briefing.surface.tempC ?? 28;
+                    const dew = briefing.ceiling.dewPoint ?? (temp - 5);
+                    const spread = temp - dew;
+                    const cloudBaseFt = Math.max(1000, Math.round((spread / 2.5) * 1000));
+                    
+                    const isCbActive = briefing.cbRisk && briefing.cbRisk !== "low";
+                    const cbBaseFt = Math.max(800, Math.round((spread / 2.5) * 1000 - 300));
+                    const cbTopsFt = Math.round(18000 + Math.max(0, (briefing.ceiling.cloudLow - 50) * 200));
+
+                    return (
+                      <>
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Est. Cloud Base:</span>
+                          <span className="font-semibold text-foreground font-num">{cloudBaseFt.toLocaleString()} ft</span>
+                        </div>
+                        {isCbActive && (
+                          <div className="mt-1.5 pt-1.5 border-t border-border/30 space-y-0.5 bg-red-500/10 border border-red-500/20 p-1.5 rounded text-[9.5px] text-red-300">
+                            <div className="flex items-center gap-1 font-bold text-red-400 uppercase tracking-wider text-[8px]">
+                              <AlertTriangle className="h-2.5 w-2.5 text-red-400" />
+                              Active CB Storm Cloud
+                            </div>
+                            <div className="flex justify-between">
+                              <span>CB Base:</span>
+                              <span className="font-semibold font-num">{cbBaseFt.toLocaleString()} ft</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>CB Tops:</span>
+                              <span className="font-semibold font-num">{cbTopsFt.toLocaleString()} ft</span>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
-                <div className={`mt-1 text-[10px] font-semibold ${CB_COLOR[briefing.cbRisk]}`}>
+                <div className={`mt-2 text-[10px] font-semibold ${CB_COLOR[briefing.cbRisk]}`}>
                   CB risk: {briefing.cbRisk.toUpperCase()}
                   {briefing.stability.cape > 0 && (
                     <span className="font-normal opacity-70 ml-1">CAPE {Math.round(briefing.stability.cape)}</span>

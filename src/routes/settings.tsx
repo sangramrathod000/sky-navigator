@@ -26,6 +26,7 @@ interface KeyFieldDef {
   pairPlaceholder?: string;
   feature: string;
   fallback: string;
+  category: "weather" | "map" | "aviation";
 }
 
 const FIELDS: KeyFieldDef[] = [
@@ -42,6 +43,7 @@ const FIELDS: KeyFieldDef[] = [
     pairPlaceholder: "https://api.imd.gov.in/v1/warnings",
     feature: "Weather alerts & warnings",
     fallback: "Public IMD RSS feed",
+    category: "weather",
   },
   {
     id: "googleMapsApiKey",
@@ -53,6 +55,7 @@ const FIELDS: KeyFieldDef[] = [
     placeholder: "AIza…",
     feature: "Search & map tiles",
     fallback: "Nominatim + CARTO Voyager tiles",
+    category: "map",
   },
   {
     id: "waqiToken",
@@ -64,6 +67,7 @@ const FIELDS: KeyFieldDef[] = [
     placeholder: "Paste your WAQI token",
     feature: "Air quality (AQI)",
     fallback: "Open-Meteo AQI",
+    category: "weather",
   },
   {
     id: "owmApiKey",
@@ -75,6 +79,7 @@ const FIELDS: KeyFieldDef[] = [
     placeholder: "32-char OWM key",
     feature: "Map weather overlays",
     fallback: "RainViewer radar only",
+    category: "weather",
   },
   {
     id: "maplibreStyleUrl",
@@ -86,11 +91,179 @@ const FIELDS: KeyFieldDef[] = [
     placeholder: "https://your-server/styles/basic/style.json",
     feature: "Custom vector map",
     fallback: "Built-in open source styles",
+    category: "map",
+  },
+  {
+    id: "avwxToken",
+    label: "AVWX.rest Token",
+    description:
+      "Your private AVWX.rest API token. Unlocks decoded airport METARs and station coordinates directly from the premier aviation weather platform.",
+    helpUrl: "https://avwx.rest/",
+    helpLabel: "Get a free AVWX token",
+    placeholder: "Paste your AVWX token",
+    feature: "AVWX METAR data",
+    fallback: "NOAA Aviation Weather / Open-Meteo fallback",
+    category: "aviation",
+  },
+  {
+    id: "checkwxApiKey",
+    label: "CheckWX API Key",
+    description:
+      "Your private CheckWX developer API key. Unlocks highly fast, globally cached decoded METAR feeds directly in the briefing suite.",
+    helpUrl: "https://www.checkwx.com/",
+    helpLabel: "Get a free CheckWX key",
+    placeholder: "Paste your CheckWX API key",
+    feature: "CheckWX METAR data",
+    fallback: "NOAA Aviation Weather / Open-Meteo fallback",
+    category: "aviation",
+  },
+  {
+    id: "rapidApiKey",
+    label: "AeroDataBox RapidAPI Key",
+    description:
+      "Your RapidAPI key for the AeroDataBox API endpoint. Unlocks rich METAR forecasts, flight categorization, and airport telemetry.",
+    helpUrl: "https://rapidapi.com/aero-data-box-aero-data-box-default/api/aerodatabox/",
+    helpLabel: "Get a free RapidAPI key",
+    placeholder: "Paste your RapidAPI key",
+    feature: "AeroDataBox METAR data",
+    fallback: "NOAA Aviation Weather / Open-Meteo fallback",
+    category: "aviation",
   },
 ];
 
 
+function GibsConfigCard({
+  keys,
+  update,
+}: {
+  keys: UserApiKeys;
+  update: (patch: UserApiKeys) => void;
+}) {
+  const [sat, setSat] = useState<"terra" | "aqua" | "viirs">(keys.gibsSatellite ?? "terra");
+  const [dateMode, setDateMode] = useState<"live" | "custom">(keys.gibsDate ? "custom" : "live");
+  const [dateVal, setDateVal] = useState(keys.gibsDate ?? "");
+  const [baseUrl, setBaseUrl] = useState(keys.gibsBaseUrl ?? "");
+  const [justSaved, setJustSaved] = useState(false);
+
+  const dirty =
+    sat !== (keys.gibsSatellite ?? "terra") ||
+    dateMode !== (keys.gibsDate ? "custom" : "live") ||
+    (dateMode === "custom" && dateVal !== (keys.gibsDate ?? "")) ||
+    baseUrl !== (keys.gibsBaseUrl ?? "");
+
+  const handleSave = () => {
+    update({
+      gibsSatellite: sat,
+      gibsDate: dateMode === "custom" ? dateVal : "",
+      gibsBaseUrl: baseUrl,
+    });
+    setJustSaved(true);
+    setTimeout(() => setJustSaved(false), 1500);
+  };
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="flex items-center gap-2 mb-2">
+        <h3 className="text-sm font-semibold">🛰️ NASA GIBS Satellite Imagery Config</h3>
+        <span className="text-[10px] font-num uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+          Open Access
+        </span>
+      </div>
+      <p className="text-xs text-muted-foreground mb-4 leading-relaxed">
+        Configure preferred satellite platforms and capture dates for NASA's Global Imagery Browse Services (GIBS). This service provides live, high-resolution daily overlays with zero API keys required.
+      </p>
+
+      <div className="space-y-3">
+        <div>
+          <label className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">
+            Satellite Platform
+          </label>
+          <select
+            value={sat}
+            onChange={(e) => setSat(e.target.value as any)}
+            className="w-full mt-1 h-9 rounded-md bg-input border border-border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring font-medium"
+          >
+            <option value="terra">🌍 MODIS Terra (Default - Broad Morning Coverage)</option>
+            <option value="aqua">🌊 MODIS Aqua (Afternoon Swath)</option>
+            <option value="viirs">⚡ Suomi NPP VIIRS (Ultra-High Resolution 375m)</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">
+            Capture Date
+          </label>
+          <div className="flex gap-2 mt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setDateMode("live");
+                setDateVal("");
+              }}
+              className={`flex-1 h-8 rounded text-xs font-semibold border transition ${
+                dateMode === "live"
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+              }`}
+            >
+              Live / Today's Latest
+            </button>
+            <button
+              type="button"
+              onClick={() => setDateMode("custom")}
+              className={`flex-1 h-8 rounded text-xs font-semibold border transition ${
+                dateMode === "custom"
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+              }`}
+            >
+              Historical Date
+            </button>
+          </div>
+          {dateMode === "custom" && (
+            <input
+              type="date"
+              value={dateVal}
+              onChange={(e) => setDateVal(e.target.value)}
+              className="w-full mt-2 h-9 px-3 rounded-md bg-input border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          )}
+        </div>
+
+        <div>
+          <label className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">
+            NASA GIBS Base WMTS URL (Optional)
+          </label>
+          <input
+            type="text"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder="https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
+            className="w-full mt-1 h-9 px-3 rounded-md bg-input border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+          <span className="text-[9px] text-muted-foreground block mt-1 leading-relaxed">
+            Default: <code>https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/</code>. Leave blank to use standard NASA CDN.
+          </span>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 mt-4">
+        <button
+          onClick={handleSave}
+          disabled={!dirty}
+          className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition disabled:opacity-40"
+        >
+          {justSaved ? <Check className="h-3.5 w-3.5" /> : null}
+          {justSaved ? "Saved" : "Save changes"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+
 function SettingsPage() {
+
   const { keys, update, clearOne } = useApiKeysEditor();
   const { units, updateUnits } = useMeasurementUnits();
 
@@ -296,17 +469,106 @@ function SettingsPage() {
           </div>
         </section>
 
-        {/* SECTION 2: PRIVATE APIS */}
+        {/* SECTION 2: WEATHER DATA APIS */}
         <section className="space-y-4">
-          <div>
-            <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Private API Keys</h2>
-            <p className="text-xs text-muted-foreground">
-              Add your private cloud credentials to unlock high-fidelity data layers. The system continues working on free public servers when unset.
+          <div className="border-b border-border pb-2">
+            <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
+              🌤️ Weather Data APIs
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Configure private cloud API keys for meteorological warnings, air quality models, and Chicago/Windy style map overlays.
             </p>
           </div>
 
           <div className="space-y-4">
-            {FIELDS.map((f) => (
+            {FIELDS.filter(f => f.category === "weather").map((f) => (
+              <KeyCard
+                key={f.id}
+                field={f}
+                value={keys[f.id] ?? ""}
+                pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
+                onSave={(v, pairV) => {
+                  const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
+                  if (f.pairWith) (patch as any)[f.pairWith] = pairV;
+                  update(patch);
+                }}
+                onClear={() => {
+                  clearOne(f.id);
+                  if (f.pairWith) clearOne(f.pairWith);
+                }}
+              />
+            ))}
+          </div>
+        </section>
+
+        {/* SECTION 3: MAPS & VISUAL APIS */}
+        <section className="space-y-4">
+          <div className="border-b border-border pb-2">
+            <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
+              🗺️ Maps & Visual APIs
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Configure premium geocoding servers, Google Maps map tiles, and custom vector styles with GPU 3D buildings.
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            {FIELDS.filter(f => f.category === "map").map((f) => (
+              <KeyCard
+                key={f.id}
+                field={f}
+                value={keys[f.id] ?? ""}
+                pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
+                onSave={(v, pairV) => {
+                  const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
+                  if (f.pairWith) (patch as any)[f.pairWith] = pairV;
+                  update(patch);
+                }}
+                onClear={() => {
+                  clearOne(f.id);
+                  if (f.pairWith) clearOne(f.pairWith);
+                }}
+              />
+            ))}
+            <GibsConfigCard keys={keys} update={update} />
+          </div>
+        </section>
+
+        {/* SECTION 4: AVIATION DATA APIS */}
+        <section className="space-y-4">
+          <div className="border-b border-border pb-2">
+            <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
+              ✈️ Aviation Data APIs
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Configure authentic international aviation weather feeds, decoded METAR streams, and preferred data providers.
+            </p>
+          </div>
+
+          {/* Preferred Provider Selection Dropdown */}
+          <div className="rounded-lg border border-border bg-card p-4">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <div>
+                <h3 className="text-sm font-semibold">Preferred Aviation Data Provider</h3>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Select which authentic global network provides METAR observations. NOAA is free and doesn't require any key.
+                </p>
+              </div>
+            </div>
+            <select
+              value={keys.aviationProvider ?? "noaa"}
+              onChange={(e) => update({ aviationProvider: e.target.value as any })}
+              className="w-full h-9 rounded-md bg-input border border-border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring font-medium"
+            >
+              <option value="noaa">🇺🇸 NOAA Aviation Weather (Free, Default)</option>
+              <option value="avwx">✈️ AVWX.rest API (Requires AVWX token)</option>
+              <option value="checkwx">🌦️ CheckWX API (Requires CheckWX key)</option>
+              <option value="aerodatabox">📦 AeroDataBox API (Requires RapidAPI key)</option>
+            </select>
+          </div>
+
+          <div className="space-y-4">
+            {FIELDS.filter(f => f.category === "aviation").map((f) => (
               <KeyCard
                 key={f.id}
                 field={f}

@@ -22,7 +22,14 @@ interface Props {
   onSaveKeys: (google: string, owm: string, maplibreStyleUrl: string) => void;
   rvRadarReady: boolean;
   rvSatReady: boolean;
+  // NASA GIBS configuration and opacity controls
+  gibsSatellite?: "terra" | "aqua" | "viirs";
+  gibsDate?: string;
+  gibsBaseUrl?: string;
+  satelliteOpacity?: { vis: number; ir: number; wv: number };
+  onUpdateSatelliteOpacity?: (opacity: { vis: number; ir: number; wv: number }) => void;
 }
+
 
 function SettingsModal({
   googleKey,
@@ -166,6 +173,11 @@ export default function WeatherLayerPanel({
   onSaveKeys,
   rvRadarReady,
   rvSatReady,
+  gibsSatellite,
+  gibsDate,
+  gibsBaseUrl,
+  satelliteOpacity,
+  onUpdateSatelliteOpacity,
 }: Props) {
   const [tab, setTab] = useState<"map" | "wx">("map");
   const [collapsed, setCollapsed] = useState(false);
@@ -349,9 +361,162 @@ export default function WeatherLayerPanel({
                 <span className="w-1.5 h-1.5 rounded-full bg-orange-400" />
                 OWM — free key
               </span>
+              <span className="flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                NASA GIBS — live
+              </span>
+            </div>
+
+            {/* NASA GIBS Satellite Drawer */}
+            <div className="p-2 border-b border-border/40 bg-secondary/15">
+              <div className="flex items-center justify-between mb-1.5 px-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-aviation">
+                    🛰️ NASA GIBS satellite
+                  </span>
+                </div>
+                <div className="text-[9px] text-muted-foreground font-mono">
+                  {gibsSatellite === "viirs" ? "VIIRS 375m" : gibsSatellite === "aqua" ? "Aqua MODIS" : "Terra MODIS"} 
+                  {gibsDate ? ` (${gibsDate})` : " (Live)"}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                {/* 1. VISIBLE SATELLITE OVERLAY */}
+                <div>
+                  <button
+                    onClick={() => onToggleOverlay("gibs-vis")}
+                    className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px]
+                      ${activeOverlays["gibs-vis"] ? "bg-card border border-aviation/30 font-semibold" : "hover:bg-secondary/40 border border-transparent text-muted-foreground"}`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" style={activeOverlays["gibs-vis"] ? { boxShadow: "0 0 4px #34d399" } : { opacity: 0.4 }} />
+                      <span>👁️ Visible Imagery (True Color)</span>
+                    </div>
+                    <span className="text-[8px] opacity-60">VIS</span>
+                  </button>
+                  {activeOverlays["gibs-vis"] && (
+                    <div className="px-2 py-1 flex items-center gap-2">
+                      <span className="text-[9px] text-muted-foreground shrink-0">Opacity</span>
+                      <input
+                        type="range"
+                        min="0.1"
+                        max="1.0"
+                        step="0.05"
+                        value={satelliteOpacity?.vis ?? 0.5}
+                        onChange={(e) => onUpdateSatelliteOpacity?.({
+                          vis: parseFloat(e.target.value),
+                          ir: satelliteOpacity?.ir ?? 0.6,
+                          wv: satelliteOpacity?.wv ?? 0.4,
+                        })}
+                        className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
+                      />
+                      <span className="text-[9px] font-mono text-foreground shrink-0 w-6 text-right font-semibold">
+                        {Math.round((satelliteOpacity?.vis ?? 0.5) * 100)}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. INFRARED SATELLITE OVERLAY */}
+                <div>
+                  <button
+                    onClick={() => onToggleOverlay("gibs-ir")}
+                    className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px]
+                      ${activeOverlays["gibs-ir"] ? "bg-card border border-aviation/30 font-semibold text-foreground" : "hover:bg-secondary/40 border border-transparent text-muted-foreground"}`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" style={activeOverlays["gibs-ir"] ? { boxShadow: "0 0 4px #22d3ee" } : { opacity: 0.4 }} />
+                      <span>🔥 Thermal Infrared (IR Band 31)</span>
+                    </div>
+                    <span className="text-[8px] opacity-60">IR</span>
+                  </button>
+                  {activeOverlays["gibs-ir"] && (
+                    <div className="px-2 py-1 flex items-center gap-2">
+                      <span className="text-[9px] text-muted-foreground shrink-0">Opacity</span>
+                      <input
+                        type="range"
+                        min="0.1"
+                        max="1.0"
+                        step="0.05"
+                        value={satelliteOpacity?.ir ?? 0.6}
+                        onChange={(e) => onUpdateSatelliteOpacity?.({
+                          vis: satelliteOpacity?.vis ?? 0.5,
+                          ir: parseFloat(e.target.value),
+                          wv: satelliteOpacity?.wv ?? 0.4,
+                        })}
+                        className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
+                      />
+                      <span className="text-[9px] font-mono text-foreground shrink-0 w-6 text-right font-semibold">
+                        {Math.round((satelliteOpacity?.ir ?? 0.6) * 100)}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. WATER VAPOR SATELLITE OVERLAY */}
+                <div>
+                  <button
+                    onClick={() => onToggleOverlay("gibs-wv")}
+                    className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px]
+                      ${activeOverlays["gibs-wv"] ? "bg-card border border-aviation/30 font-semibold text-foreground" : "hover:bg-secondary/40 border border-transparent text-muted-foreground"}`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-violet-400" style={activeOverlays["gibs-wv"] ? { boxShadow: "0 0 4px #a78bfa" } : { opacity: 0.4 }} />
+                      <span>💧 Columnar Water Vapor (WV)</span>
+                    </div>
+                    <span className="text-[8px] opacity-60">WV</span>
+                  </button>
+                  {activeOverlays["gibs-wv"] && (
+                    <div className="px-2 py-1 flex items-center gap-2">
+                      <span className="text-[9px] text-muted-foreground shrink-0">Opacity</span>
+                      <input
+                        type="range"
+                        min="0.1"
+                        max="1.0"
+                        step="0.05"
+                        value={satelliteOpacity?.wv ?? 0.4}
+                        onChange={(e) => onUpdateSatelliteOpacity?.({
+                          vis: satelliteOpacity?.vis ?? 0.5,
+                          ir: satelliteOpacity?.ir ?? 0.6,
+                          wv: parseFloat(e.target.value),
+                        })}
+                        className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
+                      />
+                      <span className="text-[9px] font-mono text-foreground shrink-0 w-6 text-right font-semibold">
+                        {Math.round((satelliteOpacity?.wv ?? 0.4) * 100)}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. CB/TCU DANGEROUS CLOUDS HIGHLIGHT INTERCEPT */}
+                <div>
+                  <button
+                    onClick={() => {
+                      onToggleOverlay("gibs-highlight");
+                      // Auto-activate IR layer if currently inactive
+                      if (!activeOverlays["gibs-ir"]) {
+                        onToggleOverlay("gibs-ir");
+                      }
+                    }}
+                    className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px] font-semibold border
+                      ${activeOverlays["gibs-highlight"] 
+                        ? "bg-rose-500/10 border-rose-500/30 text-rose-400 shadow-[0_0_8px_rgba(239,68,68,0.15)] animate-pulse" 
+                        : "hover:bg-secondary/40 border-transparent text-muted-foreground"}`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" style={activeOverlays["gibs-highlight"] ? { boxShadow: "0 0 6px #ef4444" } : { opacity: 0.4 }} />
+                      <span>⚡ Analyze CB & TCU Clouds</span>
+                    </div>
+                    <span className="text-[8px] bg-rose-500/20 text-rose-400 px-1 rounded font-num">HAZARD</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="p-1.5 space-y-0.5">
+
               {OVERLAYS.map((lyr) => {
                 const disabled =
                   (lyr.needsOwm && !hasOwm) ||

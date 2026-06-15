@@ -16,7 +16,7 @@ interface AircraftPreset {
 
 const AIRCRAFT_PRESETS: Record<string, AircraftPreset> = {
   "cessna-172": {
-    name: "Cessna 172SP Skyhawk",
+    name: "Cessna 172SP Skyhawk (Fixed Wing)",
     vne: 163,
     mtow: 2550,
     auw: 2200,
@@ -24,32 +24,14 @@ const AIRCRAFT_PRESETS: Record<string, AircraftPreset> = {
     fuelBurnRate: 8.5,
     ratedPower: 180,
   },
-  "piper-archer": {
-    name: "Piper PA-28-181 Archer III",
-    vne: 148,
-    mtow: 2550,
-    auw: 2150,
-    fuelCapacity: 48,
-    fuelBurnRate: 9.0,
-    ratedPower: 180,
-  },
-  "bonanza-g36": {
-    name: "Beechcraft Bonanza G36",
-    vne: 205,
-    mtow: 3650,
-    auw: 3200,
-    fuelCapacity: 74,
-    fuelBurnRate: 15.0,
-    ratedPower: 300,
-  },
-  "cirrus-sr22t": {
-    name: "Cirrus SR22T GTS",
-    vne: 201,
-    mtow: 3600,
-    auw: 3100,
-    fuelCapacity: 92,
-    fuelBurnRate: 18.0,
-    ratedPower: 315,
+  "bell-407": {
+    name: "Bell 407 (Helicopter)",
+    vne: 140,
+    mtow: 5250,
+    auw: 4500,
+    fuelCapacity: 127,
+    fuelBurnRate: 39.0,
+    ratedPower: 813,
   },
   "custom": {
     name: "Custom Experimental Aircraft",
@@ -95,6 +77,16 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
   const [fuelCapacity, setFuelCapacity] = useState<number>(AIRCRAFT_PRESETS["cessna-172"].fuelCapacity); // US Gallons
   const [fuelBurnRate, setFuelBurnRate] = useState<number>(AIRCRAFT_PRESETS["cessna-172"].fuelBurnRate); // Gallons per Hour (at 75% power)
   const [ratedPower, setRatedPower] = useState<number>(AIRCRAFT_PRESETS["cessna-172"].ratedPower); // Horsepower (HP)
+  const [aircraftSymbol, setAircraftSymbol] = useState<"fixed-wing" | "rotary-wing" | "other">("fixed-wing");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("trilok.aircraftSymbol");
+      if (stored === "fixed-wing" || stored === "rotary-wing" || stored === "other") {
+        setAircraftSymbol(stored as any);
+      }
+    }
+  }, []);
 
   // --- 2. LIVE SIMULATED PARAMETERS (USER SLIDERS / SENSORS) ---
   const [pitch, setPitch] = useState<number>(3.5); // degrees
@@ -126,6 +118,10 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
       setFuelBurnRate(preset.fuelBurnRate);
       setRatedPower(preset.ratedPower);
       setFuelRemaining(Math.round(preset.fuelCapacity * 0.85 * 10) / 10);
+
+      const sym = key === "bell-407" ? "rotary-wing" : "fixed-wing";
+      setAircraftSymbol(sym);
+      localStorage.setItem("trilok.aircraftSymbol", sym);
     }
   };
 
@@ -289,6 +285,8 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
     setFuelBurnRate(preset.fuelBurnRate);
     setRatedPower(preset.ratedPower);
     setFuelRemaining(Math.round(preset.fuelCapacity * 0.85 * 10) / 10);
+    setAircraftSymbol("fixed-wing");
+    localStorage.setItem("trilok.aircraftSymbol", "fixed-wing");
     setSensorMode(false);
     setAlive(true);
   };
@@ -1115,11 +1113,26 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   onChange={(e) => handlePresetChange(e.target.value)}
                   className="w-full h-8 rounded bg-slate-950 border border-border/40 px-2 font-mono text-[10.5px] text-foreground focus:border-aviation/50"
                 >
-                  <option value="cessna-172">Cessna 172SP Skyhawk (Default)</option>
-                  <option value="piper-archer">Piper PA-28 Archer III</option>
-                  <option value="bonanza-g36">Beechcraft PA-36 Bonanza</option>
-                  <option value="cirrus-sr22t">Cirrus SR22T GTS</option>
+                  <option value="cessna-172">Cessna 172SP Skyhawk (Fixed Wing)</option>
+                  <option value="bell-407">Bell 407 (Helicopter)</option>
                   <option value="custom">Custom Experimental Aircraft</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[9.5px] text-muted-foreground font-mono">Map Symbol Type:</label>
+                <select
+                  value={aircraftSymbol}
+                  onChange={(e) => {
+                    const val = e.target.value as "fixed-wing" | "rotary-wing" | "other";
+                    setAircraftSymbol(val);
+                    localStorage.setItem("trilok.aircraftSymbol", val);
+                  }}
+                  className="w-full h-8 rounded bg-slate-950 border border-border/40 px-2 font-mono text-[10.5px] text-foreground focus:border-aviation/50"
+                >
+                  <option value="fixed-wing">✈ Fixed Wing</option>
+                  <option value="rotary-wing">🚁 Rotary Wing</option>
+                  <option value="other">🧭 Other / Pointer</option>
                 </select>
               </div>
 

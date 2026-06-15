@@ -182,4 +182,27 @@
   border-top-color: oklch(0.30 0.025 250) !important;
 }
 
+/* NASA GIBS Convective Hazard Cloud Highlighting Filter */
+.gibs-hazardous-clouds {
+  filter: url(#cbtcu-filter);
+  animation: cbtcu-pulse 2s infinite ease-in-out;
+  pointer-events: none;
+}
+
+@keyframes cbtcu-pulse {
+  0%, 100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+
+/* NASA GIBS Black Pixel Removal Filter */
+.gibs-remove-black {
+  filter: url(#gibs-remove-black-filter);
+}
+
+
+
 
