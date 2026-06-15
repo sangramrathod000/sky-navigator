@@ -1,8 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useApiKeysEditor, type UserApiKeys } from "@/lib/settings/apiKeys";
-import { ArrowLeft, Eye, EyeOff, Check, Trash2, ShieldCheck, KeyRound, Settings as SettingsIcon } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Check, Trash2, ShieldCheck, KeyRound, Settings as SettingsIcon, Gauge } from "lucide-react";
 import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
+import { useHudParams, HUD_PARAM_META, type HudParamKey } from "@/lib/weather/hudParams";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
