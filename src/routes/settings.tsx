@@ -298,6 +298,49 @@ function SettingsPage() {
           </div>
         </section>
 
+        {/* SECTION 1B: IN-FLIGHT DISPLAY */}
+        <section className="space-y-4">
+          <div>
+            <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1 flex items-center gap-2">
+              <Gauge className="h-3.5 w-3.5 text-primary" /> In-Flight Display
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Choose which parameter groups appear in the bottom strip while flying (simulator or actual flight). The strip is collapsible to a chip.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {(Object.keys(HUD_PARAM_META) as HudParamKey[]).map((k) => {
+              const meta = HUD_PARAM_META[k];
+              const active = hudParams[k];
+              return (
+                <button
+                  key={k}
+                  onClick={() => setHudParams({ [k]: !active })}
+                  className={`text-left rounded-lg border p-3 transition ${
+                    active
+                      ? "bg-primary/10 border-primary/50"
+                      : "bg-card border-border hover:border-muted-foreground/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-sm font-semibold">{meta.label}</span>
+                    <span
+                      className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full ${
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-secondary text-muted-foreground"
+                      }`}
+                    >
+                      {active ? "On" : "Off"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-snug">{meta.description}</p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         {/* SECTION 2: PRIVATE APIS */}
         <section className="space-y-4">
           <div>
