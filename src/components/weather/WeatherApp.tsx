@@ -77,6 +77,7 @@ import ProximityPanel, { useProximityAlerts } from "./ProximityAlerts";
 import DirectToPanel from "./DirectToPanel";
 import InFlightWeatherPanel from "./InFlightWeatherPanel";
 import { AircraftParametersPanel } from "./AircraftParametersPanel";
+import FlightParamStrip from "./FlightParamStrip";
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
@@ -161,6 +162,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [liveHdg, setLiveHdg] = useState(0);
   const [liveGs, setLiveGs] = useState(0);
   const [hudOpen, setHudOpen] = useState(false);
+  const [stripExpanded, setStripExpanded] = useState(true);
   const [activeAirportBriefing, setActiveAirportBriefing] = useState<string | null>(null);
   const [wxCollapsed, setWxCollapsed] = useState(false);
   const [windsCollapsed, setWindsCollapsed] = useState(false);
