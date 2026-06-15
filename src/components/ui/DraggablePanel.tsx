@@ -12,6 +12,7 @@ interface DraggablePanelProps {
   maxWidth?: number;
   maxHeight?: number;
   className?: string;
+  style?: React.CSSProperties;
   id: string; // Unique identifier for localStorage state persistence (premium feature!)
   hasHeaderDragOnly?: boolean;
 }
@@ -25,6 +26,7 @@ export function DraggablePanel({
   maxWidth = 600,
   maxHeight = 800,
   className = "",
+  style: extraStyle,
   id,
   hasHeaderDragOnly = true,
 }: DraggablePanelProps) {
@@ -226,6 +228,7 @@ export function DraggablePanel({
   }, []);
 
   const style: React.CSSProperties = {
+    ...extraStyle,
     transform: `translate(${position.x}px, ${position.y}px)`,
     transition: dragStartRef.current ? "none" : "transform 0.1s ease-out",
     pointerEvents: "all",
