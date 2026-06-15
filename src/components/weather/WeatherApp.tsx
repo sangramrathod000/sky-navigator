@@ -77,6 +77,7 @@ import ProximityPanel, { useProximityAlerts } from "./ProximityAlerts";
 import DirectToPanel from "./DirectToPanel";
 import InFlightWeatherPanel from "./InFlightWeatherPanel";
 import { AircraftParametersPanel } from "./AircraftParametersPanel";
+import FlightParamStrip from "./FlightParamStrip";
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
@@ -161,6 +162,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [liveHdg, setLiveHdg] = useState(0);
   const [liveGs, setLiveGs] = useState(0);
   const [hudOpen, setHudOpen] = useState(false);
+  const [stripExpanded, setStripExpanded] = useState(true);
   const [activeAirportBriefing, setActiveAirportBriefing] = useState<string | null>(null);
   const [wxCollapsed, setWxCollapsed] = useState(false);
   const [windsCollapsed, setWindsCollapsed] = useState(false);
@@ -747,7 +749,13 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 setQuery(e.target.value);
                 handleSearch(e.target.value);
               }}
-              placeholder="Search a city, port, airport in India…"
+              placeholder={
+                mode === "aviation"
+                  ? "Search a city or airport in India…"
+                  : mode === "marine"
+                    ? "Search a city or port in India…"
+                    : "Search a city in India…"
+              }
               className="w-full pl-8 pr-8 h-9 rounded-md bg-input border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
             {searching && (
@@ -1138,28 +1146,36 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             </Suspense>
           </ClientOnly>
 
-          <Suspense fallback={null}>
-            <WeatherLayerPanel
-              activeStyleId={styleId}
-              onStyleChange={(s: MapStyle) => setStyleId(s.id)}
-              activeOverlays={overlays}
-              onToggleOverlay={toggleOverlay}
-              onClearOverlays={clearOverlays}
-              googleKey={userKeys.googleMapsApiKey ?? ""}
-              owmKey={userKeys.owmApiKey ?? ""}
-              maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
-              onSaveKeys={(google, owm, maplibreStyleUrl) =>
-                saveApiKeys({ ...userKeys, googleMapsApiKey: google, owmApiKey: owm, maplibreStyleUrl })
-              }
-              rvRadarReady={rvReady.radar}
-              rvSatReady={rvReady.satellite}
-              gibsSatellite={userKeys.gibsSatellite}
-              gibsDate={userKeys.gibsDate}
-              gibsBaseUrl={userKeys.gibsBaseUrl}
-              satelliteOpacity={satelliteOpacity}
-              onUpdateSatelliteOpacity={setSatelliteOpacity}
-            />
-          </Suspense>
+          {(() => {
+            const stripActive = mode === "aviation" && !!flightMode;
+            const stripOffset = stripActive && stripExpanded ? 56 : stripActive ? 44 : 0;
+            return (
+              <Suspense fallback={null}>
+                <WeatherLayerPanel
+                  mode={mode}
+                  activeStyleId={styleId}
+                  onStyleChange={(s: MapStyle) => setStyleId(s.id)}
+                  activeOverlays={overlays}
+                  onToggleOverlay={toggleOverlay}
+                  onClearOverlays={clearOverlays}
+                  googleKey={userKeys.googleMapsApiKey ?? ""}
+                  owmKey={userKeys.owmApiKey ?? ""}
+                  maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
+                  onSaveKeys={(google, owm, maplibreStyleUrl) =>
+                    saveApiKeys({ ...userKeys, googleMapsApiKey: google, owmApiKey: owm, maplibreStyleUrl })
+                  }
+                  rvRadarReady={rvReady.radar}
+                  rvSatReady={rvReady.satellite}
+                  gibsSatellite={userKeys.gibsSatellite}
+                  gibsDate={userKeys.gibsDate}
+                  gibsBaseUrl={userKeys.gibsBaseUrl}
+                  satelliteOpacity={satelliteOpacity}
+                  onUpdateSatelliteOpacity={setSatelliteOpacity}
+                  bottomOffsetPx={stripOffset}
+                />
+              </Suspense>
+            );
+          })()}
 
           {/* Selected point info overlay — collapsible to icon */}
           {selected &&
@@ -1169,13 +1185,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               const displayLat = flying ? livePos!.lat : selected.lat;
               const displayLon = flying ? livePos!.lon : selected.lon;
               const displayName = flying ? "Aircraft position" : `📍 ${placeName}`;
+              const stripActive = mode === "aviation" && !!flightMode;
+              const stripOffset = stripActive && stripExpanded ? 56 : stripActive ? 44 : 0;
 
               if (windsCollapsed) {
                 return (
                   <button
                     onClick={() => setWindsCollapsed(false)}
                     title={flying ? "Show winds at aircraft" : "Show point info"}
-                    className="absolute left-3 bottom-10 z-[1000] gap-1.5 h-9 rounded-xl bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition px-[15px] flex-col flex items-end justify-center"
+                    className="absolute left-3 z-[1000] gap-1.5 h-9 rounded-xl bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition px-[15px] flex-col flex items-end justify-center"
+                    style={{ bottom: stripOffset + 40 }}
                   >
                     <Wind className="h-4 w-4" />
                   </button>
@@ -1189,7 +1208,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   maxWidth={350}
                   minHeight={100}
                   maxHeight={400}
-                  className="absolute bottom-3 left-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
+                  className="absolute left-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
+                  style={{ bottom: stripOffset + 12 }}
                 >
                   <div className="p-3 flex-1 flex flex-col min-h-0 text-xs">
                   <div className="flex items-center justify-between mb-1.5 gap-2">
@@ -1324,6 +1344,19 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               onDismiss={dismissProx}
               onRestore={restoreProx}
               aircraftPos={livePos}
+            />
+          )}
+
+          {/* Bottom flight-parameter strip (sim or actual flight) */}
+          {mode === "aviation" && flightMode && (
+            <FlightParamStrip
+              fp={fp}
+              pos={livePos}
+              hdg={liveHdg}
+              gsKts={liveGs}
+              winds={liveWinds ?? winds}
+              expanded={stripExpanded}
+              onToggle={() => setStripExpanded((v) => !v)}
             />
           )}
         </div>

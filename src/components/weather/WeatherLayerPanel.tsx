@@ -28,6 +28,9 @@ interface Props {
   gibsBaseUrl?: string;
   satelliteOpacity?: { vis: number; ir: number; wv: number };
   onUpdateSatelliteOpacity?: (opacity: { vis: number; ir: number; wv: number }) => void;
+  mode?: "ground" | "aviation" | "marine";
+  /** Extra px offset from the bottom (e.g. when a flight strip is visible) */
+  bottomOffsetPx?: number;
 }
 
 
@@ -178,6 +181,8 @@ export default function WeatherLayerPanel({
   gibsBaseUrl,
   satelliteOpacity,
   onUpdateSatelliteOpacity,
+  mode = "aviation",
+  bottomOffsetPx = 0,
 }: Props) {
   const [tab, setTab] = useState<"map" | "wx">("map");
   const [collapsed, setCollapsed] = useState(false);
@@ -199,10 +204,10 @@ export default function WeatherLayerPanel({
     return (
       <button
         onClick={() => setCollapsed(false)}
-        className="absolute left-3 bottom-0 z-[1000] flex items-center gap-1.5 px-3 h-9 rounded-xl
+        className="absolute left-3 z-[1000] flex items-center gap-1.5 px-3 h-9 rounded-xl
                    bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold
                    text-muted-foreground hover:text-foreground transition"
-        style={{ pointerEvents: "all" }}
+        style={{ pointerEvents: "all", bottom: bottomOffsetPx }}
       >
         <Layers className="h-3.5 w-3.5 text-aviation" />
         Layers
@@ -234,7 +239,8 @@ export default function WeatherLayerPanel({
         maxWidth={350}
         minHeight={250}
         maxHeight={550}
-        className="absolute left-3 bottom-10 z-[1000] rounded-xl border border-border bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
+        className="absolute left-3 z-[1000] rounded-xl border border-border bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
+        style={{ bottom: bottomOffsetPx + 40 }}
       >
         <div className="flex items-center justify-between px-3 py-2 border-b border-border">
           <div className="flex items-center gap-1.5">
@@ -570,8 +576,12 @@ export default function WeatherLayerPanel({
 
                     {showTip && (
                       <div className="mx-2 mb-1 rounded bg-card border border-aviation/20 px-2 py-1.5 text-[10px] text-muted-foreground leading-relaxed">
-                        <span className="text-aviation font-semibold">Pilot: </span>
-                        {lyr.pilotTip}
+                        {mode === "aviation" && (
+                          <span className="text-aviation font-semibold">Pilot: </span>
+                        )}
+                        {mode === "aviation"
+                          ? lyr.pilotTip
+                          : lyr.sublabel}
                         {lyr.needsOwm && !hasOwm && (
                           <button onClick={() => setSettings(true)} className="block mt-1 text-aviation hover:underline">
                             → Add OWM key in settings
