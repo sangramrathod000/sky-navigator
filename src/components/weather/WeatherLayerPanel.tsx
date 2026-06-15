@@ -23,6 +23,8 @@ interface Props {
   rvRadarReady: boolean;
   rvSatReady: boolean;
   mode?: "ground" | "aviation" | "marine";
+  /** Extra px offset from the bottom (e.g. when a flight strip is visible) */
+  bottomOffsetPx?: number;
 }
 
 function SettingsModal({
@@ -168,6 +170,7 @@ export default function WeatherLayerPanel({
   rvRadarReady,
   rvSatReady,
   mode = "aviation",
+  bottomOffsetPx = 0,
 }: Props) {
   const [tab, setTab] = useState<"map" | "wx">("map");
   const [collapsed, setCollapsed] = useState(false);
@@ -189,10 +192,10 @@ export default function WeatherLayerPanel({
     return (
       <button
         onClick={() => setCollapsed(false)}
-        className="absolute left-3 bottom-0 z-[1000] flex items-center gap-1.5 px-3 h-9 rounded-xl
+        className="absolute left-3 z-[1000] flex items-center gap-1.5 px-3 h-9 rounded-xl
                    bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold
                    text-muted-foreground hover:text-foreground transition"
-        style={{ pointerEvents: "all" }}
+        style={{ pointerEvents: "all", bottom: bottomOffsetPx }}
       >
         <Layers className="h-3.5 w-3.5 text-aviation" />
         Layers
@@ -224,7 +227,8 @@ export default function WeatherLayerPanel({
         maxWidth={350}
         minHeight={250}
         maxHeight={550}
-        className="absolute left-3 bottom-10 z-[1000] rounded-xl border border-border bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
+        className="absolute left-3 z-[1000] rounded-xl border border-border bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
+        style={{ bottom: bottomOffsetPx + 40 }}
       >
         <div className="flex items-center justify-between px-3 py-2 border-b border-border">
           <div className="flex items-center gap-1.5">
