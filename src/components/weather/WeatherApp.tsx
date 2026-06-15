@@ -1168,13 +1168,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               const displayLat = flying ? livePos!.lat : selected.lat;
               const displayLon = flying ? livePos!.lon : selected.lon;
               const displayName = flying ? "Aircraft position" : `📍 ${placeName}`;
+              const stripActive = mode === "aviation" && !!flightMode;
+              const stripOffset = stripActive && stripExpanded ? 56 : stripActive ? 44 : 0;
 
               if (windsCollapsed) {
                 return (
                   <button
                     onClick={() => setWindsCollapsed(false)}
                     title={flying ? "Show winds at aircraft" : "Show point info"}
-                    className="absolute left-3 bottom-10 z-[1000] gap-1.5 h-9 rounded-xl bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition px-[15px] flex-col flex items-end justify-center"
+                    className="absolute left-3 z-[1000] gap-1.5 h-9 rounded-xl bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition px-[15px] flex-col flex items-end justify-center"
+                    style={{ bottom: stripOffset + 40 }}
                   >
                     <Wind className="h-4 w-4" />
                   </button>
@@ -1188,7 +1191,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   maxWidth={350}
                   minHeight={100}
                   maxHeight={400}
-                  className="absolute bottom-3 left-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
+                  className="absolute left-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
+                  style={{ bottom: stripOffset + 12 }}
                 >
                   <div className="p-3 flex-1 flex flex-col min-h-0 text-xs">
                   <div className="flex items-center justify-between mb-1.5 gap-2">
