@@ -33,24 +33,36 @@ export default function FlightParamStrip({
 }: Props) {
   const [params] = useHudParams();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const lastHeightRef = useRef<number | null>(null);
 
   // 1. Dynamic Height Reporting
   useEffect(() => {
     if (!onHeightChange) return;
+
+    const updateHeight = (newHeight: number) => {
+      // Use 2px threshold to ignore subpixel oscillation / rounding issues
+      if (lastHeightRef.current === null || Math.abs(lastHeightRef.current - newHeight) >= 2) {
+        lastHeightRef.current = newHeight;
+        onHeightChange(newHeight);
+      }
+    };
+
     if (!expanded) {
-      // Collapsed button has height 36px (h-9) + 8px bottom spacing = 44px
-      onHeightChange(44);
+      updateHeight(44); // Collapsed button has height 36px (h-9) + 8px bottom spacing = 44px
       return;
     }
     const el = containerRef.current;
     if (!el) return;
 
     // Report initial height
-    onHeightChange(el.offsetHeight + 8);
+    updateHeight(el.offsetHeight + 8);
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        onHeightChange(entry.target.clientHeight + 8);
+        const h = entry.target.clientHeight + 8;
+        window.requestAnimationFrame(() => {
+          updateHeight(h);
+        });
       }
     });
     resizeObserver.observe(el);
