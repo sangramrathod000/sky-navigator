@@ -27,6 +27,7 @@ import {
   Crosshair,
   Loader2,
   Compass,
+  Paperclip,
 } from "lucide-react";
 import { AIRCRAFT } from "@/lib/weather/aircraft";
 import { AVIATION_STATIONS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
