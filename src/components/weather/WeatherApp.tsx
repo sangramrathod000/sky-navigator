@@ -135,9 +135,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     }
   }, [isOnline]);
 
+  // Default load location: Etah, Uttar Pradesh
   const [selected, setSelected] = useState<{ lat: number; lon: number } | null>({
-    lat: INDIA_BOUNDS.centerLat,
-    lon: INDIA_BOUNDS.centerLon,
+    lat: 27.5575,
+    lon: 78.6597,
   });
   const [userLoc, setUserLoc] = useState<{ lat: number; lon: number } | null>(null);
   const [query, setQuery] = useState("");
