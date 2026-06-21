@@ -537,6 +537,8 @@ export default function FlightPlanPanel({
   // Inline waypoint rename
   const [renamingWpId, setRenamingWpId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  // Per-waypoint attachment panel expansion
+  const [attachmentsOpenId, setAttachmentsOpenId] = useState<string | null>(null);
 
   const builtInParams = AIRCRAFT.map(toParams);
   const allAircraft = [...builtInParams, ...customList];
