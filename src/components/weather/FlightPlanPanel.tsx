@@ -27,11 +27,14 @@ import {
   Crosshair,
   Loader2,
   Compass,
+  Paperclip,
 } from "lucide-react";
 import { AIRCRAFT } from "@/lib/weather/aircraft";
 import { AVIATION_STATIONS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
 import { formatHM } from "@/lib/weather/flightMath";
 import type { FpWaypoint, UseFlightPlan } from "@/lib/weather/flightPlan";
+import { AttachmentManager } from "./AttachmentManager";
+import { attachmentKeys } from "@/lib/weather/attachments";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -535,6 +538,8 @@ export default function FlightPlanPanel({
   // Inline waypoint rename
   const [renamingWpId, setRenamingWpId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  // Per-waypoint attachment panel expansion
+  const [attachmentsOpenId, setAttachmentsOpenId] = useState<string | null>(null);
 
   const builtInParams = AIRCRAFT.map(toParams);
   const allAircraft = [...builtInParams, ...customList];
@@ -1582,7 +1587,8 @@ export default function FlightPlanPanel({
               {waypoints.map((w, i) => {
                 const linkedMarker = w.markerId ? customMarkers.find((cm) => cm.id === w.markerId) : undefined;
                 return (
-                <div key={w.id} className="flex items-center gap-1 rounded bg-card border border-border px-2 py-1.5">
+                <div key={w.id} className="rounded bg-card border border-border">
+                <div className="flex items-center gap-1 px-2 py-1.5">
                   <span className="w-5 h-5 flex items-center justify-center rounded-full bg-aviation/20 text-aviation text-[10px] font-bold shrink-0">
                     {i + 1}
                   </span>
@@ -1648,6 +1654,19 @@ export default function FlightPlanPanel({
                     </button>
                   )}
                   <button
+                    onClick={() =>
+                      setAttachmentsOpenId((cur) => (cur === w.id ? null : w.id))
+                    }
+                    className={`p-1 transition ${
+                      attachmentsOpenId === w.id
+                        ? "text-aviation"
+                        : "text-muted-foreground hover:text-aviation"
+                    }`}
+                    title="Plates / photos for this waypoint"
+                  >
+                    <Paperclip className="h-3 w-3" />
+                  </button>
+                  <button
                     onClick={() => fp.moveWaypoint(w.id, -1)}
                     disabled={i === 0}
                     className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
@@ -1667,6 +1686,21 @@ export default function FlightPlanPanel({
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
+                </div>
+                {attachmentsOpenId === w.id && (
+                  <div className="border-t border-border/60 px-2 py-2 bg-background/40">
+                    <AttachmentManager
+                      storageKey={
+                        linkedMarker?.ident
+                          ? attachmentKeys.waypoint(linkedMarker.ident)
+                          : w.ident && w.ident !== "USER"
+                            ? attachmentKeys.waypoint(w.ident)
+                            : attachmentKeys.waypoint(w.id)
+                      }
+                      title={`Plates / Photos · ${linkedMarker?.ident || w.ident}`}
+                    />
+                  </div>
+                )}
                 </div>
               );
               })}

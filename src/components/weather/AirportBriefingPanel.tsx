@@ -8,6 +8,8 @@ import {
 import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
 import { useServerFn } from "@tanstack/react-start";
 import { getMetar, getCeiling } from "@/lib/weather/aviation.functions";
+import { AttachmentManager } from "./AttachmentManager";
+import { attachmentKeys } from "@/lib/weather/attachments";
 
 interface AirportBriefingProps {
   icao: string;
@@ -673,6 +675,14 @@ export function AirportBriefingPanel({ icao, onClose, refData }: AirportBriefing
                 </div>
               </div>
             )}
+
+            {/* ── Approach Plates / Photos (local) ─────────────────────── */}
+            <div className="space-y-4 mt-6">
+              <AttachmentManager
+                storageKey={attachmentKeys.airport(icao)}
+                title="Approach Plates / Photos"
+              />
+            </div>
 
           </div>
         </div>
