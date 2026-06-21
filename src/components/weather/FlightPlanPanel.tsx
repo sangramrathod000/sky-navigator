@@ -32,6 +32,8 @@ import { AIRCRAFT } from "@/lib/weather/aircraft";
 import { AVIATION_STATIONS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
 import { formatHM } from "@/lib/weather/flightMath";
 import type { FpWaypoint, UseFlightPlan } from "@/lib/weather/flightPlan";
+import { AttachmentManager } from "./AttachmentManager";
+import { attachmentKeys } from "@/lib/weather/attachments";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
