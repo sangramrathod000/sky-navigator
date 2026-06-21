@@ -59,6 +59,7 @@ import {
   ChevronRight,
   MoreVertical,
   Sliders,
+  BookOpen,
 } from "lucide-react";
 
 const MapShell = lazy(() => import("./MapShell"));
@@ -67,6 +68,7 @@ const FlightPlanPanel = lazy(() => import("./FlightPlanPanel"));
 const LiveFlightHUD = lazy(() => import("./LiveFlightHUD"));
 const ActualFlightHUD = lazy(() => import("./ActualFlightHUD"));
 const AirportBriefingPanel = lazy(() => import("./AirportBriefingPanel").then(m => ({ default: m.AirportBriefingPanel })));
+const ManualsPanel = lazy(() => import("./ManualsPanel").then(m => ({ default: m.ManualsPanel })));
 
 import { useFlightPlan } from "@/lib/weather/flightPlan";
 import { DraggablePanel } from "@/components/ui/DraggablePanel";
@@ -167,6 +169,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [stripHeight, setStripHeight] = useState(0);
   const [hudOpen, setHudOpen] = useState(false);
   const [stripExpanded, setStripExpanded] = useState(true);
+  const [manualsOpen, setManualsOpen] = useState(false);
 
   useEffect(() => {
     if (flightMode) {
@@ -516,6 +519,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       setDirectToBriefing(null);
       setInFlightDirectToPick(false);
       setInFlightMarkPick(false);
+      setManualsOpen(false);
     }
   }, [mode]);
 
@@ -1452,6 +1456,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                         <Sliders className="h-3.5 w-3.5 text-aviation" />
                         Parameters
                       </button>
+                      <button
+                        onClick={() => {
+                          setManualsOpen(true);
+                          setTopMenuOpen(false);
+                        }}
+                        className="h-9 px-3 flex items-center gap-2 rounded-md bg-secondary text-foreground text-xs font-semibold hover:bg-accent transition w-full text-left justify-start"
+                      >
+                        <BookOpen className="h-3.5 w-3.5 text-aviation" />
+                        Manuals / Charts
+                      </button>
                     </div>
                   )}
                   {showHud && (
@@ -1513,6 +1527,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         )}
         {mode === "aviation" && paramsOpen && (
           <AircraftParametersPanel onClose={() => setParamsOpen(false)} />
+        )}
+        {mode === "aviation" && manualsOpen && (
+          <Suspense fallback={null}>
+            <ManualsPanel onClose={() => setManualsOpen(false)} />
+          </Suspense>
         )}
         {mode === "aviation" && flightMode === "sim" && (
           <Suspense fallback={null}>
