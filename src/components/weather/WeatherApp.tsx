@@ -1733,6 +1733,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               onDismiss={dismissProx}
               onRestore={restoreProx}
               aircraftPos={livePos}
+              className={`absolute ${headerOpen ? "top-[108px]" : "top-[60px]"} md:top-3 right-3 z-[600] w-[300px] sm:w-[320px] max-h-[calc(100dvh-180px)] overflow-y-auto panel-scroll pointer-events-auto flex flex-col gap-2`}
             />
           )}
 
