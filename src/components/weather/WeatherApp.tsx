@@ -2192,7 +2192,7 @@ function MapLegend() {
       <button
         onClick={() => setOpen(true)}
         title="Show legend"
-        className="absolute bottom-3 right-3 z-[500] h-9 px-3 flex items-center gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition text-xs font-semibold"
+        className="absolute bottom-3 right-16 z-[500] h-9 px-3 flex items-center gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition text-xs font-semibold"
       >
         🎚 Legend
       </button>
