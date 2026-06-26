@@ -97,6 +97,23 @@ export default function DrawingsPanel({
   const [insertingAfterIndex, setInsertingAfterIndex] = useState<number | null>(null);
   const [insertSearchQuery, setInsertSearchQuery] = useState("");
 
+  // Offset point custom reference states
+  const [offsetRefType, setOffsetRefType] = useState<"last" | "db" | "waypoints" | "coords">("last");
+  const [offsetRefPoint, setOffsetRefPoint] = useState<{ ident: string; name: string; lat: number; lon: number } | null>(null);
+  const [offsetSearchQuery, setOffsetSearchQuery] = useState("");
+  const [offsetRefMarkerId, setOffsetRefMarkerId] = useState("");
+  const [offsetRefRouteWpIndex, setOffsetRefRouteWpIndex] = useState("");
+  const [offsetCustomLat, setOffsetCustomLat] = useState("");
+  const [offsetCustomLon, setOffsetCustomLon] = useState("");
+  const [includeOffsetRefPoint, setIncludeOffsetRefPoint] = useState(false);
+  const [includeOffsetLabelParams, setIncludeOffsetLabelParams] = useState(true);
+
+  useEffect(() => {
+    if (activeDrawingPoints.length === 0 && offsetRefType === "last") {
+      setOffsetRefType("db");
+    }
+  }, [activeDrawingPoints.length, offsetRefType]);
+
   // Decoupled waypoint selection states
   const [builderSearchQuery, setBuilderSearchQuery] = useState("");
   const [selectedRefMarker, setSelectedRefMarker] = useState("");
@@ -113,23 +130,82 @@ export default function DrawingsPanel({
   };
 
   const handleAddOffsetPoint = () => {
-    if (activeDrawingPoints.length === 0) {
-      alert("Please add a starting point (from waypoints or coordinates) before using Range & Bearing.");
-      return;
+    let refPt: { lat: number; lon: number; ident?: string } | null = null;
+    
+    if (offsetRefType === "last") {
+      if (activeDrawingPoints.length === 0) {
+        alert("Please add a starting point (from waypoints or coordinates) before using last point offset.");
+        return;
+      }
+      refPt = activeDrawingPoints[activeDrawingPoints.length - 1];
+    } else if (offsetRefType === "db") {
+      if (!offsetRefPoint) {
+        alert("Please select a reference point first.");
+        return;
+      }
+      refPt = offsetRefPoint;
+    } else if (offsetRefType === "waypoints") {
+      if (offsetRefMarkerId) {
+        const m = customMarkers.find((c) => c.id === offsetRefMarkerId);
+        if (m) refPt = { lat: m.lat, lon: m.lon, ident: m.ident || "Marker" };
+      } else {
+        const wpIdx = parseInt(offsetRefRouteWpIndex);
+        if (!isNaN(wpIdx) && routeWaypoints && routeWaypoints[wpIdx]) {
+          const w = routeWaypoints[wpIdx];
+          refPt = { lat: w.lat, lon: w.lon, ident: w.ident };
+        }
+      }
+      if (!refPt) {
+        alert("Please select a route waypoint or custom marker first.");
+        return;
+      }
+    } else if (offsetRefType === "coords") {
+      const latVal = parseFloat(offsetCustomLat);
+      const lonVal = parseFloat(offsetCustomLon);
+      if (isNaN(latVal) || isNaN(lonVal)) {
+        alert("Please enter valid latitude and longitude coordinates.");
+        return;
+      }
+      refPt = { lat: latVal, lon: lonVal, ident: `Ref (${latVal.toFixed(2)}, ${lonVal.toFixed(2)})` };
     }
-    const lastPt = activeDrawingPoints[activeDrawingPoints.length - 1];
+
     const bearingVal = parseFloat(offsetBearing);
     const rangeVal = parseFloat(offsetRange);
     
+    if (!refPt) return;
+
     if (!isNaN(bearingVal) && !isNaN(rangeVal) && rangeVal > 0) {
       try {
-        const dest = destinationPoint(lastPt, bearingVal, rangeVal);
+        const dest = destinationPoint(refPt, bearingVal, rangeVal);
+        const refIdent = refPt.ident || `${refPt.lat.toFixed(4)}, ${refPt.lon.toFixed(4)}`;
+        const identStr = includeOffsetLabelParams
+          ? `${refIdent} (${bearingVal}°/${rangeVal}nm)`
+          : `${refIdent} Offset`;
+
         const newPt = {
           lat: parseFloat(dest.lat.toFixed(6)),
           lon: parseFloat(dest.lon.toFixed(6)),
-          ident: `Offset (${bearingVal}°/${rangeVal}nm)`
+          ident: identStr
         };
-        setActiveDrawingPoints([...activeDrawingPoints, newPt]);
+
+        if (includeOffsetRefPoint) {
+          const isAlreadyLast = activeDrawingPoints.length > 0 &&
+            Math.abs(activeDrawingPoints[activeDrawingPoints.length - 1].lat - refPt.lat) < 0.0001 &&
+            Math.abs(activeDrawingPoints[activeDrawingPoints.length - 1].lon - refPt.lon) < 0.0001;
+
+          if (!isAlreadyLast) {
+            const refPtToAdd = {
+              lat: refPt.lat,
+              lon: refPt.lon,
+              ident: refIdent
+            };
+            setActiveDrawingPoints([...activeDrawingPoints, refPtToAdd, newPt]);
+          } else {
+            setActiveDrawingPoints([...activeDrawingPoints, newPt]);
+          }
+        } else {
+          setActiveDrawingPoints([...activeDrawingPoints, newPt]);
+        }
       } catch (err) {
         console.error("Failed to compute offset point:", err);
       }
@@ -905,44 +981,214 @@ export default function DrawingsPanel({
 
                   {/* Offset Tab (Range & Bearing) */}
                   {builderSource === "bearing" && (
-                    <div className="space-y-1.5">
-                      {activeDrawingPoints.length === 0 ? (
-                        <div className="text-[9px] text-amber-400 italic border border-dashed border-amber-500/20 p-1.5 text-center rounded">
-                          Add a start point to use Range & Bearing offsets.
-                        </div>
-                      ) : (
-                        <div className="space-y-1.5">
-                          <div className="text-[8.5px] text-muted-foreground leading-normal">
-                            Calculates offset from point {activeDrawingPoints.length}: <span className="font-num font-semibold text-foreground">{activeDrawingPoints[activeDrawingPoints.length - 1].lat.toFixed(4)}, {activeDrawingPoints[activeDrawingPoints.length - 1].lon.toFixed(4)}</span>
-                          </div>
-                          <div className="flex gap-1.5">
-                            <div className="flex-1">
-                              <input
-                                type="number"
-                                placeholder="Brg (°T)"
-                                value={offsetBearing}
-                                onChange={(e) => setOffsetBearing(e.target.value)}
-                                className="w-full h-7 rounded bg-input border border-border px-1.5 text-xs font-num"
-                              />
-                            </div>
-                            <div className="flex-1">
-                              <input
-                                type="number"
-                                placeholder="Dist (nm)"
-                                value={offsetRange}
-                                onChange={(e) => setOffsetRange(e.target.value)}
-                                className="w-full h-7 rounded bg-input border border-border px-1.5 text-xs font-num"
-                              />
-                            </div>
+                    <div className="space-y-2">
+                      {/* Reference point source selection */}
+                      <div className="flex gap-1 bg-secondary/20 p-0.5 rounded border border-border/30">
+                        {(["last", "db", "waypoints", "coords"] as const).map((src) => {
+                          if (src === "last" && activeDrawingPoints.length === 0) return null;
+                          return (
                             <button
-                              onClick={handleAddOffsetPoint}
-                              className="h-7 px-2.5 rounded bg-aviation text-slate-950 font-bold hover:opacity-90"
+                              key={src}
+                              type="button"
+                              onClick={() => {
+                                setOffsetRefType(src);
+                                setOffsetRefPoint(null);
+                                setOffsetSearchQuery("");
+                                setOffsetRefMarkerId("");
+                                setOffsetRefRouteWpIndex("");
+                              }}
+                              className={`flex-1 py-0.5 rounded text-[8px] font-bold uppercase transition ${
+                                offsetRefType === src
+                                  ? "bg-aviation text-slate-950 font-extrabold"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
                             >
-                              Add
+                              {src === "last" ? "Last Pt" : src === "db" ? "Search" : src === "waypoints" ? "Waypoints" : "Custom"}
                             </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Last Point status info */}
+                      {offsetRefType === "last" && activeDrawingPoints.length > 0 && (
+                        <div className="text-[8.5px] text-muted-foreground leading-normal">
+                          Ref: Last Point ({activeDrawingPoints[activeDrawingPoints.length - 1].lat.toFixed(4)}, {activeDrawingPoints[activeDrawingPoints.length - 1].lon.toFixed(4)})
+                        </div>
+                      )}
+
+                      {/* Db Search field */}
+                      {offsetRefType === "db" && (
+                        <div className="space-y-1">
+                          <input
+                            type="text"
+                            value={offsetSearchQuery}
+                            onChange={(e) => setOffsetSearchQuery(e.target.value)}
+                            placeholder="Search Ident (e.g. VIDP, GUR)"
+                            className="w-full h-7 rounded bg-input border border-border px-2 text-xs focus:ring-1 focus:ring-aviation font-mono"
+                          />
+                          {!offsetRefPoint && offsetSearchQuery.trim() && (() => {
+                            const sq = offsetSearchQuery.trim().toUpperCase();
+                            const dbMatches = [
+                              ...AVIATION_STATIONS.filter((a) => a.icao.includes(sq)).map((a) => ({ ident: a.icao, name: a.name, lat: a.lat, lon: a.lon })),
+                              ...INDIA_WAYPOINTS.filter((w) => w.ident.includes(sq)).map((w) => ({ ident: w.ident, name: w.name, lat: w.lat, lon: w.lon })),
+                            ].slice(0, 4);
+
+                            if (dbMatches.length === 0) return null;
+                            return (
+                              <div className="rounded border border-border bg-popover text-popover-foreground max-h-24 overflow-y-auto mt-1 p-1 space-y-0.5 shadow-md">
+                                {dbMatches.map((m) => (
+                                  <button
+                                    key={`${m.ident}-${m.lat}`}
+                                    type="button"
+                                    onClick={() => {
+                                      setOffsetRefPoint(m);
+                                      setOffsetSearchQuery(m.ident);
+                                    }}
+                                    className="w-full text-left px-2 py-0.5 hover:bg-accent rounded text-[10px] flex justify-between truncate"
+                                  >
+                                    <span className="font-semibold">{m.ident}</span>
+                                    <span className="text-[9px] text-muted-foreground">{m.name}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
+                          {offsetRefPoint && (
+                            <div className="text-[8.5px] text-aviation font-semibold">
+                              ✓ Selected: {offsetRefPoint.ident} ({offsetRefPoint.lat.toFixed(4)}, {offsetRefPoint.lon.toFixed(4)})
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Waypoints dropdown selection */}
+                      {offsetRefType === "waypoints" && (
+                        <div className="space-y-1.5 bg-secondary/10 p-2 rounded-lg border border-border/20">
+                          {customMarkers && customMarkers.length > 0 && (
+                            <div className="space-y-0.5">
+                              <label className="block text-[8px] uppercase tracking-wider text-muted-foreground font-bold">
+                                Custom Marked Pins
+                              </label>
+                              <select
+                                value={offsetRefMarkerId}
+                                onChange={(e) => {
+                                  setOffsetRefMarkerId(e.target.value);
+                                  setOffsetRefRouteWpIndex("");
+                                }}
+                                className="w-full h-7 rounded bg-input border border-border px-1 text-xs"
+                              >
+                                <option value="">-- Choose Marked Pin --</option>
+                                {customMarkers.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    ★ {m.ident} ({m.name || "User"})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                          {routeWaypoints && routeWaypoints.length > 0 && (
+                            <div className="space-y-0.5">
+                              <label className="block text-[8px] uppercase tracking-wider text-muted-foreground font-bold">
+                                Flight Plan Route Fixes
+                              </label>
+                              <select
+                                value={offsetRefRouteWpIndex}
+                                onChange={(e) => {
+                                  setOffsetRefRouteWpIndex(e.target.value);
+                                  setOffsetRefMarkerId("");
+                                }}
+                                className="w-full h-7 rounded bg-input border border-border px-1 text-xs"
+                              >
+                                <option value="">-- Choose Route Waypoint --</option>
+                                {routeWaypoints.map((w, idx) => (
+                                  <option key={idx} value={idx}>
+                                    {idx + 1}. {w.ident} ({w.name || "Fix"})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                          {(!customMarkers || customMarkers.length === 0) && (!routeWaypoints || routeWaypoints.length === 0) && (
+                            <div className="text-[9px] text-muted-foreground italic text-center py-1">
+                              No marked waypoints or flight plan fixes available.
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Custom coords input */}
+                      {offsetRefType === "coords" && (
+                        <div className="flex gap-1.5 font-sans">
+                          <div className="flex-1">
+                            <input
+                              type="number"
+                              placeholder="Ref Lat"
+                              value={offsetCustomLat}
+                              onChange={(e) => setOffsetCustomLat(e.target.value)}
+                              className="w-full h-7 rounded bg-input border border-border px-1.5 text-xs font-num"
+                            />
+                          </div>
+                          <div className="flex-1">
+                            <input
+                              type="number"
+                              placeholder="Ref Lon"
+                              value={offsetCustomLon}
+                              onChange={(e) => setOffsetCustomLon(e.target.value)}
+                              className="w-full h-7 rounded bg-input border border-border px-1.5 text-xs font-num"
+                            />
                           </div>
                         </div>
                       )}
+
+                      {/* Inclusion Options */}
+                      <div className="space-y-1.5 py-1.5 border-t border-border/10 font-sans">
+                        <label className="flex items-center gap-1.5 text-[9px] text-muted-foreground font-semibold cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={includeOffsetLabelParams}
+                            onChange={(e) => setIncludeOffsetLabelParams(e.target.checked)}
+                            className="rounded bg-input border border-border h-3 w-3 accent-aviation"
+                          />
+                          <span>Include Range & Bearing in point label</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[9px] text-muted-foreground font-semibold cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={includeOffsetRefPoint}
+                            onChange={(e) => setIncludeOffsetRefPoint(e.target.checked)}
+                            className="rounded bg-input border border-border h-3 w-3 accent-aviation"
+                          />
+                          <span>Include reference point in drawing path</span>
+                        </label>
+                      </div>
+
+                      {/* Range & Bearing inputs and Add button */}
+                      <div className="flex gap-1.5 pt-1.5 border-t border-border/10">
+                        <div className="flex-1">
+                          <input
+                            type="number"
+                            placeholder="Brg (°T)"
+                            value={offsetBearing}
+                            onChange={(e) => setOffsetBearing(e.target.value)}
+                            className="w-full h-7 rounded bg-input border border-border px-1.5 text-xs font-num"
+                          />
+                        </div>
+                        <div className="flex-1">
+                          <input
+                            type="number"
+                            placeholder="Dist (nm)"
+                            value={offsetRange}
+                            onChange={(e) => setOffsetRange(e.target.value)}
+                            className="w-full h-7 rounded bg-input border border-border px-1.5 text-xs font-num"
+                          />
+                        </div>
+                        <button
+                          onClick={handleAddOffsetPoint}
+                          className="h-7 px-2.5 rounded bg-aviation text-slate-950 font-bold hover:opacity-90 transition cursor-pointer select-none text-[11px]"
+                        >
+                          Add Pt
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
