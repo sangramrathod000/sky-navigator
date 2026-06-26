@@ -476,10 +476,10 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
       )}
 
       {/* 3. MAIN DASHBOARD: 3-COLUMN AVIONICS LAYOUT */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[460px_1fr_310px] gap-4 mt-4 min-h-0">
+      <div className="lg:flex-1 grid grid-cols-1 lg:grid-cols-[460px_1fr_310px] gap-4 mt-4 lg:min-h-0">
         
         {/* ================== COLUMN A: THE PRIMARY FLIGHT DISPLAY (PFD) ================== */}
-        <div className="flex flex-col gap-3 min-h-0 bg-slate-950/45 p-1 rounded-xl border border-border/20">
+        <div className="flex flex-col gap-3 lg:min-h-0 bg-slate-950/45 p-1.5 rounded-xl border border-border/20">
           
           {/* Glass PFD Panel Frame */}
           <div className="relative h-[310px] rounded-xl border border-border/60 bg-slate-950 overflow-hidden shadow-inner flex shrink-0">
@@ -822,7 +822,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
         </div>
 
         {/* ================== COLUMN B: ENGINE INDICATION SYSTEM (EIS) & ADVISORY ================== */}
-        <div className="flex flex-col gap-3 min-h-0 bg-slate-950/45 p-4 rounded-xl border border-border/20">
+        <div className="flex flex-col gap-3 lg:min-h-0 bg-slate-950/45 p-4 rounded-xl border border-border/20">
           
           <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-semibold flex items-center gap-1.5 border-b border-border/40 pb-2">
             <Gauge className="h-4 w-4 text-aviation animate-pulse" />
@@ -1190,14 +1190,14 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
         </div>
 
         {/* ================== COLUMN C: AIRCRAFT SPECIFICATIONS & CONTROLS ================== */}
-        <div className="flex flex-col gap-3 min-h-0 bg-slate-950/45 p-4 rounded-xl border border-border/20">
+        <div className="flex flex-col gap-3 lg:min-h-0 bg-slate-950/45 p-4 rounded-xl border border-border/20">
           
           <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-semibold flex items-center gap-1.5 border-b border-border/40 pb-2 shrink-0">
             <Settings className="h-4 w-4 text-aviation" />
             Avionics Configurator
           </h2>
 
-          <div className="flex-1 overflow-y-auto panel-scroll pr-1.5 space-y-4 text-xs">
+          <div className="lg:flex-1 lg:overflow-y-auto panel-scroll pr-1.5 space-y-4 text-xs">
             
             {/* C.1 Dynamic Aircraft Profile parameters */}
             <div className="space-y-3 p-3 bg-secondary/15 rounded-xl border border-border/30">
