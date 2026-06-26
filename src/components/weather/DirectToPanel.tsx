@@ -1,4 +1,5 @@
 "use client";
+import { useState, useEffect } from "react";
 import { AlertTriangle, Cloud, Loader2, Mountain, Plane, MapPin, X, Wind } from "lucide-react";
 import type { DirectToBriefing } from "@/lib/weather/aviation.functions";
 import { formatHM } from "@/lib/weather/flightMath";
@@ -48,23 +49,48 @@ export default function DirectToPanel({
   onClose,
   onRequestGps,
 }: Props) {
+  const [isMobile, setIsMobile] = useState(false);
   const eteH =
     briefing && briefing.distanceNm > 0
       ? briefing.distanceNm / Math.max(60, briefing.winds.altitudes.find((a) => a.altitudeFt === cruiseAltFt)?.speed ?? 90)
       : 0;
 
+  useEffect(() => {
+    const checkMobile = () => setIsMobile(window.innerWidth < 768);
+    checkMobile();
+    window.addEventListener("resize", checkMobile);
+    return () => window.removeEventListener("resize", checkMobile);
+  }, []);
+
   return (
-    <div
-      data-map-popup="true"
-      className="absolute z-[650]"
-      style={{
-        left: px,
-        top: py,
-        transform: "translate(-50%, calc(-100% - 12px))",
-      }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div className="rounded-lg bg-panel/98 backdrop-blur-md border border-border shadow-2xl w-[min(320px,calc(100vw-2rem))] max-h-[min(70vh,520px)] overflow-hidden flex flex-col text-xs">
+    <>
+      {isMobile && (
+        <div 
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] z-[640]"
+          onClick={onClose}
+        />
+      )}
+      <div
+        data-map-popup="true"
+        className={isMobile ? "fixed z-[650] drop-shadow-2xl font-sans" : "absolute z-[650] animate-in fade-in zoom-in-95 duration-100"}
+        style={
+          isMobile
+            ? {
+                left: "50%",
+                top: "50%",
+                transform: "translate(-50%, -50%)",
+                width: "calc(100vw - 2rem)",
+                maxWidth: "320px",
+              }
+            : {
+                left: px,
+                top: py,
+                transform: "translate(-50%, calc(-100% - 12px))",
+              }
+        }
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="rounded-lg bg-panel/98 backdrop-blur-md border border-border shadow-2xl w-full max-h-[min(70vh,520px)] overflow-hidden flex flex-col text-xs">
         <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-card/80 shrink-0">
           <div className="flex items-center gap-1.5">
             <Plane className="h-3.5 w-3.5 text-aviation" />
@@ -260,7 +286,10 @@ export default function DirectToPanel({
           </div>
         </div>
       </div>
-      <div className="mx-auto w-0 h-0 border-l-[7px] border-r-[7px] border-t-[7px] border-l-transparent border-r-transparent border-t-border/80" />
+      {!isMobile && (
+        <div className="mx-auto w-0 h-0 border-l-[7px] border-r-[7px] border-t-[7px] border-l-transparent border-r-transparent border-t-border/80" />
+      )}
     </div>
+  </>
   );
 }
