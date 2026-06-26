@@ -1436,7 +1436,7 @@ export default function MapShell({
           <>
             {drawingMode === "freehand" && (
               <Polyline
-                positions={activeDrawingPoints.map((p) => [p.lat, p.lon])}
+                positions={activeDrawingPoints.map((p) => [p.lat, p.lon] as [number, number])}
                 pathOptions={{ color: activeColor, weight: activeWeight, dashArray: "4, 6" }}
               />
             )}
@@ -1444,7 +1444,7 @@ export default function MapShell({
               <>
                 {activeDrawingPoints.length >= 3 ? (
                   <Polygon
-                    positions={activeDrawingPoints.map((p) => [p.lat, p.lon])}
+                    positions={activeDrawingPoints.map((p) => [p.lat, p.lon] as [number, number])}
                     pathOptions={{
                       color: activeColor,
                       weight: activeWeight,
@@ -1454,7 +1454,7 @@ export default function MapShell({
                   />
                 ) : activeDrawingPoints.length === 2 ? (
                   <Polyline
-                    positions={activeDrawingPoints.map((p) => [p.lat, p.lon])}
+                    positions={activeDrawingPoints.map((p) => [p.lat, p.lon] as [number, number])}
                     pathOptions={{ color: activeColor, weight: activeWeight }}
                   />
                 ) : null}
@@ -2095,7 +2095,7 @@ export default function MapShell({
             if (d.type === "polygon" || d.type === "triangle") {
               return (
                 <Polygon
-                  positions={d.points.map((p) => [p.lat, p.lon])}
+                  positions={d.points.map((p) => [p.lat, p.lon] as [number, number])}
                   pathOptions={pathOptions}
                 >
                   <Tooltip sticky>
@@ -2115,7 +2115,7 @@ export default function MapShell({
             // Otherwise freehand or range-bearing line
             return (
               <Polyline
-                positions={d.points.map((p) => [p.lat, p.lon])}
+                positions={d.points.map((p) => [p.lat, p.lon] as [number, number])}
                 pathOptions={pathOptions}
               >
                 <Tooltip sticky>
@@ -2172,7 +2172,7 @@ export default function MapShell({
 
           return (
             <Polyline
-              positions={filteredTrack.map((p) => [p.lat, p.lon])}
+              positions={filteredTrack.map((p) => [p.lat, p.lon] as [number, number])}
               color="#f97316"
               weight={3.5}
               opacity={0.85}
@@ -2185,7 +2185,7 @@ export default function MapShell({
         {mode === "aviation" && historyTracks && historyTracks.map((track) => (
           <Polyline
             key={track.id}
-            positions={track.points.map((p) => [p.lat, p.lon])}
+            positions={track.points.map((p) => [p.lat, p.lon] as [number, number])}
             color="#8b5cf6"
             weight={2.5}
             opacity={0.6}

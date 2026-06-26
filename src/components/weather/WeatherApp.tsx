@@ -2192,7 +2192,7 @@ function MapLegend() {
       <button
         onClick={() => setOpen(true)}
         title="Show legend"
-        className="absolute bottom-3 right-3 z-[500] h-9 px-3 flex items-center gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition text-xs font-semibold"
+        className="absolute bottom-3 right-16 z-[500] h-9 px-3 flex items-center gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition text-xs font-semibold"
       >
         🎚 Legend
       </button>
@@ -2207,7 +2207,7 @@ function MapLegend() {
       maxWidth={350}
       minHeight={150}
       maxHeight={300}
-      className="absolute bottom-3 right-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
+      className="absolute bottom-3 right-16 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
     >
       <div className="p-3 flex-1 flex flex-col min-h-0 text-xs">
       <div className="flex items-center justify-between mb-2">
@@ -2415,7 +2415,7 @@ function OfflineCacheWidget({
 
   return (
     <>
-      <div className="absolute bottom-14 right-3 z-[500] flex flex-col items-end">
+      <div className="absolute bottom-14 right-16 z-[500] flex flex-col items-end">
         <button
           onClick={() => setOpen(true)}
           title="Offline Cache Configurator"
