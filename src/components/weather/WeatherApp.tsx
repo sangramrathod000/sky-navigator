@@ -1554,6 +1554,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               satelliteOpacity={satelliteOpacity}
               onUpdateSatelliteOpacity={setSatelliteOpacity}
               bottomOffsetPx={stripOffset}
+              leftOffsetPx={selected ? (windsCollapsed ? 56 : 268) : 0}
             />
           </Suspense>
 
