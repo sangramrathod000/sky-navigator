@@ -14,7 +14,8 @@ interface Props {
   error: string | null;
   cruiseAltFt: number;
   onActivate: () => void;
-  onMarkPoint: () => void;
+  onMarkPointOnly: () => void;
+  onMarkAndAddRoute: () => void;
   onClose: () => void;
   onRequestGps?: () => void;
 }
@@ -42,7 +43,8 @@ export default function DirectToPanel({
   error,
   cruiseAltFt,
   onActivate,
-  onMarkPoint,
+  onMarkPointOnly,
+  onMarkAndAddRoute,
   onClose,
   onRequestGps,
 }: Props) {
@@ -229,22 +231,33 @@ export default function DirectToPanel({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 p-3 border-t border-border shrink-0">
+        <div className="flex flex-col gap-1.5 p-3 border-t border-border shrink-0 bg-card/40">
           <button
             onClick={onActivate}
             disabled={!originLabel || loading}
-            className="h-8 rounded bg-aviation text-slate-900 font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90 disabled:opacity-40"
+            className="h-8 w-full rounded bg-aviation text-slate-900 font-bold text-[11.5px] flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-40 shadow transition cursor-pointer"
           >
-            <Plane className="h-3 w-3" />
-            Activate Route
+            <Plane className="h-3.5 w-3.5" />
+            Direct To / Activate Route
           </button>
-          <button
-            onClick={onMarkPoint}
-            className="h-8 rounded bg-pink-500 text-white font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90"
-          >
-            <MapPin className="h-3 w-3" />
-            Mark Point
-          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              onClick={onMarkPointOnly}
+              className="h-8 rounded bg-secondary hover:bg-accent border border-border/80 text-foreground font-semibold text-[10px] flex items-center justify-center gap-1 transition cursor-pointer"
+              title="Save custom waypoint marker only"
+            >
+              <MapPin className="h-3 w-3 text-pink-400" />
+              Just Mark Point
+            </button>
+            <button
+              onClick={onMarkAndAddRoute}
+              className="h-8 rounded bg-pink-600 hover:bg-pink-700 text-white font-semibold text-[10px] flex items-center justify-center gap-1 transition shadow shadow-pink-500/10 cursor-pointer"
+              title="Save custom waypoint and add to active flight route"
+            >
+              <MapPin className="h-3 w-3" />
+              Mark & Add Route
+            </button>
+          </div>
         </div>
       </div>
       <div className="mx-auto w-0 h-0 border-l-[7px] border-r-[7px] border-t-[7px] border-l-transparent border-r-transparent border-t-border/80" />

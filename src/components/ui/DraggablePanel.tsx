@@ -47,10 +47,22 @@ export function DraggablePanel({
     if (typeof window !== "undefined") {
       try {
         const saved = localStorage.getItem(`panel-size-${id}`);
-        if (saved) return JSON.parse(saved);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          return {
+            width: Math.min(parsed.width, window.innerWidth - 16),
+            height: Math.min(parsed.height, window.innerHeight - 80)
+          };
+        }
       } catch (e) {
         console.error("Error loading panel size", e);
       }
+    }
+    if (defaultWidth && typeof window !== "undefined") {
+      return {
+        width: Math.min(defaultWidth, window.innerWidth - 16),
+        height: Math.min(defaultHeight || 300, window.innerHeight - 80)
+      };
     }
     return defaultWidth ? { width: defaultWidth, height: defaultHeight || 300 } : null;
   });
@@ -199,8 +211,10 @@ export function DraggablePanel({
     const dx = clientX - resizeStartRef.current.x;
     const dy = clientY - resizeStartRef.current.y;
 
-    const newWidth = Math.max(minWidth, Math.min(maxWidth, resizeStartRef.current.width + dx));
-    const newHeight = Math.max(minHeight, Math.min(maxHeight, resizeStartRef.current.height + dy));
+    const maxW = Math.min(maxWidth, window.innerWidth - 16);
+    const maxH = Math.min(maxHeight, window.innerHeight - 80);
+    const newWidth = Math.max(Math.min(minWidth, window.innerWidth - 16), Math.min(maxW, resizeStartRef.current.width + dx));
+    const newHeight = Math.max(Math.min(minHeight, window.innerHeight - 80), Math.min(maxH, resizeStartRef.current.height + dy));
 
     setSize({ width: newWidth, height: newHeight });
   };

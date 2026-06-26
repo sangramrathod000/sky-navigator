@@ -225,7 +225,7 @@ export default function FlightParamStrip({
           <ChevronDown className="h-3.5 w-3.5" />
         </button>
       </div>
-      <div className="flex flex-wrap items-stretch divide-x divide-emerald-500/20 font-num text-[11px]">
+      <div className="grid grid-cols-3 xs:grid-cols-4 sm:flex sm:flex-wrap items-stretch divide-emerald-500/20 sm:divide-x font-num text-[11px] p-1 sm:p-0">
         {!showAny && (
           <div className="px-3 py-2 italic text-emerald-300/70">
             No parameters selected — open Settings to choose.
@@ -316,7 +316,7 @@ export default function FlightParamStrip({
 }
 
 function Group({ children }: { children: React.ReactNode }) {
-  return <div className="flex">{children}</div>;
+  return <div className="contents sm:flex sm:items-stretch">{children}</div>;
 }
 
 function Cell({
@@ -331,11 +331,11 @@ function Cell({
   valueClass?: string;
 }) {
   return (
-    <div className="px-2.5 py-1.5 flex flex-col items-start min-w-[58px]">
-      <span className="text-[9px] uppercase tracking-wider text-emerald-400/70">{label}</span>
-      <span className={`text-xs font-bold leading-tight ${valueClass ?? ""}`}>
+    <div className="px-1.5 py-1 sm:px-2.5 sm:py-1.5 flex flex-col items-start min-w-[50px] sm:min-w-[58px] border-r border-b border-emerald-500/10 sm:border-0 last:border-0">
+      <span className="text-[8px] sm:text-[9px] uppercase tracking-wider text-emerald-400/70">{label}</span>
+      <span className={`text-[10px] sm:text-xs font-bold leading-tight truncate w-full ${valueClass ?? ""}`}>
         {value}
-        {unit ? <span className="text-[9px] font-normal opacity-70 ml-0.5">{unit}</span> : null}
+        {unit ? <span className="text-[8px] sm:text-[9px] font-normal opacity-70 ml-0.5">{unit}</span> : null}
       </span>
     </div>
   );

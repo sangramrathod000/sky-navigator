@@ -572,3 +572,166 @@ export const getAirports = createServerFn({ method: "GET" }).handler(
     });
   },
 );
+
+const bboxSchema = z.object({
+  minLat: z.number(),
+  minLon: z.number(),
+  maxLat: z.number(),
+  maxLon: z.number(),
+});
+
+let globalFirCache: any = null;
+
+export const getGlobalFirs = createServerFn({ method: "GET" })
+  .handler(async () => {
+    if (globalFirCache) return globalFirCache;
+    try {
+      const res = await fetch("https://raw.githubusercontent.com/LC43/fir.geojson/master/fir.geojson");
+      if (!res.ok) throw new Error("Failed to fetch FIR boundaries");
+      const data = await res.json();
+      globalFirCache = data;
+      return data;
+    } catch (e) {
+      console.error("Error fetching global FIRs", e);
+      return { type: "FeatureCollection", features: [] };
+    }
+  });
+
+export const getRealSigmets = createServerFn({ method: "GET" })
+  .handler(async () => {
+    try {
+      const [isigmetRes, airsigmetRes] = await Promise.all([
+        fetch("https://aviationweather.gov/api/data/isigmet?format=geojson"),
+        fetch("https://aviationweather.gov/api/data/airsigmet?format=geojson")
+      ]);
+      const isigmet = isigmetRes.ok ? await isigmetRes.json() : { type: "FeatureCollection", features: [] };
+      const airsigmet = airsigmetRes.ok ? await airsigmetRes.json() : { type: "FeatureCollection", features: [] };
+      return { isigmet, airsigmet };
+    } catch (e) {
+      console.error("Error fetching real SIGMETs/AIRMETs", e);
+      return { isigmet: { type: "FeatureCollection", features: [] }, airsigmet: { type: "FeatureCollection", features: [] } };
+    }
+  });
+
+export const getRealAirports = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const bbox = `${data.minLat},${data.minLon},${data.maxLat},${data.maxLon}`;
+      const url = `https://aviationweather.gov/api/data/station?bbox=${bbox}&format=geojson`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const features = json.features ?? [];
+      return features.map((f: any) => ({
+        icao: f.properties.id || f.properties.icao,
+        name: f.properties.name || f.properties.id,
+        lat: f.geometry.coordinates[1],
+        lon: f.geometry.coordinates[0],
+        elev: f.properties.elev || f.properties.elevation || 0,
+        country: f.properties.country,
+        state: f.properties.state,
+      }));
+    } catch (e) {
+      console.error("Error fetching real airports", e);
+      return [];
+    }
+  });
+
+export const getRealNavaids = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const bbox = `${data.minLat},${data.minLon},${data.maxLat},${data.maxLon}`;
+      const url = `https://aviationweather.gov/api/data/navaid?bbox=${bbox}&format=geojson`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const features = json.features ?? [];
+      return features.map((f: any) => ({
+        ident: f.properties.id || f.properties.ident,
+        name: f.properties.name || f.properties.id,
+        lat: f.geometry.coordinates[1],
+        lon: f.geometry.coordinates[0],
+        type: f.properties.type || "VOR",
+        freq: f.properties.freq,
+      }));
+    } catch (e) {
+      console.error("Error fetching real navaids", e);
+      return [];
+    }
+  });
+
+export const getRealFixes = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const bbox = `${data.minLat},${data.minLon},${data.maxLat},${data.maxLon}`;
+      const url = `https://aviationweather.gov/api/data/fix?bbox=${bbox}&format=geojson`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const features = json.features ?? [];
+      const limitedFeatures = features.slice(0, 300);
+      return limitedFeatures.map((f: any) => ({
+        ident: f.properties.id || f.properties.ident,
+        lat: f.geometry.coordinates[1],
+        lon: f.geometry.coordinates[0],
+        type: f.properties.type || "FIX",
+      }));
+    } catch (e) {
+      console.error("Error fetching real fixes", e);
+      return [];
+    }
+  });
+
+export const getRealAirspaces = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const queryParams = new URLSearchParams({
+        where: "1=1",
+        geometryType: "esriGeometryEnvelope",
+        geometry: `${data.minLon},${data.minLat},${data.maxLon},${data.maxLat}`,
+        spatialRel: "esriSpatialRelIntersects",
+        outFields: "*",
+        returnGeometry: "true",
+        f: "geojson",
+      });
+
+      const [classRes, specialRes] = await Promise.all([
+        fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Class_Airspace/FeatureServer/0/query?${queryParams.toString()}`),
+        fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Special_Use_Airspace/FeatureServer/0/query?${queryParams.toString()}`)
+      ]);
+
+      const classGeo = classRes.ok ? await classRes.json() : { type: "FeatureCollection", features: [] };
+      const specialGeo = specialRes.ok ? await specialRes.json() : { type: "FeatureCollection", features: [] };
+
+      return { classAirspace: classGeo, specialUseAirspace: specialGeo };
+    } catch (e) {
+      console.error("Error fetching real airspaces", e);
+      return { classAirspace: { type: "FeatureCollection", features: [] }, specialUseAirspace: { type: "FeatureCollection", features: [] } };
+    }
+  });
+
+export const getRealRunways = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const queryParams = new URLSearchParams({
+        where: "1=1",
+        geometryType: "esriGeometryEnvelope",
+        geometry: `${data.minLon},${data.minLat},${data.maxLon},${data.maxLat}`,
+        spatialRel: "esriSpatialRelIntersects",
+        outFields: "*",
+        returnGeometry: "true",
+        f: "geojson",
+      });
+      const res = await fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Runways/FeatureServer/0/query?${queryParams.toString()}`);
+      if (!res.ok) return { type: "FeatureCollection", features: [] };
+      return await res.json();
+    } catch (e) {
+      console.error("Error fetching real runways", e);
+      return { type: "FeatureCollection", features: [] };
+    }
+  });

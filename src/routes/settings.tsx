@@ -1,9 +1,26 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useApiKeysEditor, type UserApiKeys } from "@/lib/settings/apiKeys";
-import { ArrowLeft, Eye, EyeOff, Check, Trash2, ShieldCheck, KeyRound, Settings as SettingsIcon, Gauge } from "lucide-react";
+import {
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  Check,
+  Trash2,
+  ShieldCheck,
+  KeyRound,
+  Settings as SettingsIcon,
+  Gauge,
+  History,
+  Calendar,
+  Edit2,
+  Compass,
+  MapPin,
+} from "lucide-react";
 import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
 import { useHudParams, HUD_PARAM_META, type HudParamKey } from "@/lib/weather/hudParams";
+import { listTracks, deleteTrack, clearTracks, renameTrack, type FlightTrack } from "@/lib/weather/tracks";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -268,7 +285,20 @@ function SettingsPage() {
   const { keys, update, clearOne } = useApiKeysEditor();
   const { units, updateUnits } = useMeasurementUnits();
   const [hudParams, setHudParams] = useHudParams();
-  const [activeTab, setActiveTab] = useState<"units" | "hud" | "api" | "maps">("units");
+  const [activeTab, setActiveTab] = useState<"units" | "hud" | "api" | "maps" | "tracks">("units");
+  const [tracks, setTracks] = useState<FlightTrack[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
+
+  const refreshTracks = () => {
+    if (typeof window !== "undefined") {
+      setTracks(listTracks());
+    }
+  };
+
+  useEffect(() => {
+    refreshTracks();
+  }, []);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -329,6 +359,16 @@ function SettingsPage() {
             }`}
           >
             🗺️ Maps & Layers
+          </button>
+          <button
+            onClick={() => setActiveTab("tracks")}
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
+              activeTab === "tracks"
+                ? "text-primary border-primary font-bold"
+                : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
+            }`}
+          >
+            📂 Flight History
           </button>
         </div>
 
@@ -724,6 +764,150 @@ function SettingsPage() {
                   ))}
                   <GibsConfigCard keys={keys} update={update} />
                 </div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === "tracks" && (
+            <div className="space-y-6 animate-in fade-in duration-200">
+              {/* SECTION 4: FLIGHT HISTORY LOGBOOK */}
+              <section className="space-y-4">
+                <div className="border-b border-border pb-2 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
+                      📂 Saved Flight History Logs
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      View, rename, and manage your en-route flight breadcrumbs logs saved in local storage.
+                    </p>
+                  </div>
+                  {tracks.length > 0 && (
+                    <button
+                      onClick={() => {
+                        if (confirm("🚨 WARNING: Are you sure you want to delete all flight history? This cannot be undone.")) {
+                          clearTracks();
+                          setTracks([]);
+                          toast.success("All flight history cleared");
+                        }
+                      }}
+                      className="px-3 h-8 rounded-md bg-destructive text-destructive-foreground text-xs font-semibold hover:bg-destructive/90 transition"
+                    >
+                      Clear All History
+                    </button>
+                  )}
+                </div>
+
+                {tracks.length === 0 ? (
+                  <div className="rounded-lg border border-border bg-card p-8 text-center flex flex-col items-center justify-center">
+                    <History className="h-8 w-8 text-muted-foreground opacity-60 mb-2" />
+                    <h3 className="text-sm font-semibold">No Flight History Found</h3>
+                    <p className="text-xs text-muted-foreground mt-1 max-w-sm leading-relaxed">
+                      Coordinates are automatically logged as breadcrumbs when simulation or actual flight modes are running.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {tracks.map((track) => {
+                      const isEditing = editingId === track.id;
+                      return (
+                        <div
+                          key={track.id}
+                          className="rounded-lg border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm hover:border-primary/30 transition"
+                        >
+                          <div className="min-w-0 flex-1">
+                            {isEditing ? (
+                              <div className="flex items-center gap-2 max-w-md">
+                                <input
+                                  type="text"
+                                  value={editingName}
+                                  onChange={(e) => setEditingName(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      if (!editingName.trim()) return;
+                                      renameTrack(track.id, editingName.trim());
+                                      setEditingId(null);
+                                      refreshTracks();
+                                      toast.success("Track renamed");
+                                    }
+                                    if (e.key === "Escape") setEditingId(null);
+                                  }}
+                                  className="h-8 flex-1 rounded bg-input border border-border px-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                                />
+                                <button
+                                  onClick={() => {
+                                    if (!editingName.trim()) return;
+                                    renameTrack(track.id, editingName.trim());
+                                    setEditingId(null);
+                                    refreshTracks();
+                                    toast.success("Track renamed");
+                                  }}
+                                  className="px-2.5 h-8 rounded bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  onClick={() => setEditingId(null)}
+                                  className="px-2.5 h-8 rounded bg-secondary text-muted-foreground text-xs border border-border hover:text-foreground transition"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <div>
+                                <h4 className="text-sm font-semibold truncate text-foreground flex items-center gap-1.5">
+                                  <span>{track.name}</span>
+                                  <button
+                                    onClick={() => {
+                                      setEditingId(track.id);
+                                      setEditingName(track.name);
+                                    }}
+                                    className="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground opacity-60 hover:opacity-100 transition"
+                                    title="Rename"
+                                  >
+                                    <Edit2 className="h-3 w-3" />
+                                  </button>
+                                </h4>
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground mt-1.5 font-medium">
+                                  <span className="flex items-center gap-1">
+                                    <Calendar className="h-3.5 w-3.5 opacity-70" />
+                                    {new Date(track.startTime).toLocaleDateString()} at{" "}
+                                    {new Date(track.startTime).toLocaleTimeString(undefined, {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}
+                                  </span>
+                                  <span className="flex items-center gap-1">
+                                    <Compass className="h-3.5 w-3.5 opacity-70" />
+                                    Distance: {track.distanceNm.toFixed(1)} nm
+                                  </span>
+                                  <span className="flex items-center gap-1">
+                                    <MapPin className="h-3.5 w-3.5 opacity-70" />
+                                    Coordinates: {track.points.length} points
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 justify-end">
+                            <button
+                              onClick={() => {
+                                if (confirm(`Are you sure you want to delete "${track.name}"?`)) {
+                                  deleteTrack(track.id);
+                                  refreshTracks();
+                                  toast.info("Track deleted");
+                                }
+                              }}
+                              className="h-8 px-3 rounded-md bg-secondary text-muted-foreground border border-border hover:bg-destructive hover:text-destructive-foreground hover:border-transparent transition flex items-center gap-1 text-xs"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             </div>
           )}

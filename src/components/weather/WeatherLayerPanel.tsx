@@ -523,6 +523,31 @@ export default function WeatherLayerPanel({
 
             <div className="p-1.5 space-y-0.5">
 
+              {mode === "aviation" && (
+                <div key="history" className="mb-1.5 border-b border-border/30 pb-1.5">
+                  <button
+                    onClick={() => onToggleOverlay("history")}
+                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg transition text-left
+                      ${activeOverlays["history"] ? "bg-card border border-aviation/30" : "hover:bg-secondary/40 border border-transparent"}`}
+                  >
+                    <div
+                      className={`shrink-0 w-2.5 h-2.5 rounded-full border-2 transition-all
+                      ${activeOverlays["history"] ? "border-transparent scale-110" : "border-muted-foreground/40"}`}
+                      style={activeOverlays["history"] ? { backgroundColor: "#8b5cf6", boxShadow: "0 0 5px #8b5cf688" } : {}}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span>🗺️</span>
+                        <span className={`font-semibold text-[11px] ${activeOverlays["history"] ? "text-foreground" : "text-muted-foreground"}`}>
+                          Flight History Tracks
+                        </span>
+                      </div>
+                      <div className="text-[9px] text-muted-foreground truncate">Show breadcrumbs of previous flights</div>
+                    </div>
+                  </button>
+                </div>
+              )}
+
               {OVERLAYS.map((lyr) => {
                 const disabled =
                   (lyr.needsOwm && !hasOwm) ||
