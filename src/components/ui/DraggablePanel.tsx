@@ -15,6 +15,8 @@ interface DraggablePanelProps {
   style?: React.CSSProperties;
   id: string; // Unique identifier for localStorage state persistence (premium feature!)
   hasHeaderDragOnly?: boolean;
+  /** Fires with the panel's outer size whenever it mounts or resizes. */
+  onSizeChange?: (size: { width: number; height: number }) => void;
 }
 
 export function DraggablePanel({
