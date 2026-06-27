@@ -325,8 +325,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
   const stripOffset = mode === "aviation" && !!flightMode ? stripHeight : 0;
   const [activeAirportBriefing, setActiveAirportBriefing] = useState<string | null>(null);
-  const [wxCollapsed, setWxCollapsed] = useState(false);
-  const [windsCollapsed, setWindsCollapsed] = useState(false);
+  const [wxCollapsed, setWxCollapsed] = usePersistedState<boolean>("trilok.layersCollapsed", false);
+  const [windsCollapsed, setWindsCollapsed] = usePersistedState<boolean>("trilok.windsCollapsed", false);
   const [windsPanelWidth, setWindsPanelWidth] = useState(260);
   const [windsPanelHeight, setWindsPanelHeight] = useState(180);
   const isMobile = useIsMobile();
