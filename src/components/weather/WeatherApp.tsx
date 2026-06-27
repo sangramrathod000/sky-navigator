@@ -38,6 +38,7 @@ import { INDIA_BOUNDS, AVIATION_STATIONS } from "@/lib/weather/config";
 import type { Mode } from "@/lib/weather/types";
 import type { CustomMarker } from "./FlightPlanPanel";
 import { useUserKeys, saveApiKeys } from "@/lib/settings/apiKeys";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useMapPreferences } from "@/lib/weather/mapPreferences";
 import type { MapStyle } from "@/lib/weather/mapStyles";
 import {
@@ -326,6 +327,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [wxCollapsed, setWxCollapsed] = useState(false);
   const [windsCollapsed, setWindsCollapsed] = useState(false);
   const [windsPanelWidth, setWindsPanelWidth] = useState(260);
+  const [windsPanelHeight, setWindsPanelHeight] = useState(180);
+  const isMobile = useIsMobile();
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [liveWinds, setLiveWinds] = useState<any>(null);
   const [liveWx, setLiveWx] = useState<{
@@ -1554,8 +1557,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               gibsBaseUrl={userKeys.gibsBaseUrl}
               satelliteOpacity={satelliteOpacity}
               onUpdateSatelliteOpacity={setSatelliteOpacity}
-              bottomOffsetPx={stripOffset}
-              leftOffsetPx={selected ? (windsCollapsed ? 56 : Math.round(windsPanelWidth) + 12) : 0}
+              bottomOffsetPx={
+                stripOffset +
+                (isMobile && selected && !windsCollapsed ? Math.round(windsPanelHeight) + 12 : 0)
+              }
+              leftOffsetPx={
+                selected && !isMobile
+                  ? windsCollapsed
+                    ? 56
+                    : Math.round(windsPanelWidth) + 12
+                  : 0
+              }
             />
           </Suspense>
 
@@ -1588,7 +1600,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   maxWidth={360}
                   minHeight={100}
                   maxHeight={400}
-                  onSizeChange={(s) => setWindsPanelWidth(s.width)}
+                  onSizeChange={(s) => { setWindsPanelWidth(s.width); setWindsPanelHeight(s.height); }}
                   className="absolute left-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
                   style={{ bottom: stripOffset + 12 }}
                 >
