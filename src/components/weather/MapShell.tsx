@@ -40,6 +40,10 @@ import { interpolateColor, SCALES, type ScaleKey } from "@/lib/weather/scales";
 import type { Mode } from "@/lib/weather/types";
 import RouteLayer from "./RouteLayer";
 import type { CustomMarker } from "./FlightPlanPanel";
+import ObstructionLayer from "../ObstructionLayer";
+import type { Obstacle } from "@/utils/obstacleService";
+import type { ObstructionResult } from "@/utils/obstructionAnalysis";
+import type { ElevationPoint } from "@/utils/elevationService";
 
 // Fix default marker icons (Vite asset URLs)
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
@@ -115,6 +119,10 @@ interface Props {
     distanceNm: number;
   }>;
   aviationPrefs?: AviationMapPrefs;
+  showObstructions?: boolean;
+  highestObstruction?: ObstructionResult | null;
+  allObstacles?: Obstacle[];
+  elevationProfile?: ElevationPoint[];
 }
 
 
@@ -481,6 +489,104 @@ function generateMockWarnings(category: string, metarObs: any): string[] {
   return warnings;
 }
 
+function getAirportSvg(type: string, color: string) {
+  const lowercaseType = (type || "").toLowerCase();
+  if (lowercaseType.includes("heliport") || lowercaseType.includes("helipad")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.35"/>
+        <path d="M7 6V14M13 6V14M7 10H13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    `;
+  } else if (lowercaseType.includes("seaplane") || lowercaseType.includes("seaport")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.2"/>
+        <path d="M10 4V13M7 10H13M10 13C8.5 13 7 11.5 7 10M10 13C11.5 13 13 11.5 13 10M10 4C10.8 4 11.5 4.7 11.5 5.5C11.5 6.3 10.8 7 10 7C9.2 7 8.5 6.3 8.5 5.5C8.5 4.7 9.2 4 10 4Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    `;
+  } else {
+    // Standard airport
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <line x1="10" y1="1" x2="10" y2="4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <line x1="10" y1="16" x2="10" y2="19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <line x1="1" y1="10" x2="4" y2="10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <line x1="16" y1="10" x2="19" y2="10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="10" cy="10" r="5" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.35"/>
+      </svg>
+    `;
+  }
+}
+
+function getNavaidSvg(type: string, color: string) {
+  const t = (type || "").toUpperCase();
+  if (t === "VOR/DME" || t === "VOR-DME" || t === "VOR_DME") {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <rect x="3.5" y="3.5" width="13" height="13" rx="1" stroke="currentColor" stroke-width="1.8" fill="none"/>
+        <polygon points="10,5 14.5,7.5 14.5,12.5 10,15 5.5,12.5 5.5,7.5" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity="0.25"/>
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+      </svg>
+    `;
+  } else if (t.includes("VORTAC")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <polygon points="10,4 15.2,7 15.2,13 10,16 4.8,13 4.8,7" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity="0.25"/>
+        <polygon points="10,2 12,5 8,5" fill="currentColor"/>
+        <polygon points="16,14.5 13,12.5 15,11" fill="currentColor"/>
+        <polygon points="4,14.5 5,11 7,12.5" fill="currentColor"/>
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+      </svg>
+    `;
+  } else if (t.includes("VOR")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <polygon points="10,3 16.06,6.5 16.06,13.5 10,17 3.94,13.5 3.94,6.5" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.25"/>
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+      </svg>
+    `;
+  } else if (t.includes("DME")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <rect x="3.5" y="3.5" width="13" height="13" rx="1.5" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.25"/>
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+      </svg>
+    `;
+  } else if (t.includes("NDB")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+        <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3, 2.5" fill="none"/>
+      </svg>
+    `;
+  } else if (t.includes("TACAN")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+        <polygon points="10,4 16,14.5 4,14.5" stroke="currentColor" stroke-width="1.8" fill="none"/>
+        <polygon points="10,2 12.5,5.5 7.5,5.5" fill="currentColor"/>
+        <polygon points="17.5,15.5 14.5,12 17,12" fill="currentColor"/>
+        <polygon points="2.5,15.5 3,12 5.5,12" fill="currentColor"/>
+      </svg>
+    `;
+  } else {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="5" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.6"/>
+      </svg>
+    `;
+  }
+}
+
+function getFixSvg(color: string = "#64748b") {
+  return `
+    <svg width="12" height="12" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+      <polygon points="6,2 11,10.5 1,10.5" stroke="currentColor" stroke-width="1.5" fill="currentColor" fill-opacity="0.1"/>
+    </svg>
+  `;
+}
+
 function AirportMarker({
   a,
   refData,
@@ -554,15 +660,14 @@ function AirportMarker({
   const catColor = showFlightRules ? (CATEGORY_COLORS[a.category] ?? "#22c55e") : "#94a3b8";
 
   return (
-    <CircleMarker
-      center={[a.lat, a.lon]}
-      radius={9}
-      pathOptions={{
-        color: catColor,
-        fillColor: catColor,
-        fillOpacity: 0.9,
-        weight: 2,
-      }}
+    <Marker
+      position={[a.lat, a.lon]}
+      icon={L.divIcon({
+        html: `<div class="flex items-center justify-center">${getAirportSvg(a.type || refData?.type || "airport", catColor)}</div>`,
+        className: "custom-airport-icon",
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+      })}
       eventHandlers={{
         click: () => {
           onPoiClick?.(`apt:${a.icao}`);
@@ -575,6 +680,13 @@ function AirportMarker({
         },
       }}
     >
+      {!hovered && (
+        <Tooltip sticky>
+          <span className="font-sans text-[10.5px] font-semibold">
+            {a.icao} ({refData?.name || a.name || "Airport"})
+          </span>
+        </Tooltip>
+      )}
       {hovered && (
         <Tooltip
           permanent={true}
@@ -737,7 +849,7 @@ function AirportMarker({
         </div>
       </Tooltip>
       )}
-    </CircleMarker>
+    </Marker>
   );
 }
 
@@ -906,6 +1018,10 @@ export default function MapShell({
   activeTrack,
   historyTracks = [],
   aviationPrefs = DEFAULT_AVIATION_PREFS,
+  showObstructions = false,
+  highestObstruction = null,
+  allObstacles = [],
+  elevationProfile = [],
 }: Props) {
   const DEFAULT_CENTER: [number, number] = [INDIA_BOUNDS.centerLat, INDIA_BOUNDS.centerLon];
   const DEFAULT_ZOOM = 5;
@@ -1602,16 +1718,15 @@ export default function MapShell({
             if (!shouldShow) return null;
 
             return (
-              <CircleMarker
+              <Marker
                 key={`navaid-${w.ident}-${w.lat}-${w.lon}`}
-                center={[w.lat, w.lon]}
-                radius={type.includes("VOR") ? 6 : 5}
-                pathOptions={{
-                  color,
-                  fillColor: type.includes("VOR") ? color : "transparent",
-                  fillOpacity: 0.6,
-                  weight: 2,
-                }}
+                position={[w.lat, w.lon]}
+                icon={L.divIcon({
+                  html: `<div class="flex items-center justify-center">${getNavaidSvg(w.type, color)}</div>`,
+                  className: "custom-navaid-icon",
+                  iconSize: [20, 20],
+                  iconAnchor: [10, 10],
+                })}
                 eventHandlers={{
                   click: () => {
                     onPoiClick?.(`wp:${w.ident}`);
@@ -1619,6 +1734,11 @@ export default function MapShell({
                   },
                 }}
               >
+                <Tooltip sticky>
+                  <span className="font-sans text-[10.5px] font-semibold">
+                    {w.ident} ({w.name || w.type})
+                  </span>
+                </Tooltip>
                 <Popup>
                   <div className="font-display text-xs">
                     <div className="font-semibold">
@@ -1628,7 +1748,7 @@ export default function MapShell({
                     {w.freq && <div className="text-[10px] text-muted-foreground font-mono">Freq: {w.freq}</div>}
                   </div>
                 </Popup>
-              </CircleMarker>
+              </Marker>
             );
           });
         })()}
@@ -1654,17 +1774,15 @@ export default function MapShell({
           });
 
           return list.map((w: any) => (
-            <CircleMarker
+            <Marker
               key={`fix-${w.ident}-${w.lat}-${w.lon}`}
-              center={[w.lat, w.lon]}
-              radius={4}
-              pathOptions={{
-                color: "#64748b",
-                fillColor: "transparent",
-                fillOpacity: 0,
-                weight: 1.5,
-                dashArray: "2,2",
-              }}
+              position={[w.lat, w.lon]}
+              icon={L.divIcon({
+                html: `<div class="flex items-center justify-center">${getFixSvg("#64748b")}</div>`,
+                className: "custom-fix-icon",
+                iconSize: [12, 12],
+                iconAnchor: [6, 6],
+              })}
               eventHandlers={{
                 click: () => {
                   onPoiClick?.(`wp:${w.ident}`);
@@ -1672,6 +1790,11 @@ export default function MapShell({
                 },
               }}
             >
+              <Tooltip sticky>
+                <span className="font-sans text-[10.5px] font-semibold">
+                  {w.ident} (FIX)
+                </span>
+              </Tooltip>
               <Popup>
                 <div className="font-display text-xs">
                   <div className="font-semibold">
@@ -1680,7 +1803,7 @@ export default function MapShell({
                   <div className="text-[10px] text-muted-foreground font-num">{w.lat.toFixed(4)}N, {w.lon.toFixed(4)}E</div>
                 </div>
               </Popup>
-            </CircleMarker>
+            </Marker>
           ));
         })()}
 
@@ -1922,18 +2045,17 @@ export default function MapShell({
           );
         })()}
 
-        {mode === "aviation" &&
+        {mode === "aviation" && aviationPrefs?.showHeliports &&
           INDIA_HELIPADS.map((h) => (
-            <CircleMarker
+            <Marker
               key={`hp-${h.name}`}
-              center={[h.lat, h.lon]}
-              radius={6}
-              pathOptions={{
-                color: "#06b6d4",
-                fillColor: "#0e7490",
-                fillOpacity: 0.85,
-                weight: 2,
-              }}
+              position={[h.lat, h.lon]}
+              icon={L.divIcon({
+                html: `<div class="flex items-center justify-center">${getAirportSvg("heliport", "#06b6d4")}</div>`,
+                className: "custom-heliport-icon",
+                iconSize: [20, 20],
+                iconAnchor: [10, 10],
+              })}
               eventHandlers={{
                 click: () => {
                   onPoiClick?.(`hp:${h.name}`);
@@ -1941,13 +2063,18 @@ export default function MapShell({
                 },
               }}
             >
+              <Tooltip sticky>
+                <span className="font-sans text-[10.5px] font-semibold">
+                  🚁 {h.name} ({h.city})
+                </span>
+              </Tooltip>
               <Popup>
                 <div className="font-display text-xs">
                   <div className="font-semibold">🚁 {h.name}</div>
                   <div className="opacity-70">{h.city}</div>
                 </div>
               </Popup>
-            </CircleMarker>
+            </Marker>
           ))}
 
         {mode === "marine" &&
@@ -2005,6 +2132,15 @@ export default function MapShell({
             routeColor={aviationPrefs?.routeColor}
             routeOpacity={aviationPrefs?.routeOpacity}
             aircraftSize={aviationPrefs?.aircraftSize}
+          />
+        )}
+
+        {mode === "aviation" && (
+          <ObstructionLayer
+            showObstructions={showObstructions}
+            highestObstruction={highestObstruction}
+            allObstacles={allObstacles}
+            elevationProfile={elevationProfile}
           />
         )}
 

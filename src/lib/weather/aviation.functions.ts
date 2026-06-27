@@ -631,6 +631,7 @@ export const getRealAirports = createServerFn({ method: "POST" })
         elev: f.properties.elev || f.properties.elevation || 0,
         country: f.properties.country,
         state: f.properties.state,
+        type: f.properties.type,
       }));
     } catch (e) {
       console.error("Error fetching real airports", e);
@@ -689,6 +690,7 @@ export const getRealAirspaces = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => bboxSchema.parse(d))
   .handler(async ({ data }) => {
     try {
+      // 1. Fetch FAA ArcGIS Airspaces (US Only)
       const queryParams = new URLSearchParams({
         where: "1=1",
         geometryType: "esriGeometryEnvelope",
@@ -700,12 +702,81 @@ export const getRealAirspaces = createServerFn({ method: "POST" })
       });
 
       const [classRes, specialRes] = await Promise.all([
-        fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Class_Airspace/FeatureServer/0/query?${queryParams.toString()}`),
-        fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Special_Use_Airspace/FeatureServer/0/query?${queryParams.toString()}`)
+        fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Class_Airspace/FeatureServer/0/query?${queryParams.toString()}`).catch(() => null),
+        fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Special_Use_Airspace/FeatureServer/0/query?${queryParams.toString()}`).catch(() => null)
       ]);
 
-      const classGeo = classRes.ok ? await classRes.json() : { type: "FeatureCollection", features: [] };
-      const specialGeo = specialRes.ok ? await specialRes.json() : { type: "FeatureCollection", features: [] };
+      const classGeo = classRes && classRes.ok ? await classRes.json() : { type: "FeatureCollection", features: [] };
+      const specialGeo = specialRes && specialRes.ok ? await specialRes.json() : { type: "FeatureCollection", features: [] };
+
+      // Ensure features array exists
+      if (!classGeo.features) classGeo.features = [];
+      if (!specialGeo.features) specialGeo.features = [];
+
+      // 2. Fetch OpenAIP Airspaces (Global) if API key is present
+      const openaipKey = process.env.VITE_OPENAIP_KEY;
+      if (openaipKey) {
+        try {
+          const bboxParam = `${data.minLon.toFixed(6)},${data.minLat.toFixed(6)},${data.maxLon.toFixed(6)},${data.maxLat.toFixed(6)}`;
+          const openaipUrl = `https://api.core.openaip.net/api/airspaces?bbox=${bboxParam}&apiKey=${openaipKey}&limit=100`;
+          
+          const openaipRes = await fetch(openaipUrl, {
+            method: "GET",
+            headers: {
+              "Accept": "application/json",
+              "x-openaip-api-key": openaipKey
+            }
+          });
+
+          if (openaipRes.ok) {
+            const openaipData = await openaipRes.json();
+            if (openaipData && Array.isArray(openaipData.items)) {
+              const formatLimit = (limit: any) => {
+                if (!limit) return "SFC";
+                const { value, unit, referenceDatum } = limit;
+                if (value === 0 && referenceDatum === 0) return "SFC";
+                const suffix = referenceDatum === 1 ? " MSL" : referenceDatum === 2 ? " STD" : "";
+                if (unit === 6) return `FL${value}${suffix}`;
+                if (unit === 1) return `${value.toLocaleString()}ft${suffix}`;
+                if (unit === 2) return `${Math.round(value * 3.28084).toLocaleString()}ft${suffix}`;
+                return `${value}${suffix}`;
+              };
+
+              openaipData.items.forEach((item: any) => {
+                const itemClass = item.icaoClass; // number 0-6, 8
+                const itemType = item.type; // number 0-36
+                const className = itemClass === 0 ? "A" : itemClass === 1 ? "B" : itemClass === 2 ? "C" : itemClass === 3 ? "D" : itemClass === 4 ? "E" : itemClass === 5 ? "F" : itemClass === 6 ? "G" : "";
+
+                const feature = {
+                  type: "Feature",
+                  properties: {
+                    name: item.name || "",
+                    ident: item.identifier || "",
+                    class: className,
+                    type: itemType === 1 ? "RESTRICTED" : itemType === 2 ? "DANGER" : itemType === 3 ? "PROHIBITED" : [14, 16, 25, 30, 36].includes(itemType) ? "MILITARY" : itemType === 17 ? "ALERT" : itemType === 18 ? "WARNING" : "OTHER",
+                    local_low_alt: formatLimit(item.lowerLimit),
+                    local_high_alt: formatLimit(item.upperLimit),
+                  },
+                  geometry: item.geometry
+                };
+
+                // Deduplicate if name matches
+                if (className === "A" || className === "B" || className === "C" || className === "D") {
+                  if (!classGeo.features.some((f: any) => f.properties?.name === feature.properties.name)) {
+                    classGeo.features.push(feature);
+                  }
+                } else {
+                  if (!specialGeo.features.some((f: any) => f.properties?.name === feature.properties.name)) {
+                    specialGeo.features.push(feature);
+                  }
+                }
+              });
+            }
+          }
+        } catch (err) {
+          console.error("Error fetching/mapping OpenAIP airspaces:", err);
+        }
+      }
 
       return { classAirspace: classGeo, specialUseAirspace: specialGeo };
     } catch (e) {
@@ -735,3 +806,34 @@ export const getRealRunways = createServerFn({ method: "POST" })
       return { type: "FeatureCollection", features: [] };
     }
   });
+
+export const saveOpenAipKeyToServer = createServerFn({ method: "POST" })
+  .inputValidator((key: unknown) => {
+    if (typeof key !== "string") throw new Error("Invalid key format");
+    return key;
+  })
+  .handler(async ({ data: key }) => {
+    try {
+      const fs = await import("fs");
+      const path = await import("path");
+      const envPath = path.resolve(process.cwd(), ".env");
+      let content = "";
+      if (fs.existsSync(envPath)) {
+        content = fs.readFileSync(envPath, "utf-8");
+      }
+      
+      if (content.includes("VITE_OPENAIP_KEY=")) {
+        content = content.replace(/VITE_OPENAIP_KEY=.*(\r?\n|$)/, `VITE_OPENAIP_KEY=${key}\n`);
+      } else {
+        content += `\nVITE_OPENAIP_KEY=${key}\n`;
+      }
+      
+      fs.writeFileSync(envPath, content.trim() + "\n", "utf-8");
+      console.log("Updated VITE_OPENAIP_KEY in .env file successfully!");
+      return { success: true };
+    } catch (e: any) {
+      console.error("Failed to save OpenAIP key to .env:", e);
+      throw new Error(`Failed to write key to .env: ${e.message}`);
+    }
+  });
+

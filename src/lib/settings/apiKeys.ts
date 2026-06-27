@@ -12,6 +12,7 @@ export interface UserApiKeys {
   avwxToken?: string;
   checkwxApiKey?: string;
   rapidApiKey?: string;
+  openaipKey?: string;
   // NASA GIBS satellite overlays configuration
   gibsSatellite?: "terra" | "aqua" | "viirs";
   gibsDate?: string;

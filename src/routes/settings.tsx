@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { useApiKeysEditor, type UserApiKeys } from "@/lib/settings/apiKeys";
+import { saveOpenAipKeyToServer } from "@/lib/weather/aviation.functions";
 import {
   ArrowLeft,
   Eye,
@@ -145,6 +146,18 @@ const FIELDS: KeyFieldDef[] = [
     placeholder: "Paste your RapidAPI key",
     feature: "AeroDataBox METAR data",
     fallback: "NOAA Aviation Weather / Open-Meteo fallback",
+    category: "aviation",
+  },
+  {
+    id: "openaipKey",
+    label: "OpenAIP API Key",
+    description:
+      "Your private OpenAIP Core API key. Unlocks real-time aviation obstacle detection along your active route and syncs it with the server's .env file.",
+    helpUrl: "https://www.openaip.net/",
+    helpLabel: "Get an OpenAIP key",
+    placeholder: "Paste your OpenAIP key",
+    feature: "Obstruction Detection & Overlays",
+    fallback: "No obstacles rendering",
     category: "aviation",
   },
 ];
@@ -683,14 +696,35 @@ function SettingsPage() {
                       field={f}
                       value={keys[f.id] ?? ""}
                       pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
-                      onSave={(v, pairV) => {
+                      onSave={async (v, pairV) => {
                         const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
                         if (f.pairWith) (patch as any)[f.pairWith] = pairV;
                         update(patch);
+
+                        if (f.id === "openaipKey") {
+                          try {
+                            const res = await saveOpenAipKeyToServer({ data: v });
+                            if (res?.success) {
+                              toast.success("Successfully synced API key with server .env file!");
+                            }
+                          } catch (err: any) {
+                            console.error(err);
+                            toast.error(`Key saved locally, but failed to write to server .env: ${err.message}`);
+                          }
+                        }
                       }}
-                      onClear={() => {
+                      onClear={async () => {
                         clearOne(f.id);
                         if (f.pairWith) clearOne(f.pairWith);
+
+                        if (f.id === "openaipKey") {
+                          try {
+                            await saveOpenAipKeyToServer({ data: "" });
+                            toast.success("Removed API key from server .env file!");
+                          } catch (err: any) {
+                            console.error(err);
+                          }
+                        }
                       }}
                     />
                   ))}

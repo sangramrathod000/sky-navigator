@@ -5,6 +5,7 @@ import { haversineNm, initialBearing, formatHM, type Pt } from "@/lib/weather/fl
 import { GEO_WATCH_STANDARD, geolocationErrorMessage } from "@/lib/geolocation";
 import type { UseFlightPlan } from "@/lib/weather/flightPlan";
 import FlightHudRouteControls from "./FlightHudRouteControls";
+import type { ObstructionResult } from "@/utils/obstructionAnalysis";
 
 interface Props {
   fp: UseFlightPlan;
@@ -26,6 +27,9 @@ interface Props {
   inFlightDirectToActive?: boolean;
   inFlightMarkActive?: boolean;
   insideAreaNames?: string[];
+  showObstructions?: boolean;
+  onToggleObstructions?: () => void;
+  highestObstruction?: ObstructionResult | null;
 }
 
 export default function ActualFlightHUD({
@@ -40,6 +44,9 @@ export default function ActualFlightHUD({
   inFlightDirectToActive,
   inFlightMarkActive,
   insideAreaNames = [],
+  showObstructions,
+  onToggleObstructions,
+  highestObstruction = null,
 }: Props) {
   const { legs, waypoints, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
   // Priority: prop from FlightPlanPanel > localStorage > fp.aircraft
@@ -184,6 +191,26 @@ export default function ActualFlightHUD({
         <div className="rounded-lg bg-rose-900/40 border border-rose-500/40 p-3 mb-3 text-rose-200">{error}</div>
       )}
 
+      {highestObstruction && (altFt !== null ? altFt < highestObstruction.safeAltitudeFt : cruiseAltFt < highestObstruction.safeAltitudeFt) && (
+        <div className="mb-3 p-2.5 rounded bg-amber-500/10 border border-amber-500/50 text-amber-200 animate-pulse flex items-start gap-2 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+          <div>
+            <div className="font-bold text-[10px] uppercase tracking-wider text-amber-400">Altitude Alert - Below MSA</div>
+            <div className="text-[11px] leading-tight mt-0.5 font-semibold text-white">
+              {altFt !== null ? (
+                <>Current Alt: {Math.round(altFt).toLocaleString()} FT</>
+              ) : (
+                <>Planned Alt: {cruiseAltFt.toLocaleString()} FT</>
+              )}{" "}
+              <span className="text-amber-400 font-normal">vs MSA:</span> {highestObstruction.safeAltitudeFt.toLocaleString()} FT
+            </div>
+            <div className="text-[9px] text-amber-300/80 leading-normal mt-1">
+              Highest hazard: <span className="font-bold text-white">{highestObstruction.label}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {insideAreaNames && insideAreaNames.length > 0 && (
         <div className="mb-3 p-2.5 rounded bg-rose-950/60 border border-rose-500/50 text-rose-200 animate-pulse flex items-start gap-2 shadow-[0_0_15px_rgba(239,68,68,0.15)]">
           <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
@@ -246,6 +273,8 @@ export default function ActualFlightHUD({
           onMarkOnMap={onMarkOnMap}
           inFlightDirectToActive={inFlightDirectToActive}
           inFlightMarkActive={inFlightMarkActive}
+          showObstructions={showObstructions}
+          onToggleObstructions={onToggleObstructions}
         />
       )}
 

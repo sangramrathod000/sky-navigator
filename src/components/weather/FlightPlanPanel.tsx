@@ -1,5 +1,6 @@
 "use client";
 import { useState, useRef, useEffect, useCallback } from "react";
+import type { ObstructionResult } from "@/utils/obstructionAnalysis";
 import { createPortal } from "react-dom";
 import {
   Plane,
@@ -65,6 +66,9 @@ interface Props {
   onCustomMarkersChange: (list: CustomMarker[]) => void;
   autoOpenSettings?: boolean;
   onSettingsClosed?: () => void;
+  showObstructions?: boolean;
+  onToggleObstructions?: () => void;
+  highestObstruction?: ObstructionResult | null;
 }
 
 function cbRisk(tempC: number | undefined): "low" | "moderate" | "high" {
@@ -519,6 +523,9 @@ export default function FlightPlanPanel({
   onCustomMarkersChange,
   autoOpenSettings,
   onSettingsClosed,
+  showObstructions = false,
+  onToggleObstructions,
+  highestObstruction = null,
 }: Props) {
   const [search, setSearch] = useState("");
   const [expandedLegs, setExpandedLegs] = useState<Record<number, boolean>>({});
@@ -1823,17 +1830,111 @@ export default function FlightPlanPanel({
             <span className="font-num font-semibold text-foreground">{cruiseAltFt.toLocaleString()} ft</span>
           </label>
           <div className="flex flex-wrap gap-1">
-            {cruiseLevels.map((ft) => (
-              <button
-                key={ft}
-                onClick={() => fp.setCruiseAlt(ft)}
-                className={`px-2 py-1 rounded text-[10px] font-num transition ${ft === cruiseAltFt ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
-              >
-                {ft >= 1000 ? `${ft / 1000}k` : ft}
-              </button>
-            ))}
+            {cruiseLevels.map((ft) => {
+              const isSelected = ft === cruiseAltFt;
+              const isBelowMsa = highestObstruction ? ft < highestObstruction.safeAltitudeFt : false;
+              
+              let btnClass = "";
+              if (highestObstruction) {
+                if (isSelected) {
+                  btnClass = isBelowMsa
+                    ? "bg-rose-600 text-white border border-rose-500 hover:bg-rose-700 shadow-[0_0_8px_rgba(239,68,68,0.4)] font-bold"
+                    : "bg-emerald-600 text-white border border-emerald-500 hover:bg-emerald-700 shadow-[0_0_8px_rgba(16,185,129,0.4)] font-bold";
+                } else {
+                  btnClass = isBelowMsa
+                    ? "bg-rose-950/20 border border-rose-900/40 text-rose-400 hover:bg-rose-900/30 hover:text-rose-200"
+                    : "bg-emerald-950/20 border border-emerald-900/40 text-emerald-400 hover:bg-emerald-900/30 hover:text-emerald-200";
+                }
+              } else {
+                btnClass = isSelected
+                  ? "bg-primary text-primary-foreground font-bold"
+                  : "bg-secondary text-muted-foreground hover:text-foreground";
+              }
+
+              return (
+                <button
+                  key={ft}
+                  onClick={() => fp.setCruiseAlt(ft)}
+                  className={`px-2 py-1 rounded text-[10px] font-num transition ${btnClass}`}
+                  title={isBelowMsa ? `Below Minimum Safe Altitude (${highestObstruction?.safeAltitudeFt.toLocaleString()} ft)` : undefined}
+                >
+                  {ft >= 1000 ? `${ft / 1000}k` : ft}
+                  {isBelowMsa && <span className="ml-1 text-[9px] text-rose-400">⚠️</span>}
+                </button>
+              );
+            })}
           </div>
         </div>
+
+        {/* ── Obstruction layer toggle ────────────────────────────────────────── */}
+        {onToggleObstructions && (
+          <div className="mb-3">
+            <label className="flex items-center gap-1.5 cursor-pointer text-[10px] uppercase tracking-wider text-muted-foreground select-none">
+              <input
+                type="checkbox"
+                checked={showObstructions}
+                onChange={onToggleObstructions}
+                className="rounded bg-secondary border-border text-primary focus:ring-ring h-3 w-3"
+              />
+              <span>Enable Obstruction Layer (OpenAIP)</span>
+            </label>
+          </div>
+        )}
+
+        {/* ── Route Safety Altitude Analysis ────────────────────────────────── */}
+        {highestObstruction && (
+          (() => {
+            const isUnsafe = cruiseAltFt < highestObstruction.safeAltitudeFt;
+            return (
+              <div className={`mb-3 rounded-lg border p-3 font-display animate-in fade-in slide-in-from-top-2 duration-200 ${
+                isUnsafe 
+                  ? "border-rose-500/30 bg-rose-500/5 shadow-[0_0_15px_rgba(239,68,68,0.05)]" 
+                  : "border-emerald-500/30 bg-emerald-500/5 shadow-[0_0_15px_rgba(16,185,129,0.05)]"
+              }`}>
+                <div className={`flex items-center gap-1.5 font-bold text-xs uppercase tracking-wider mb-1.5 ${
+                  isUnsafe ? "text-rose-400" : "text-emerald-400"
+                }`}>
+                  <span>{isUnsafe ? "⚠️" : "🛡️"}</span>
+                  <span>{isUnsafe ? "Route Safety Alert" : "Route Safety Clearance"}</span>
+                </div>
+                
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex justify-between border-b border-border/10 pb-1.5">
+                    <span className="text-muted-foreground">Highest Obstruction:</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {Math.round(highestObstruction.elevationMSLFt).toLocaleString()} FT MSL
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-b border-border/10 pb-1.5">
+                    <span className="text-muted-foreground font-semibold">Minimum Safe Altitude (MSA):</span>
+                    <span className={`font-mono font-bold ${isUnsafe ? "text-rose-300" : "text-emerald-300"}`}>
+                      {highestObstruction.safeAltitudeFt.toLocaleString()} FT MSL
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-muted-foreground leading-normal mt-1.5">
+                    Threat: <span className="text-foreground font-medium">{highestObstruction.label}</span> ({highestObstruction.detail})
+                  </div>
+                </div>
+
+                {isUnsafe ? (
+                  <div className="mt-2.5 rounded bg-rose-950/40 border border-rose-500/30 p-2 text-[10px] text-rose-300 leading-normal flex items-start gap-1.5 animate-pulse">
+                    <span className="text-xs mt-0.5">⚠️</span>
+                    <div>
+                      <span className="font-bold text-rose-200">Altitude Warning!</span> Cruise altitude of <span className="font-mono font-bold text-white">{cruiseAltFt.toLocaleString()} FT</span> is below the MSA of <span className="font-mono font-bold text-rose-200">{highestObstruction.safeAltitudeFt.toLocaleString()} FT</span>. Plan a climb to at least <span className="font-mono font-bold text-white">{highestObstruction.safeAltitudeFt.toLocaleString()} FT</span>.
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-2.5 rounded bg-emerald-950/20 border border-emerald-500/30 p-2 text-[10px] text-emerald-400 leading-normal flex items-start gap-1.5">
+                    <span className="text-xs mt-0.5">✅</span>
+                    <div>
+                      <span className="font-bold text-emerald-300">Altitude Safe.</span> Cruise altitude of <span className="font-mono font-bold text-white">{cruiseAltFt.toLocaleString()} FT</span> provides safe clearance above the minimum safe altitude of <span className="font-mono font-bold text-emerald-200">{highestObstruction.safeAltitudeFt.toLocaleString()} FT</span>.
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()
+        )}
 
         {/* ── Waypoint search ──────────────────────────────────────────────── */}
         <div className="mb-3">

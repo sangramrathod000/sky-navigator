@@ -94,6 +94,9 @@ import DirectToPanel from "./DirectToPanel";
 import InFlightWeatherPanel from "./InFlightWeatherPanel";
 import { AircraftParametersPanel } from "./AircraftParametersPanel";
 import FlightParamStrip from "./FlightParamStrip";
+import { fetchElevationProfile, type ElevationPoint } from "@/utils/elevationService";
+import { fetchObstacles, type Obstacle } from "@/utils/obstacleService";
+import { analyzeObstructions, type ObstructionResult } from "@/utils/obstructionAnalysis";
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
@@ -204,6 +207,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
   // Custom marker states (saved user waypoints in memory)
   const [customMarkers, setCustomMarkers] = useState<CustomMarker[]>([]);
+
+  // Obstruction detection states
+  const [showObstructions, setShowObstructions] = useState(false);
+  const [highestObstruction, setHighestObstruction] = useState<ObstructionResult | null>(null);
+  const [allObstacles, setAllObstacles] = useState<Obstacle[]>([]);
+  const [elevationProfile, setElevationProfile] = useState<ElevationPoint[]>([]);
 
   // Map Drawings states
   const [drawingsOpen, setDrawingsOpen] = useState(false);
@@ -512,6 +521,44 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       .catch(console.error);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fp.waypoints, fp.cruiseAltFt]);
+
+  // Debounced fetch of terrain elevation and aeronautical obstacles along the active route
+  useEffect(() => {
+    if (mode !== "aviation" || fp.waypoints.length < 2) {
+      setElevationProfile([]);
+      setAllObstacles([]);
+      setHighestObstruction(null);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const [elevationData, obstaclesData] = await Promise.all([
+          fetchElevationProfile(fp.waypoints).catch((err) => {
+            console.error("Failed to fetch elevation profile", err);
+            return [];
+          }),
+          fetchObstacles(fp.waypoints).catch((err) => {
+            console.error("Failed to fetch obstacles", err);
+            return [];
+          }),
+        ]);
+
+        setElevationProfile(elevationData);
+        setAllObstacles(obstaclesData);
+
+        const analysis = analyzeObstructions(elevationData, obstaclesData);
+        setHighestObstruction(analysis);
+      } catch (err) {
+        console.error("Obstruction analysis failed:", err);
+        setElevationProfile([]);
+        setAllObstacles([]);
+        setHighestObstruction(null);
+      }
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [fp.waypoints, mode]);
 
   // Live weather at aircraft position during flight
   useEffect(() => {
@@ -1532,6 +1579,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   }
                 }}
                 aviationPrefs={aviationPrefs}
+                showObstructions={showObstructions}
+                highestObstruction={highestObstruction}
+                allObstacles={allObstacles}
+                elevationProfile={elevationProfile}
               />
             </Suspense>
           ) : (
@@ -1910,6 +1961,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               onCustomMarkersChange={setCustomMarkers}
               autoOpenSettings={autoOpenAircraftSettings}
               onSettingsClosed={() => setAutoOpenAircraftSettings(false)}
+              showObstructions={showObstructions}
+              onToggleObstructions={() => setShowObstructions((v) => !v)}
+              highestObstruction={highestObstruction}
             />
           </Suspense>
         )}
@@ -2053,6 +2107,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               inFlightDirectToActive={inFlightDirectToPick}
               inFlightMarkActive={inFlightMarkPick}
               insideAreaNames={drawings.filter((d) => aircraftInsideAreaIds.includes(d.id)).map((d) => d.name)}
+              showObstructions={showObstructions}
+              onToggleObstructions={() => setShowObstructions((v) => !v)}
+              highestObstruction={highestObstruction}
             />
           </Suspense>
         )}
@@ -2089,6 +2146,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               inFlightDirectToActive={inFlightDirectToPick}
               inFlightMarkActive={inFlightMarkPick}
               insideAreaNames={drawings.filter((d) => aircraftInsideAreaIds.includes(d.id)).map((d) => d.name)}
+              showObstructions={showObstructions}
+              onToggleObstructions={() => setShowObstructions((v) => !v)}
+              highestObstruction={highestObstruction}
             />
           </Suspense>
         )}
