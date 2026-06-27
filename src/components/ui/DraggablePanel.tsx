@@ -90,6 +90,20 @@ export function DraggablePanel({
     }
   }, [size, id]);
 
+  // Report outer size via ResizeObserver so neighbors can avoid overlap.
+  useEffect(() => {
+    if (!onSizeChange || !panelRef.current || typeof ResizeObserver === "undefined") return;
+    const el = panelRef.current;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      onSizeChange({ width: r.width, height: r.height });
+    });
+    ro.observe(el);
+    const r = el.getBoundingClientRect();
+    onSizeChange({ width: r.width, height: r.height });
+    return () => ro.disconnect();
+  }, [onSizeChange]);
+
   // Handle dragging
   const handleDragStart = (e: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
     // If it's a mouse event, only drag with left click
