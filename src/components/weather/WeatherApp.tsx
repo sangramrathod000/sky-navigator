@@ -327,6 +327,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [wxCollapsed, setWxCollapsed] = useState(false);
   const [windsCollapsed, setWindsCollapsed] = useState(false);
   const [windsPanelWidth, setWindsPanelWidth] = useState(260);
+  const [windsPanelHeight, setWindsPanelHeight] = useState(180);
+  const isMobile = useIsMobile();
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [liveWinds, setLiveWinds] = useState<any>(null);
   const [liveWx, setLiveWx] = useState<{
