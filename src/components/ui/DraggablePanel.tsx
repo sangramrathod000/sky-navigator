@@ -31,6 +31,7 @@ export function DraggablePanel({
   style: extraStyle,
   id,
   hasHeaderDragOnly = true,
+  onSizeChange,
 }: DraggablePanelProps) {
   // Load saved position and size from localStorage if available
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
