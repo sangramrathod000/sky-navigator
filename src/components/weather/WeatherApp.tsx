@@ -1600,7 +1600,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   maxWidth={360}
                   minHeight={100}
                   maxHeight={400}
-                  onSizeChange={(s) => setWindsPanelWidth(s.width)}
+                  onSizeChange={(s) => { setWindsPanelWidth(s.width); setWindsPanelHeight(s.height); }}
                   className="absolute left-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
                   style={{ bottom: stripOffset + 12 }}
                 >
