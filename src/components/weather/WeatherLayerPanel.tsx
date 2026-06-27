@@ -33,6 +33,9 @@ interface Props {
   bottomOffsetPx?: number;
   /** Extra px offset from the left (e.g. when the winds panel is open) */
   leftOffsetPx?: number;
+  /** Controlled collapsed state (persisted by parent) */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 
@@ -186,9 +189,21 @@ export default function WeatherLayerPanel({
   mode = "aviation",
   bottomOffsetPx = 0,
   leftOffsetPx = 0,
+  collapsed: collapsedProp,
+  onToggleCollapsed,
 }: Props) {
   const [tab, setTab] = useState<"map" | "wx">("map");
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsedInternal, setCollapsedInternal] = useState(false);
+  const collapsed = collapsedProp ?? collapsedInternal;
+  const toggleCollapsed = () => {
+    if (onToggleCollapsed) onToggleCollapsed();
+    else setCollapsedInternal((v) => !v);
+  };
+  const setCollapsed = (v: boolean) => {
+    if (onToggleCollapsed) {
+      if (v !== collapsed) onToggleCollapsed();
+    } else setCollapsedInternal(v);
+  };
   const [settingsOpen, setSettings] = useState(false);
   const [tooltip, setTooltip] = useState<string | null>(null);
 

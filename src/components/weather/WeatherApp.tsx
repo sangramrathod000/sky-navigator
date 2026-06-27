@@ -39,6 +39,7 @@ import type { Mode } from "@/lib/weather/types";
 import type { CustomMarker } from "./FlightPlanPanel";
 import { useUserKeys, saveApiKeys } from "@/lib/settings/apiKeys";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePersistedState } from "@/lib/weather/usePersistedState";
 import { useMapPreferences } from "@/lib/weather/mapPreferences";
 import type { MapStyle } from "@/lib/weather/mapStyles";
 import {
@@ -324,8 +325,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
   const stripOffset = mode === "aviation" && !!flightMode ? stripHeight : 0;
   const [activeAirportBriefing, setActiveAirportBriefing] = useState<string | null>(null);
-  const [wxCollapsed, setWxCollapsed] = useState(false);
-  const [windsCollapsed, setWindsCollapsed] = useState(false);
+  const [wxCollapsed, setWxCollapsed] = usePersistedState<boolean>("trilok.inflightWxCollapsed", false);
+  const [layersCollapsed, setLayersCollapsed] = usePersistedState<boolean>("trilok.layersCollapsed", false);
+  const [windsCollapsed, setWindsCollapsed] = usePersistedState<boolean>("trilok.windsCollapsed", false);
   const [windsPanelWidth, setWindsPanelWidth] = useState(260);
   const [windsPanelHeight, setWindsPanelHeight] = useState(180);
   const isMobile = useIsMobile();
@@ -1568,6 +1570,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                     : Math.round(windsPanelWidth) + 12
                   : 0
               }
+              collapsed={layersCollapsed}
+              onToggleCollapsed={() => setLayersCollapsed((v) => !v)}
             />
           </Suspense>
 
