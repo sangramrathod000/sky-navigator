@@ -38,6 +38,7 @@ import { INDIA_BOUNDS, AVIATION_STATIONS } from "@/lib/weather/config";
 import type { Mode } from "@/lib/weather/types";
 import type { CustomMarker } from "./FlightPlanPanel";
 import { useUserKeys, saveApiKeys } from "@/lib/settings/apiKeys";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useMapPreferences } from "@/lib/weather/mapPreferences";
 import type { MapStyle } from "@/lib/weather/mapStyles";
 import {
