@@ -1584,10 +1584,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 <DraggablePanel
                   id="selected-point-info"
                   defaultWidth={260}
-                  minWidth={200}
-                  maxWidth={350}
+                  minWidth={240}
+                  maxWidth={360}
                   minHeight={100}
                   maxHeight={400}
+                  onSizeChange={(s) => setWindsPanelWidth(s.width)}
                   className="absolute left-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
                   style={{ bottom: stripOffset + 12 }}
                 >
