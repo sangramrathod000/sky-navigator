@@ -15,6 +15,8 @@ interface DraggablePanelProps {
   style?: React.CSSProperties;
   id: string; // Unique identifier for localStorage state persistence (premium feature!)
   hasHeaderDragOnly?: boolean;
+  /** Fires with the panel's outer size whenever it mounts or resizes. */
+  onSizeChange?: (size: { width: number; height: number }) => void;
 }
 
 export function DraggablePanel({
@@ -29,6 +31,7 @@ export function DraggablePanel({
   style: extraStyle,
   id,
   hasHeaderDragOnly = true,
+  onSizeChange,
 }: DraggablePanelProps) {
   // Load saved position and size from localStorage if available
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
@@ -86,6 +89,20 @@ export function DraggablePanel({
       } catch (e) {}
     }
   }, [size, id]);
+
+  // Report outer size via ResizeObserver so neighbors can avoid overlap.
+  useEffect(() => {
+    if (!onSizeChange || !panelRef.current || typeof ResizeObserver === "undefined") return;
+    const el = panelRef.current;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      onSizeChange({ width: r.width, height: r.height });
+    });
+    ro.observe(el);
+    const r = el.getBoundingClientRect();
+    onSizeChange({ width: r.width, height: r.height });
+    return () => ro.disconnect();
+  }, [onSizeChange]);
 
   // Handle dragging
   const handleDragStart = (e: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
