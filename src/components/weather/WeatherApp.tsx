@@ -1557,8 +1557,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               gibsBaseUrl={userKeys.gibsBaseUrl}
               satelliteOpacity={satelliteOpacity}
               onUpdateSatelliteOpacity={setSatelliteOpacity}
-              bottomOffsetPx={stripOffset}
-              leftOffsetPx={selected ? (windsCollapsed ? 56 : Math.round(windsPanelWidth) + 12) : 0}
+              bottomOffsetPx={
+                stripOffset +
+                (isMobile && selected && !windsCollapsed ? Math.round(windsPanelHeight) + 12 : 0)
+              }
+              leftOffsetPx={
+                selected && !isMobile
+                  ? windsCollapsed
+                    ? 56
+                    : Math.round(windsPanelWidth) + 12
+                  : 0
+              }
             />
           </Suspense>
 
