@@ -33,6 +33,9 @@ interface Props {
   bottomOffsetPx?: number;
   /** Extra px offset from the left (e.g. when the winds panel is open) */
   leftOffsetPx?: number;
+  /** Controlled collapsed state (persisted by parent) */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 
