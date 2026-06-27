@@ -1570,6 +1570,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                     : Math.round(windsPanelWidth) + 12
                   : 0
               }
+              collapsed={layersCollapsed}
+              onToggleCollapsed={() => setLayersCollapsed((v) => !v)}
             />
           </Suspense>
 
