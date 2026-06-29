@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Layers, Map, Info, Settings, X, EyeOff } from "lucide-react";
+import { usePersistedState } from "@/lib/weather/usePersistedState";
 import { DraggablePanel } from "@/components/ui/DraggablePanel";
 import {
   MAP_STYLES,
@@ -192,7 +193,7 @@ export default function WeatherLayerPanel({
   collapsed: collapsedProp,
   onToggleCollapsed,
 }: Props) {
-  const [tab, setTab] = useState<"map" | "wx">("map");
+  const [tab, setTab] = usePersistedState<"map" | "wx">("trilok.layers.tab", "map");
   const [collapsedInternal, setCollapsedInternal] = useState(false);
   const collapsed = collapsedProp ?? collapsedInternal;
   const toggleCollapsed = () => {
@@ -205,7 +206,7 @@ export default function WeatherLayerPanel({
     } else setCollapsedInternal(v);
   };
   const [settingsOpen, setSettings] = useState(false);
-  const [tooltip, setTooltip] = useState<string | null>(null);
+  const [tooltip, setTooltip] = usePersistedState<string | null>("trilok.layers.tooltip", null);
 
   const keys = { googleMapsApiKey: googleKey, maplibreStyleUrl };
   const hasGoogle = Boolean(googleKey);
