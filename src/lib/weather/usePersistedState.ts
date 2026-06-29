@@ -1,16 +1,23 @@
 import { useEffect, useState, useRef } from "react";
 
 export function usePersistedState<T>(key: string, initial: T): [T, React.Dispatch<React.SetStateAction<T>>] {
-  const [value, setValue] = useState<T>(() => {
-    if (typeof window === "undefined") return initial;
+  // Always start with `initial` so server-rendered HTML matches the first client render.
+  // Hydrate from localStorage in an effect to avoid SSR hydration mismatches.
+  const [value, setValue] = useState<T>(initial);
+  const hydratedRef = useRef(false);
+
+  useEffect(() => {
+    if (hydratedRef.current) return;
+    hydratedRef.current = true;
     try {
       const raw = window.localStorage.getItem(key);
-      if (raw == null) return initial;
-      return JSON.parse(raw) as T;
+      if (raw != null) setValue(JSON.parse(raw) as T);
     } catch {
-      return initial;
+      /* ignore */
     }
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
 
   // Keep a ref of the current value to check against changes in the storage listener
   const valueRef = useRef<T>(value);
