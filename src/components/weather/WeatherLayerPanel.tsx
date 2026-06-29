@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Layers, Map, Info, Settings, X, EyeOff } from "lucide-react";
+import { usePersistedState } from "@/lib/weather/usePersistedState";
 import { DraggablePanel } from "@/components/ui/DraggablePanel";
 import {
   MAP_STYLES,
