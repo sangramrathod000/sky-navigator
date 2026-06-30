@@ -99,6 +99,7 @@ import { fetchObstacles, type Obstacle } from "@/utils/obstacleService";
 import { analyzeObstructions, type ObstructionResult } from "@/utils/obstructionAnalysis";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import SplashScreen from "./SplashScreen";
+const PermissionGate = lazy(() => import("@/components/native/PermissionGate"));
 import NetworkBanner from "./NetworkBanner";
 import TopProgress from "./TopProgress";
 
@@ -991,6 +992,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     <ErrorBoundary label="Trilok">
     <div className="flex flex-col h-[100dvh] w-screen bg-background text-foreground overflow-hidden">
       <SplashScreen />
+      <ClientOnly fallback={null}>
+        <Suspense fallback={null}>
+          <PermissionGate />
+        </Suspense>
+      </ClientOnly>
       <NetworkBanner />
       <TopProgress />
       {/* Offline Status Banner */}
