@@ -983,7 +983,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   };
 
   return (
+    <ErrorBoundary label="Trilok">
     <div className="flex flex-col h-[100dvh] w-screen bg-background text-foreground overflow-hidden">
+      <SplashScreen />
+      <NetworkBanner />
+      <TopProgress />
       {/* Offline Status Banner */}
       {!isOnline && (
         <div className="flex items-center justify-center gap-2 px-4 py-2 bg-amber-500 text-slate-950 font-bold text-[11px] uppercase tracking-wider shadow-lg animate-pulse z-[2000] shrink-0 border-b border-amber-600">
@@ -991,6 +995,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <span>Offline Mode: Operating strictly on cached route & airfield data</span>
         </div>
       )}
+
       {/* GPS consent — shown when opening flight plan without a position */}
       {gpsConsentOpen &&
         typeof document !== "undefined" &&
