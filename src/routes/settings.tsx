@@ -298,7 +298,7 @@ function SettingsPage() {
   const { keys, update, clearOne } = useApiKeysEditor();
   const { units, updateUnits } = useMeasurementUnits();
   const [hudParams, setHudParams] = useHudParams();
-  const [activeTab, setActiveTab] = useState<"units" | "hud" | "api" | "maps" | "tracks">("units");
+  const [activeTab, setActiveTab] = useState<"units" | "hud" | "api" | "maps" | "tracks" | "data">("units");
   const [tracks, setTracks] = useState<FlightTrack[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
@@ -382,6 +382,16 @@ function SettingsPage() {
             }`}
           >
             📂 Flight History
+          </button>
+          <button
+            onClick={() => setActiveTab("data")}
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
+              activeTab === "data"
+                ? "text-primary border-primary font-bold"
+                : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
+            }`}
+          >
+            💾 Data & Permissions
           </button>
         </div>
 
