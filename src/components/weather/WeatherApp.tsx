@@ -992,6 +992,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     <ErrorBoundary label="Trilok">
     <div className="flex flex-col h-[100dvh] w-screen bg-background text-foreground overflow-hidden">
       <SplashScreen />
+      <ClientOnly fallback={null}>
+        <Suspense fallback={null}>
+          <PermissionGate />
+        </Suspense>
+      </ClientOnly>
       <NetworkBanner />
       <TopProgress />
       {/* Offline Status Banner */}
