@@ -22,6 +22,7 @@ import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
 import { useHudParams, HUD_PARAM_META, type HudParamKey } from "@/lib/weather/hudParams";
 import { listTracks, deleteTrack, clearTracks, renameTrack, type FlightTrack } from "@/lib/weather/tracks";
 import { toast } from "sonner";
+import DataPanel from "@/components/native/DataPanel";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -953,6 +954,11 @@ function SettingsPage() {
                   </div>
                 )}
               </section>
+            </div>
+          )}
+          {activeTab === "data" && (
+            <div className="animate-in fade-in duration-200">
+              <DataPanel />
             </div>
           )}
         </div>
