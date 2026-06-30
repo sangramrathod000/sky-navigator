@@ -99,6 +99,7 @@ import { fetchObstacles, type Obstacle } from "@/utils/obstacleService";
 import { analyzeObstructions, type ObstructionResult } from "@/utils/obstructionAnalysis";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import SplashScreen from "./SplashScreen";
+const PermissionGate = lazy(() => import("@/components/native/PermissionGate"));
 import NetworkBanner from "./NetworkBanner";
 import TopProgress from "./TopProgress";
 
