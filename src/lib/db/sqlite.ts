@@ -122,7 +122,7 @@ async function bootstrap(): Promise<DbHandle> {
         }
       }
     },
-    async transaction<T>(fn) {
+    async transaction<T>(fn: (tx: DbHandle) => Promise<T>) {
       return withWriteLock(async () => {
         await conn.execute("BEGIN");
         try {
