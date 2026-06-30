@@ -97,6 +97,11 @@ import FlightParamStrip from "./FlightParamStrip";
 import { fetchElevationProfile, type ElevationPoint } from "@/utils/elevationService";
 import { fetchObstacles, type Obstacle } from "@/utils/obstacleService";
 import { analyzeObstructions, type ObstructionResult } from "@/utils/obstructionAnalysis";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import SplashScreen from "./SplashScreen";
+import NetworkBanner from "./NetworkBanner";
+import TopProgress from "./TopProgress";
+
 
 const MODE_META: Record<Mode, { label: string; icon: typeof Cloud; color: string; path: string }> = {
   ground: { label: "Ground", icon: Cloud, color: "var(--ground)", path: "/ground" },
