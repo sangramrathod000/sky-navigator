@@ -2196,8 +2196,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         )}
       </main>
     </div>
+    </ErrorBoundary>
   );
 }
+
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
