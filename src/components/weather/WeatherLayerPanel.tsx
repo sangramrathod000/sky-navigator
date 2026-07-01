@@ -32,11 +32,13 @@ interface Props {
   mode?: "ground" | "aviation" | "marine";
   /** Extra px offset from the bottom (e.g. when a flight strip is visible) */
   bottomOffsetPx?: number;
-  /** Extra px offset from the left (e.g. when the winds panel is open) */
+  /** Extra px offset from the left (kept for API compatibility, use 0 for vertical stacking) */
   leftOffsetPx?: number;
   /** Controlled collapsed state (persisted by parent) */
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
+  /** Fires with the panel's outer size whenever it mounts or resizes. */
+  onSizeChange?: (size: { width: number; height: number }) => void;
 }
 
 
@@ -192,6 +194,7 @@ export default function WeatherLayerPanel({
   leftOffsetPx = 0,
   collapsed: collapsedProp,
   onToggleCollapsed,
+  onSizeChange,
 }: Props) {
   const [tab, setTab] = usePersistedState<"map" | "wx">("trilok.layers.tab", "map");
   const [collapsedInternal, setCollapsedInternal] = useState(false);
@@ -258,8 +261,9 @@ export default function WeatherLayerPanel({
         maxWidth={350}
         minHeight={250}
         maxHeight={550}
+        onSizeChange={onSizeChange}
         className="absolute z-[1000] rounded-xl border border-border bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
-        style={{ bottom: bottomOffsetPx + 40, left: 12 + leftOffsetPx }}
+        style={{ bottom: bottomOffsetPx + 36 + 12, left: 12 + leftOffsetPx }}
       >
         <div className="flex items-center justify-between px-3 py-2 border-b border-border">
           <div className="flex items-center gap-1.5">
