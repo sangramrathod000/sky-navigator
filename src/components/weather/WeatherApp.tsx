@@ -345,6 +345,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [windsCollapsed, setWindsCollapsed] = usePersistedState<boolean>("trilok.windsCollapsed", false);
   const [windsPanelWidth, setWindsPanelWidth] = useState(260);
   const [windsPanelHeight, setWindsPanelHeight] = useState(180);
+  const [layersPanelHeight, setLayersPanelHeight] = useState(300);
   const isMobile = useIsMobile();
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [liveWinds, setLiveWinds] = useState<any>(null);
