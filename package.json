@@ -9,7 +9,10 @@
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "cap:sync": "vite build && npx cap sync android",
+    "android:dev": "npx cap sync android && npx cap open android",
+    "android:open": "npx cap open android"
   },
   "dependencies": {
     "@capacitor-community/sqlite": "^8.1.0",
