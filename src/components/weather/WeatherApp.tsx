@@ -339,7 +339,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
 
   const stripOffset = mode === "aviation" && !!flightMode ? stripHeight : 0;
-  const [activeAirportBriefing, setActiveAirportBriefing] = useState<string | null>(null);
+  // Vertical stack layout for bottom-left map controls (winds above, layers below)
+  const baseBottom = stripOffset + 40;
+  const layersBtnBottom = baseBottom;
+  const layersPanelOpen = !layersCollapsed;
+  const windsBtnBottom = baseBottom + 48 + (layersPanelOpen ? layersPanelHeight + 12 : 0);
+  const windsPanelBottom = windsBtnBottom + 36 + 12;
   const [wxCollapsed, setWxCollapsed] = usePersistedState<boolean>("trilok.inflightWxCollapsed", false);
   const [layersCollapsed, setLayersCollapsed] = usePersistedState<boolean>("trilok.layersCollapsed", false);
   const [windsCollapsed, setWindsCollapsed] = usePersistedState<boolean>("trilok.windsCollapsed", false);
