@@ -1633,22 +1633,9 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               gibsBaseUrl={userKeys.gibsBaseUrl}
               satelliteOpacity={satelliteOpacity}
               onUpdateSatelliteOpacity={setSatelliteOpacity}
-              bottomOffsetPx={
-                stripOffset +
-                40 +
-                (isMobile
-                  ? selected && !windsCollapsed
-                    ? Math.round(windsPanelHeight) + 12
-                    : 44
-                  : 0)
-              }
-              leftOffsetPx={
-                selected && !isMobile
-                  ? windsCollapsed
-                    ? 56
-                    : Math.round(windsPanelWidth) + 12
-                  : 0
-              }
+              bottomOffsetPx={layersBtnBottom}
+              leftOffsetPx={0}
+              onSizeChange={(s) => setLayersPanelHeight(s.height)}
               collapsed={layersCollapsed}
               onToggleCollapsed={() => setLayersCollapsed((v) => !v)}
             />
