@@ -194,6 +194,7 @@ export default function WeatherLayerPanel({
   leftOffsetPx = 0,
   collapsed: collapsedProp,
   onToggleCollapsed,
+  onSizeChange,
 }: Props) {
   const [tab, setTab] = usePersistedState<"map" | "wx">("trilok.layers.tab", "map");
   const [collapsedInternal, setCollapsedInternal] = useState(false);
