@@ -32,11 +32,13 @@ interface Props {
   mode?: "ground" | "aviation" | "marine";
   /** Extra px offset from the bottom (e.g. when a flight strip is visible) */
   bottomOffsetPx?: number;
-  /** Extra px offset from the left (e.g. when the winds panel is open) */
+  /** Extra px offset from the left (kept for API compatibility, use 0 for vertical stacking) */
   leftOffsetPx?: number;
   /** Controlled collapsed state (persisted by parent) */
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
+  /** Fires with the panel's outer size whenever it mounts or resizes. */
+  onSizeChange?: (size: { width: number; height: number }) => void;
 }
 
 
