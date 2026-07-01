@@ -1628,7 +1628,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               onUpdateSatelliteOpacity={setSatelliteOpacity}
               bottomOffsetPx={
                 stripOffset +
-                (isMobile && selected && !windsCollapsed ? Math.round(windsPanelHeight) + 12 : 0)
+                40 +
+                (isMobile
+                  ? selected && !windsCollapsed
+                    ? Math.round(windsPanelHeight) + 12
+                    : 44
+                  : 0)
               }
               leftOffsetPx={
                 selected && !isMobile
