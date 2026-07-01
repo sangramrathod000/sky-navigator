@@ -260,8 +260,9 @@ export default function WeatherLayerPanel({
         maxWidth={350}
         minHeight={250}
         maxHeight={550}
+        onSizeChange={onSizeChange}
         className="absolute z-[1000] rounded-xl border border-border bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
-        style={{ bottom: bottomOffsetPx - 28, left: 12 + leftOffsetPx }}
+        style={{ bottom: bottomOffsetPx + 36 + 12, left: 12 + leftOffsetPx }}
       >
         <div className="flex items-center justify-between px-3 py-2 border-b border-border">
           <div className="flex items-center gap-1.5">
