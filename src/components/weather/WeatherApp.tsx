@@ -339,18 +339,19 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
 
   const stripOffset = mode === "aviation" && !!flightMode ? stripHeight : 0;
-  // Vertical stack layout for bottom-left map controls (winds above, layers below)
-  const baseBottom = stripOffset + 40;
-  const layersBtnBottom = baseBottom;
-  const layersPanelOpen = !layersCollapsed;
-  const windsBtnBottom = baseBottom + 48 + (layersPanelOpen ? layersPanelHeight + 12 : 0);
-  const windsPanelBottom = windsBtnBottom + 36 + 12;
+  const [activeAirportBriefing, setActiveAirportBriefing] = useState<string | null>(null);
   const [wxCollapsed, setWxCollapsed] = usePersistedState<boolean>("trilok.inflightWxCollapsed", false);
   const [layersCollapsed, setLayersCollapsed] = usePersistedState<boolean>("trilok.layersCollapsed", false);
   const [windsCollapsed, setWindsCollapsed] = usePersistedState<boolean>("trilok.windsCollapsed", false);
   const [windsPanelWidth, setWindsPanelWidth] = useState(260);
   const [windsPanelHeight, setWindsPanelHeight] = useState(180);
   const [layersPanelHeight, setLayersPanelHeight] = useState(300);
+  // Vertical stack layout for bottom-left map controls (winds above, layers below)
+  const baseBottom = stripOffset + 40;
+  const layersBtnBottom = baseBottom;
+  const layersPanelOpen = !layersCollapsed;
+  const windsBtnBottom = baseBottom + 48 + (layersPanelOpen ? layersPanelHeight + 12 : 0);
+  const windsPanelBottom = windsBtnBottom + 36 + 12;
   const isMobile = useIsMobile();
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [liveWinds, setLiveWinds] = useState<any>(null);
