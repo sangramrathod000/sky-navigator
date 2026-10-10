@@ -2,6 +2,7 @@
 import { AlertTriangle, Cloud, Loader2, Mountain, Plane, MapPin, X, Wind } from "lucide-react";
 import type { DirectToBriefing } from "@/lib/weather/aviation.functions";
 import { formatHM } from "@/lib/weather/flightMath";
+import { DataBadge } from "@/components/ui/DataBadge";
 
 interface Props {
   lat: number;
@@ -29,7 +30,7 @@ function toDMS(value: number, isLat: boolean): string {
   return `${deg}°${String(min).padStart(2, "0")}′${sec.padStart(4, "0")}″ ${hemi}`;
 }
 
-const CB_COLOR = { low: "text-emerald-400", moderate: "text-amber-400", high: "text-red-400" };
+const CB_COLOR = { unknown: "text-muted-foreground", low: "text-emerald-400", moderate: "text-amber-400", high: "text-red-400" };
 
 export default function DirectToPanel({
   lat,
@@ -46,11 +47,6 @@ export default function DirectToPanel({
   onClose,
   onRequestGps,
 }: Props) {
-  const eteH =
-    briefing && briefing.distanceNm > 0
-      ? briefing.distanceNm / Math.max(60, briefing.winds.altitudes.find((a) => a.altitudeFt === cruiseAltFt)?.speed ?? 90)
-      : 0;
-
   return (
     <div
       data-map-popup="true"
@@ -87,7 +83,7 @@ export default function DirectToPanel({
               Route from <b>{originLabel}</b>
               {briefing && (
                 <span className="font-num text-foreground ml-1">
-                  · {Math.round(briefing.distanceNm)} nm · {briefing.trueBearing}°T · ~{formatHM(eteH)}
+                  · {Math.round(briefing.distanceNm)} nm · {briefing.trueBearing}°T · ETE NO DATA
                 </span>
               )}
             </div>
@@ -126,19 +122,21 @@ export default function DirectToPanel({
                 <div className="rounded bg-card border border-border p-2">
                   <div className="text-[9px] text-muted-foreground uppercase">Surface</div>
                   <div className="font-semibold">
-                    {briefing.surface.windDir}° / {Math.round(briefing.surface.windKts)} kt
+                    {briefing.surface.windDir == null || briefing.surface.windKts == null ? "NO DATA" : `${Math.round(briefing.surface.windDir)}° / ${Math.round(briefing.surface.windKts)} kt`}
                   </div>
                   <div className="text-[10px] opacity-70">
-                    {Math.round(briefing.surface.tempC)}°C · {briefing.surface.desc}
+                    {briefing.surface.tempC == null ? "NO DATA" : `${Math.round(briefing.surface.tempC)}°C · ${briefing.surface.desc}`}
                   </div>
+                  <DataBadge source="Open-Meteo" kind="MODEL" />
                 </div>
                 <div className="rounded bg-card border border-border p-2">
                   <div className="text-[9px] text-muted-foreground uppercase flex items-center gap-1">
                     <Mountain className="h-2.5 w-2.5" /> Max terrain (10 nm)
                   </div>
-                  <div className="font-semibold">{briefing.maxTerrainFt.toLocaleString()} ft</div>
+                  <DataBadge source="Open-Elevation" kind="MODEL" />
+                  <div className="font-semibold">{briefing.maxTerrainFt == null ? "NO DATA" : `${briefing.maxTerrainFt.toLocaleString()} ft`}</div>
                   <div className="text-[10px] opacity-70">
-                    Clearance @ {cruiseAltFt.toLocaleString()} ft: {briefing.terrainClearanceFt.toLocaleString()} ft
+                    Clearance @ {cruiseAltFt.toLocaleString()} ft: {briefing.terrainClearanceFt == null ? "NO DATA" : `${briefing.terrainClearanceFt.toLocaleString()} ft`}
                   </div>
                 </div>
               </div>
@@ -147,46 +145,13 @@ export default function DirectToPanel({
                 <div className="text-[9px] text-muted-foreground uppercase mb-1.5 flex items-center gap-1">
                   <Cloud className="h-2.5 w-2.5 text-cyan-400" /> Cloud & CB Telemetry
                 </div>
+                <DataBadge source="Open-Meteo" kind="MODEL" />
                 <div className="space-y-1 text-[10px] text-cyan-200 font-mono">
-                  {(() => {
-                    const temp = briefing.surface.tempC ?? 28;
-                    const dew = briefing.ceiling.dewPoint ?? (temp - 5);
-                    const spread = temp - dew;
-                    const cloudBaseFt = Math.max(1000, Math.round((spread / 2.5) * 1000));
-                    
-                    const isCbActive = briefing.cbRisk && briefing.cbRisk !== "low";
-                    const cbBaseFt = Math.max(800, Math.round((spread / 2.5) * 1000 - 300));
-                    const cbTopsFt = Math.round(18000 + Math.max(0, (briefing.ceiling.cloudLow - 50) * 200));
-
-                    return (
-                      <>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">Est. Cloud Base:</span>
-                          <span className="font-semibold text-foreground font-num">{cloudBaseFt.toLocaleString()} ft</span>
-                        </div>
-                        {isCbActive && (
-                          <div className="mt-1.5 pt-1.5 border-t border-border/30 space-y-0.5 bg-red-500/10 border border-red-500/20 p-1.5 rounded text-[9.5px] text-red-300">
-                            <div className="flex items-center gap-1 font-bold text-red-400 uppercase tracking-wider text-[8px]">
-                              <AlertTriangle className="h-2.5 w-2.5 text-red-400" />
-                              Active CB Storm Cloud
-                            </div>
-                            <div className="flex justify-between">
-                              <span>CB Base:</span>
-                              <span className="font-semibold font-num">{cbBaseFt.toLocaleString()} ft</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>CB Tops:</span>
-                              <span className="font-semibold font-num">{cbTopsFt.toLocaleString()} ft</span>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    );
-                  })()}
+                  <div>Cloud base / CB tops: NO DATA</div>
                 </div>
                 <div className={`mt-2 text-[10px] font-semibold ${CB_COLOR[briefing.cbRisk]}`}>
-                  CB risk: {briefing.cbRisk.toUpperCase()}
-                  {briefing.stability.cape > 0 && (
+                  CB model risk: {briefing.cbRisk === "unknown" ? "NO DATA" : briefing.cbRisk.toUpperCase()}
+                  {briefing.stability.cape != null && (
                     <span className="font-normal opacity-70 ml-1">CAPE {Math.round(briefing.stability.cape)}</span>
                   )}
                 </div>
@@ -204,9 +169,9 @@ export default function DirectToPanel({
                   {briefing.winds.altitudes.map((a) => (
                     <span key={a.altitudeFt} className="contents">
                       <span className="font-semibold">{a.altitudeFt.toLocaleString()}</span>
-                      <span>{Math.round(a.direction)}°</span>
-                      <span className="text-right">{Math.round(a.speed)}</span>
-                      <span className="text-right">{Math.round(a.temperature)}</span>
+                      <span>{a.direction == null ? "NO DATA" : `${Math.round(a.direction)}°`}</span>
+                      <span className="text-right">{a.speed == null ? "NO DATA" : Math.round(a.speed)}</span>
+                      <span className="text-right">{a.temperature == null ? "NO DATA" : Math.round(a.temperature)}</span>
                     </span>
                   ))}
                 </div>

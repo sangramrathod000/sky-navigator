@@ -1,4 +1,4 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn } from "../clientFn";
 import { z } from "zod";
 import type { GeocodeResult } from "./types";
 
@@ -11,23 +11,23 @@ const userKeysSchema = z
 async function googleGeocode(q: string, key: string): Promise<GeocodeResult[]> {
   const params = new URLSearchParams({
     address: q,
-    components: "country:IN",
-    key,
+    regionCode: "IN",
   });
   const res = await fetch(
-    `https://maps.googleapis.com/maps/api/geocode/json?${params}`,
+    `https://geocode.googleapis.com/v4/geocode/address?${params}`,
+    { headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "results.formattedAddress,results.location,results.addressComponents" } },
   );
   if (!res.ok) return [];
   const j: any = await res.json();
-  if (j.status !== "OK" || !Array.isArray(j.results)) return [];
-  return j.results.slice(0, 8).map((r: any) => ({
+  if (!Array.isArray(j.results)) return [];
+  return j.results.filter((r: any) => Number.isFinite(r.location?.latitude) && Number.isFinite(r.location?.longitude)).slice(0, 8).map((r: any) => ({
     name:
-      r.address_components?.find((c: any) =>
+      r.addressComponents?.find((c: any) =>
         c.types?.includes("locality") || c.types?.includes("administrative_area_level_2"),
-      )?.long_name ?? r.formatted_address?.split(",")[0] ?? "",
-    displayName: r.formatted_address ?? "",
-    lat: r.geometry?.location?.lat ?? 0,
-    lon: r.geometry?.location?.lng ?? 0,
+      )?.longText ?? r.formattedAddress?.split(",")[0] ?? "",
+    displayName: r.formattedAddress ?? "",
+    lat: r.location.latitude,
+    lon: r.location.longitude,
   }));
 }
 
@@ -51,7 +51,7 @@ async function nominatimGeocode(q: string): Promise<GeocodeResult[]> {
   }));
 }
 
-export const geocode = createServerFn({ method: "GET" })
+export const geocode = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -72,7 +72,7 @@ export const geocode = createServerFn({ method: "GET" })
     return nominatimGeocode(data.q);
   });
 
-export const reverseGeocode = createServerFn({ method: "GET" })
+export const reverseGeocode = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -85,23 +85,20 @@ export const reverseGeocode = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<GeocodeResult | null> => {
     if (data.userKeys?.googleMapsApiKey) {
       try {
-        const params = new URLSearchParams({
-          latlng: `${data.lat},${data.lon}`,
-          key: data.userKeys.googleMapsApiKey,
-        });
         const res = await fetch(
-          `https://maps.googleapis.com/maps/api/geocode/json?${params}`,
+          `https://geocode.googleapis.com/v4/geocode/location/${data.lat},${data.lon}`,
+          { headers: { "X-Goog-Api-Key": data.userKeys.googleMapsApiKey, "X-Goog-FieldMask": "results.formattedAddress,results.addressComponents" } },
         );
         if (res.ok) {
           const j: any = await res.json();
           const first = j.results?.[0];
           if (first) {
-            const locality = first.address_components?.find((c: any) =>
+            const locality = first.addressComponents?.find((c: any) =>
               c.types?.includes("locality") || c.types?.includes("administrative_area_level_2"),
             );
             return {
-              name: locality?.long_name ?? first.formatted_address?.split(",")[0] ?? "",
-              displayName: first.formatted_address ?? "",
+              name: locality?.longText ?? first.formattedAddress?.split(",")[0] ?? "",
+              displayName: first.formattedAddress ?? "",
               lat: data.lat,
               lon: data.lon,
             };

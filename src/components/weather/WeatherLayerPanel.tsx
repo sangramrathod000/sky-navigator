@@ -7,7 +7,6 @@ import {
   OVERLAYS,
   type MapStyle,
   type ActiveOverlays,
-  isMapStyleAvailable,
 } from "@/lib/weather/mapStyles";
 
 interface Props {
@@ -16,10 +15,8 @@ interface Props {
   activeOverlays: ActiveOverlays;
   onToggleOverlay: (id: string) => void;
   onClearOverlays: () => void;
-  googleKey: string;
-  owmKey: string;
   maplibreStyleUrl: string;
-  onSaveKeys: (google: string, owm: string, maplibreStyleUrl: string) => void;
+  onSaveKeys: (maplibreStyleUrl: string) => void;
   rvRadarReady: boolean;
   rvSatReady: boolean;
   // NASA GIBS configuration and opacity controls
@@ -35,20 +32,14 @@ interface Props {
 
 
 function SettingsModal({
-  googleKey,
-  owmKey,
   maplibreStyleUrl,
   onSave,
   onClose,
 }: {
-  googleKey: string;
-  owmKey: string;
   maplibreStyleUrl: string;
-  onSave: (g: string, o: string, m: string) => void;
+  onSave: (maplibreStyleUrl: string) => void;
   onClose: () => void;
 }) {
-  const [g, setG] = useState(googleKey);
-  const [o, setO] = useState(owmKey);
   const [m, setM] = useState(maplibreStyleUrl);
 
   return (
@@ -56,39 +47,13 @@ function SettingsModal({
       <div className="w-[400px] max-h-[90vh] overflow-y-auto rounded-xl bg-panel border border-border shadow-2xl p-5 text-xs">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2 font-semibold text-sm">
-            <Settings className="h-4 w-4 text-aviation" /> Map API Keys
+            <Settings className="h-4 w-4 text-aviation" /> Map Style URL
           </div>
           <button onClick={onClose}>
             <X className="h-4 w-4 text-muted-foreground hover:text-foreground" />
           </button>
         </div>
         <div className="space-y-3">
-          <div>
-            <label className="block text-[10px] uppercase tracking-wider text-muted-foreground mb-1">
-              Google Maps API Key
-            </label>
-            <input
-              value={g}
-              onChange={(e) => setG(e.target.value)}
-              placeholder="AIza…"
-              className="w-full h-8 rounded bg-input border border-border px-2 font-mono text-[11px]"
-            />
-            <div className="text-[9px] text-muted-foreground mt-1">
-              Unlocks Google Roads, Satellite, and Hybrid tiles.
-            </div>
-          </div>
-          <div>
-            <label className="block text-[10px] uppercase tracking-wider text-muted-foreground mb-1">
-              OpenWeatherMap API Key
-            </label>
-            <input
-              value={o}
-              onChange={(e) => setO(e.target.value)}
-              placeholder="32-char OWM key"
-              className="w-full h-8 rounded bg-input border border-border px-2 font-mono text-[11px]"
-            />
-            <div className="text-[9px] text-muted-foreground mt-1">Unlocks wind, temp, pressure, and other overlays.</div>
-          </div>
           <div>
             <label className="block text-[10px] uppercase tracking-wider text-muted-foreground mb-1">
               MapLibre / Martin style URL
@@ -100,8 +65,7 @@ function SettingsModal({
               className="w-full h-8 rounded bg-input border border-border px-2 font-mono text-[11px]"
             />
             <div className="text-[9px] text-muted-foreground mt-1 leading-relaxed">
-              Paste a MapLibre style.json URL from your Martin tile server or any MapLibre-compatible host. Unlocks the
-              Custom map option with 3D vector rendering.
+              Use an HTTPS MapLibre style.json URL. URLs with key/token query parameters are rejected to keep credentials out of URLs.
             </div>
           </div>
         </div>
@@ -114,12 +78,12 @@ function SettingsModal({
           </button>
           <button
             onClick={() => {
-              onSave(g, o, m);
+              onSave(m);
               onClose();
             }}
             className="flex-1 h-9 rounded bg-aviation text-slate-900 text-xs font-semibold hover:opacity-90 transition"
           >
-            Save keys
+            Save URL
           </button>
         </div>
       </div>
@@ -170,8 +134,6 @@ export default function WeatherLayerPanel({
   activeOverlays,
   onToggleOverlay,
   onClearOverlays,
-  googleKey,
-  owmKey,
   maplibreStyleUrl,
   onSaveKeys,
   rvRadarReady,
@@ -189,15 +151,13 @@ export default function WeatherLayerPanel({
   const [settingsOpen, setSettings] = useState(false);
   const [tooltip, setTooltip] = useState<string | null>(null);
 
-  const keys = { googleMapsApiKey: googleKey, maplibreStyleUrl };
-  const hasGoogle = Boolean(googleKey);
-  const hasOwm = Boolean(owmKey);
   const hasCustom = Boolean(maplibreStyleUrl.trim());
   const activeWxCt = Object.values(activeOverlays).filter(Boolean).length;
 
   const rasterStyles = MAP_STYLES.filter((s) => s.group === "raster");
   const vectorStyles = MAP_STYLES.filter((s) => s.group === "vector");
   const googleStyles = MAP_STYLES.filter((s) => s.group === "google");
+  const availableOverlays = OVERLAYS.filter((layer) => !layer.needsOwm);
   const customStyles = MAP_STYLES.filter((s) => s.group === "custom");
 
   if (collapsed) {
@@ -224,8 +184,6 @@ export default function WeatherLayerPanel({
     <>
       {settingsOpen && (
         <SettingsModal
-          googleKey={googleKey}
-          owmKey={owmKey}
           maplibreStyleUrl={maplibreStyleUrl}
           onSave={onSaveKeys}
           onClose={() => setSettings(false)}
@@ -335,11 +293,6 @@ export default function WeatherLayerPanel({
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-400 inline-block" />
                 Google Maps
               </div>
-              {!hasGoogle && (
-                <button onClick={() => setSettings(true)} className="text-[9px] text-aviation hover:underline">
-                  + Add key
-                </button>
-              )}
             </div>
             <div className="grid grid-cols-3 gap-1">
               {googleStyles.map((s) => (
@@ -347,8 +300,8 @@ export default function WeatherLayerPanel({
                   key={s.id}
                   style={s}
                   active={activeStyleId === s.id}
-                  disabled={!isMapStyleAvailable(s, keys)}
-                  disabledHint="Add Google API key in settings"
+                  disabled
+                  disabledHint="Unavailable: Google tile authentication requires a key in the URL."
                   onClick={() => onStyleChange(s)}
                 />
               ))}
@@ -367,9 +320,9 @@ export default function WeatherLayerPanel({
                 <span className="w-1.5 h-1.5 rounded-full bg-orange-400" />
                 OWM — free key
               </span>
-              <span className="flex items-center gap-1">
+                <span className="flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                NASA GIBS — live
+                NASA GIBS imagery
               </span>
             </div>
 
@@ -383,8 +336,12 @@ export default function WeatherLayerPanel({
                 </div>
                 <div className="text-[9px] text-muted-foreground font-mono">
                   {gibsSatellite === "viirs" ? "VIIRS 375m" : gibsSatellite === "aqua" ? "Aqua MODIS" : "Terra MODIS"} 
-                  {gibsDate ? ` (${gibsDate})` : " (Live)"}
+                  {gibsDate ? ` · date ${gibsDate}` : " · imagery date unavailable"}
                 </div>
+              </div>
+
+              <div className="mb-2 rounded border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[9px] leading-relaxed text-amber-200/80">
+                Polar-orbit imagery is intermittent, not live. Acquisition time is unavailable here. This imagery is not a thunderstorm analysis; use official forecasts and SIGMETs.
               </div>
 
               <div className="space-y-1.5">
@@ -496,36 +453,13 @@ export default function WeatherLayerPanel({
                   )}
                 </div>
 
-                {/* 4. CB/TCU DANGEROUS CLOUDS HIGHLIGHT INTERCEPT */}
-                <div>
-                  <button
-                    onClick={() => {
-                      onToggleOverlay("gibs-highlight");
-                      // Auto-activate IR layer if currently inactive
-                      if (!activeOverlays["gibs-ir"]) {
-                        onToggleOverlay("gibs-ir");
-                      }
-                    }}
-                    className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px] font-semibold border
-                      ${activeOverlays["gibs-highlight"] 
-                        ? "bg-rose-500/10 border-rose-500/30 text-rose-400 shadow-[0_0_8px_rgba(239,68,68,0.15)] animate-pulse" 
-                        : "hover:bg-secondary/40 border-transparent text-muted-foreground"}`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" style={activeOverlays["gibs-highlight"] ? { boxShadow: "0 0 6px #ef4444" } : { opacity: 0.4 }} />
-                      <span>⚡ Analyze CB & TCU Clouds</span>
-                    </div>
-                    <span className="text-[8px] bg-rose-500/20 text-rose-400 px-1 rounded font-num">HAZARD</span>
-                  </button>
-                </div>
               </div>
             </div>
 
             <div className="p-1.5 space-y-0.5">
 
-              {OVERLAYS.map((lyr) => {
+              {availableOverlays.map((lyr) => {
                 const disabled =
-                  (lyr.needsOwm && !hasOwm) ||
                   (lyr.id === "radar" && !rvRadarReady) ||
                   (lyr.id === "satellite" && !rvSatReady);
                 const active = activeOverlays[lyr.id] && !disabled;
@@ -554,9 +488,6 @@ export default function WeatherLayerPanel({
                           {lyr.source === "rainviewer" && !disabled && (
                             <span className="text-[8px] px-1 rounded bg-blue-500/20 text-blue-400">FREE</span>
                           )}
-                          {lyr.needsOwm && !hasOwm && (
-                            <span className="text-[8px] px-1 rounded bg-orange-500/20 text-orange-400">KEY</span>
-                          )}
                           {lyr.id === "radar" && !rvRadarReady && (
                             <span className="text-[8px] text-muted-foreground">loading…</span>
                           )}
@@ -582,11 +513,6 @@ export default function WeatherLayerPanel({
                         {mode === "aviation"
                           ? lyr.pilotTip
                           : lyr.sublabel}
-                        {lyr.needsOwm && !hasOwm && (
-                          <button onClick={() => setSettings(true)} className="block mt-1 text-aviation hover:underline">
-                            → Add OWM key in settings
-                          </button>
-                        )}
                       </div>
                     )}
                   </div>
@@ -602,12 +528,9 @@ export default function WeatherLayerPanel({
               </div>
             )}
 
-            {!hasOwm && (
+            {(
               <div className="border-t border-border px-3 py-2 text-[9px] text-muted-foreground leading-relaxed">
-                Add a free OpenWeatherMap key to unlock 7 more weather layers.
-                <button onClick={() => setSettings(true)} className="block text-aviation hover:underline mt-0.5">
-                  Open settings →
-                </button>
+                Google and OpenWeatherMap key-based map tiles are disabled because those providers require credentials in URL parameters.
               </div>
             )}
           </div>

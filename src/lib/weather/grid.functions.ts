@@ -1,4 +1,4 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn } from "../clientFn";
 import { z } from "zod";
 
 const OPEN_METEO = "https://api.open-meteo.com/v1/forecast";
@@ -47,9 +47,9 @@ function cacheSet(key: string, data: any) {
 export interface GridPoint {
   lat: number;
   lon: number;
-  value: number;
+  value: number | null;
   // For wind: also direction
-  direction?: number;
+  direction?: number | null;
 }
 
 export interface GridResponse {
@@ -115,11 +115,11 @@ export const getOverlayGrid = createServerFn({ method: "GET" })
         return {
           lat,
           lon: lons[i],
-          value: c.wind_speed_10m ?? 0,
-          direction: c.wind_direction_10m ?? 0,
+          value: c.wind_speed_10m ?? null,
+          direction: c.wind_direction_10m ?? null,
         };
       }
-      return { lat, lon: lons[i], value: c[data.variable] ?? 0 };
+      return { lat, lon: lons[i], value: c[data.variable] ?? null };
     });
 
     const result: GridResponse = {

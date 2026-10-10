@@ -150,12 +150,15 @@ export default function LiveFlightHUD({
   if (!hudOpen) return null;
 
   return (
-    <aside className="w-[340px] shrink-0 border-l border-border bg-gradient-to-b from-slate-950 to-slate-900 p-3 overflow-y-auto panel-scroll relative text-xs text-cyan-100">
+    <aside className="w-[340px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(360px,94vw)] max-[1099px]:shadow-2xl shrink-0 border-l border-border bg-gradient-to-b from-slate-950 to-slate-900 p-3 overflow-y-auto panel-scroll relative text-xs text-cyan-100">
+      <div className="mb-2 rounded border-2 border-red-500 bg-red-950 px-2 py-2 text-center text-xs font-bold tracking-widest text-red-100">
+        SIMULATION ONLY · NOT GPS · NOT FOR FLIGHT
+      </div>
       {/* Header with hide + exit */}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
-          <span className="text-aviation animate-pulse">●</span>
-          <h2 className="font-semibold uppercase tracking-widest text-cyan-200">Live Flight HUD</h2>
+          <span className="text-amber-400">●</span>
+          <h2 className="font-semibold uppercase tracking-widest text-amber-200">Flight Simulator</h2>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -185,8 +188,8 @@ export default function LiveFlightHUD({
         <HudStat label="TAS" value={`${aircraft.cruiseKts}`} unit="kt" />
         <HudStat label="ALT" value={cruiseAltFt.toLocaleString()} unit="ft" />
         <HudStat label="HDG" value={`${Math.round(heading)}°`} />
-        <HudStat label="OAT" value={`${Math.round(oatC)}°C`} />
-        <HudStat label="VS" value="0" unit="fpm" />
+        <HudStat label="OAT SIM EST" value={`${Math.round(oatC)}°C`} />
+        <HudStat label="VS" value="NO DATA" />
       </div>
 
       {onDirectToPick && (
@@ -259,7 +262,7 @@ export default function LiveFlightHUD({
             <b>{formatHM(remainingH)}</b>
           </div>
           <div>
-            <span className="opacity-70">Fuel rem</span>
+            <span className="opacity-70">Sim fuel rem · assumes full start</span>
             <br />
             <b>{fuelRemaining.toFixed(1)} gal</b>
           </div>

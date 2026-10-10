@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { newId } from "../id";
 import { haversineNm, initialBearing, trueToMag, windTriangle, formatHM, type Pt } from "./flightMath";
 import { AIRCRAFT, getAircraft, type Aircraft } from "./aircraft";
 
@@ -18,7 +19,9 @@ export interface FpWaypoint {
 export interface LegWind {
   speedKts: number;
   dirFromTrue: number;
-  tempC: number;
+  tempC?: number;
+  source?: "model" | "manual";
+  fetchedAtUtc?: string;
 }
 
 export interface ComputedLeg {
@@ -42,6 +45,8 @@ export interface FlightPlanState {
   waypoints: FpWaypoint[];
   legWinds: Record<number, LegWind>; // keyed by leg index
 }
+
+export type FlightPlanAircraftOverride = Partial<Aircraft> & Pick<Aircraft, "id">;
 
 const STORAGE_KEY = "trilok.flightPlan.v1";
 const DEFAULT_STATE: FlightPlanState = {
@@ -67,6 +72,7 @@ function loadState(): FlightPlanState {
 
 export function useFlightPlan() {
   const [state, setState] = useState<FlightPlanState>(DEFAULT_STATE);
+  const [aircraftOverride, setAircraftOverrideState] = useState<FlightPlanAircraftOverride | null>(null);
 
   useEffect(() => {
     setState(loadState());
@@ -81,7 +87,12 @@ export function useFlightPlan() {
     }
   }, [state]);
 
-  const aircraft: Aircraft = getAircraft(state.aircraftId) ?? AIRCRAFT[0];
+  const baseAircraft = getAircraft(state.aircraftId) ?? AIRCRAFT[0];
+  const aircraft: Aircraft = {
+    ...baseAircraft,
+    ...(aircraftOverride?.id === state.aircraftId ? aircraftOverride : {}),
+    id: state.aircraftId,
+  };
 
   const legs: ComputedLeg[] = useMemo(() => {
     const out: ComputedLeg[] = [];
@@ -121,15 +132,10 @@ export function useFlightPlan() {
     const distNm = legs.reduce((s, l) => s + l.distanceNm, 0);
     const eteH = legs.reduce((s, l) => s + l.eteHours, 0);
     const fuelGal = legs.reduce((s, l) => s + l.fuelGal, 0);
-    const reserveGal = aircraft.fuelBurnGph * 0.75; // 45-min VFR reserve
-    const fuelRequired = fuelGal + reserveGal;
     return {
       distNm,
       eteH,
       fuelGal,
-      reserveGal,
-      fuelRequired,
-      fuelOk: fuelRequired <= aircraft.fuelCapacityGal,
       eteLabel: formatHM(eteH),
       withinRange: distNm <= aircraft.rangeNm,
       altOk: state.cruiseAltFt <= aircraft.serviceCeilingFt,
@@ -138,16 +144,27 @@ export function useFlightPlan() {
   }, [legs, aircraft, state.cruiseAltFt]);
 
   const setAircraft = (id: string) => setState((s) => ({ ...s, aircraftId: id }));
+  const setAircraftOverride = useCallback(
+    (override: FlightPlanAircraftOverride | null) => setAircraftOverrideState(override),
+    [],
+  );
   const setCruiseAlt = (ft: number) => {
     const snap = CRUISE_LEVELS.reduce((p, c) => (Math.abs(c - ft) < Math.abs(p - ft) ? c : p), CRUISE_LEVELS[0]);
     setState((s) => ({ ...s, cruiseAltFt: snap }));
   };
   const addWaypoint = (w: Omit<FpWaypoint, "id">) =>
-    setState((s) => ({ ...s, waypoints: [...s.waypoints, { ...w, id: crypto.randomUUID() }] }));
+    setState((s) => ({ ...s, waypoints: [...s.waypoints, { ...w, id: newId() }] }));
+  const insertWaypoint = (index: number, w: Omit<FpWaypoint, "id">) =>
+    setState((s) => {
+      const at = Math.max(0, Math.min(index, s.waypoints.length));
+      const next = [...s.waypoints];
+      next.splice(at, 0, { ...w, id: newId() });
+      return { ...s, waypoints: next, legWinds: {} };
+    });
   const setRoute = (wps: Omit<FpWaypoint, "id">[]) =>
     setState((s) => ({
       ...s,
-      waypoints: wps.map((w) => ({ ...w, id: crypto.randomUUID() })),
+      waypoints: wps.map((w) => ({ ...w, id: newId() })),
       legWinds: {},
     }));
   const removeWaypoint = (id: string) =>
@@ -164,6 +181,10 @@ export function useFlightPlan() {
     });
   const clearPlan = () => setState((s) => ({ ...s, waypoints: [], legWinds: {} }));
   const setLegWinds = (winds: Record<number, LegWind>) => setState((s) => ({ ...s, legWinds: winds }));
+  const setModelLegWinds = (winds: Record<number, LegWind>) => setState((s) => {
+    const manualWinds = Object.fromEntries(Object.entries(s.legWinds).filter(([, wind]) => wind.source === "manual"));
+    return { ...s, legWinds: { ...winds, ...manualWinds } };
+  });
   const renameWaypoint = (id: string, name: string) =>
     setState((s) => ({
       ...s,
@@ -183,13 +204,16 @@ export function useFlightPlan() {
     legs,
     totals,
     setAircraft,
+    setAircraftOverride,
     setCruiseAlt,
     addWaypoint,
+    insertWaypoint,
     setRoute,
     removeWaypoint,
     moveWaypoint,
     clearPlan,
     setLegWinds,
+    setModelLegWinds,
     renameWaypoint,
     updateWaypoint,
     cruiseLevels: CRUISE_LEVELS,

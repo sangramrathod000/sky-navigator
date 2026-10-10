@@ -1,6 +1,7 @@
 "use client";
 import { Cloud, EyeOff, Loader2, Wind, AlertTriangle } from "lucide-react";
 import type { WindsAloft, AviationCeiling } from "@/lib/weather/types";
+import { DataBadge } from "@/components/ui/DataBadge";
 
 interface LiveWx {
   dir: number;
@@ -18,14 +19,14 @@ interface Props {
   liveWx: LiveWx | null;
   liveWinds: WindsAloft | null;
   liveCeiling: AviationCeiling | null;
-  cbRisk: "low" | "moderate" | "high" | null;
+  cbRisk: "unknown" | "low" | "moderate" | "high" | null;
   cruiseAltFt: number;
   legWind?: { dirFromTrue: number; speedKts: number; tempC?: number } | null;
   legLabel?: string;
   loading?: boolean;
 }
 
-const CB_COLOR = { low: "text-emerald-400", moderate: "text-amber-400", high: "text-red-400" };
+const CB_COLOR = { unknown: "text-muted-foreground", low: "text-emerald-400", moderate: "text-amber-400", high: "text-red-400" };
 
 export default function InFlightWeatherPanel({
   collapsed,
@@ -95,42 +96,9 @@ export default function InFlightWeatherPanel({
           <div className="text-[9px] text-cyan-400/60 uppercase mb-0.5 flex items-center gap-1">
             <Cloud className="h-2.5 w-2.5" /> Cloud Telemetry
           </div>
+          <DataBadge source="Open-Meteo" kind="MODEL" />
           <div className="space-y-1 text-[10px] text-cyan-200">
-            {(() => {
-              const temp = liveWx?.tempC ?? 28;
-              const dew = liveCeiling.dewPoint ?? (temp - 5);
-              const spread = temp - dew;
-              const cloudBaseFt = Math.max(1000, Math.round((spread / 2.5) * 1000));
-              
-              const isCbActive = cbRisk && cbRisk !== "low";
-              const cbBaseFt = Math.max(800, Math.round((spread / 2.5) * 1000 - 300));
-              const cbTopsFt = Math.round(18000 + Math.max(0, (liveCeiling.cloudLow - 50) * 200));
-
-              return (
-                <>
-                  <div className="flex justify-between">
-                    <span className="text-cyan-400/80">Est. Cloud Base:</span>
-                    <span className="font-semibold text-foreground font-num">{cloudBaseFt.toLocaleString()} ft</span>
-                  </div>
-                  {isCbActive && (
-                    <div className="mt-1 pt-1 border-t border-cyan-500/10 space-y-0.5 bg-red-500/10 border border-red-500/20 p-1.5 rounded text-[9.5px] text-red-300">
-                      <div className="flex items-center gap-1 font-bold text-red-400 uppercase tracking-wider text-[8px]">
-                        <AlertTriangle className="h-2.5 w-2.5 text-red-400" />
-                        Active CB Storm Cloud
-                      </div>
-                      <div className="flex justify-between">
-                        <span>CB Base:</span>
-                        <span className="font-semibold font-num">{cbBaseFt.toLocaleString()} ft</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>CB Tops:</span>
-                        <span className="font-semibold font-num">{cbTopsFt.toLocaleString()} ft</span>
-                      </div>
-                    </div>
-                  )}
-                </>
-              );
-            })()}
+            <div>Cloud base / CB tops: NO DATA</div>
           </div>
         </div>
       )}
@@ -138,7 +106,7 @@ export default function InFlightWeatherPanel({
       {cbRisk && (
         <div className={`mb-2 text-[10px] font-semibold flex items-center gap-1 ${CB_COLOR[cbRisk]}`}>
           {cbRisk !== "low" && <AlertTriangle className="h-3 w-3" />}
-          CB risk: {cbRisk}
+          CB model risk: {cbRisk === "unknown" ? "NO DATA" : cbRisk}
         </div>
       )}
 
@@ -154,12 +122,12 @@ export default function InFlightWeatherPanel({
                 }`}
               >
                 <span>{a.altitudeFt >= 1000 ? `${a.altitudeFt / 1000}k` : a.altitudeFt}</span>
-                <span>{Math.round(a.direction)}°</span>
-                <span className="text-right">{Math.round(a.speed)} kt</span>
+                <span>{a.direction == null ? "NO DATA" : `${Math.round(a.direction)}°`}</span>
+                <span className="text-right">{a.speed == null ? "NO DATA" : `${Math.round(a.speed)} kt`}</span>
               </div>
             ))}
           </div>
-          {cruiseWind && (
+          {cruiseWind && cruiseWind.direction != null && cruiseWind.speed != null && (
             <div className="text-[9px] text-cyan-400/50 mt-1">
               Cruise {cruiseAltFt.toLocaleString()} ft: {Math.round(cruiseWind.direction)}° / {Math.round(cruiseWind.speed)} kt
             </div>

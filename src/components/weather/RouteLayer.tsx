@@ -9,6 +9,11 @@ interface Props {
   headingDeg?: number;
   proximityTargets?: Array<{ id: string; ident: string; lat: number; lon: number; kind: string }>;
   aircraftSymbol?: "fixed-wing" | "rotary-wing" | "other";
+  positionMode?: "sim" | "actual";
+  /** click on the route line: opens route actions (insert waypoint, edit, clear...) */
+  onRouteClick?: (info: { lat: number; lon: number; legIdx: number; clientX: number; clientY: number }) => void;
+  /** click on a waypoint circle: opens waypoint actions (edit, remove) */
+  onWaypointClick?: (info: { id: string; clientX: number; clientY: number }) => void;
 }
 
 const PROX_COLORS: Record<string, string> = {
@@ -43,7 +48,7 @@ const AIRCRAFT_SVGS = {
   `,
 };
 
-export default function RouteLayer({ waypoints, currentPosition, headingDeg, proximityTargets, aircraftSymbol }: Props) {
+export default function RouteLayer({ waypoints, currentPosition, headingDeg, proximityTargets, aircraftSymbol, positionMode, onRouteClick, onWaypointClick }: Props) {
   if (waypoints.length < 1 && !proximityTargets?.length) return null;
 
   // Build a smoothed great-circle polyline
@@ -64,7 +69,9 @@ export default function RouteLayer({ waypoints, currentPosition, headingDeg, pro
         className: "",
         iconSize: [32, 32],
         iconAnchor: [16, 16],
-        html: `<div style="transform: rotate(${headingDeg ?? 0}deg); width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; line-height: 1;">${svgHtml}</div>`,
+        html: positionMode === "sim"
+          ? `<div style="display:flex;flex-direction:column;align-items:center;gap:1px"><span style="background:#7f1d1d;border:1px solid #f87171;color:#fee2e2;font:bold 9px sans-serif;padding:1px 3px;border-radius:3px">SIM</span><div style="transform:rotate(${headingDeg ?? 0}deg);filter:grayscale(1) brightness(1.7)">${svgHtml}</div></div>`
+          : `<div style="transform: rotate(${headingDeg ?? 0}deg); width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; line-height: 1;">${svgHtml}</div>`,
       })
     : null;
 
@@ -76,6 +83,28 @@ export default function RouteLayer({ waypoints, currentPosition, headingDeg, pro
           <Polyline positions={path} pathOptions={{ color: "#22d3ee", weight: 3, opacity: 0.95, dashArray: "6,4" }} />
         </>
       )}
+      {/* Wide invisible hit-line per leg so the route is easy to tap on a touch screen */}
+      {onRouteClick &&
+        waypoints.slice(0, -1).map((w, i) => {
+          const seg = sampleLeg(w, waypoints[i + 1], 24).map((p) => [p.lat, p.lon] as [number, number]);
+          return (
+            <Polyline
+              key={`hit-${w.id}`}
+              positions={seg}
+              pathOptions={{ color: "#22d3ee", weight: 28, opacity: 0.01, bubblingMouseEvents: false }}
+              eventHandlers={{
+                click: (e) =>
+                  onRouteClick({
+                    lat: e.latlng.lat,
+                    lon: e.latlng.lng,
+                    legIdx: i,
+                    clientX: e.originalEvent.clientX,
+                    clientY: e.originalEvent.clientY,
+                  }),
+              }}
+            />
+          );
+        })}
       {waypoints.map((w, i) => (
         <CircleMarker
           key={w.id}
@@ -86,14 +115,22 @@ export default function RouteLayer({ waypoints, currentPosition, headingDeg, pro
             fillColor: "#0f172a",
             fillOpacity: 0.95,
             weight: 3,
+            bubblingMouseEvents: false,
           }}
+          eventHandlers={
+            onWaypointClick
+              ? { click: (e) => onWaypointClick({ id: w.id, clientX: e.originalEvent.clientX, clientY: e.originalEvent.clientY }) }
+              : undefined
+          }
         >
+          {!onWaypointClick && (
           <Popup>
             <div className="font-display text-xs">
               <div className="font-semibold">#{i + 1} · {w.ident}</div>
               <div className="opacity-70">{w.name}</div>
             </div>
           </Popup>
+          )}
         </CircleMarker>
       ))}
       {/* Dashed bearing lines to nearby POIs */}
@@ -108,7 +145,9 @@ export default function RouteLayer({ waypoints, currentPosition, headingDeg, pro
         );
       })}
       {currentPosition && planeIcon && (
-        <Marker position={[currentPosition.lat, currentPosition.lon]} icon={planeIcon} />
+        <Marker position={[currentPosition.lat, currentPosition.lon]} icon={planeIcon}>
+          <Popup>{positionMode === "sim" ? "SIMULATED POSITION · NOT GPS" : "GPS aircraft position"}</Popup>
+        </Marker>
       )}
     </>
   );

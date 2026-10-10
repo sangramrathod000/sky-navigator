@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, Gauge } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { haversineNm, initialBearing, formatHM, type Pt } from "@/lib/weather/flightMath";
 import { useHudParams } from "@/lib/weather/hudParams";
+import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
 import type { UseFlightPlan } from "@/lib/weather/flightPlan";
 
 interface Props {
@@ -12,6 +13,7 @@ interface Props {
   hdg: number;
   gsKts: number;
   altFt?: number | null;
+  altitudeIsGpsEllipsoid?: boolean;
   winds?: any | null;
   expanded: boolean;
   onToggle: () => void;
@@ -25,6 +27,7 @@ export default function FlightParamStrip({
   hdg,
   gsKts,
   altFt,
+  altitudeIsGpsEllipsoid = false,
   winds,
   expanded,
   onToggle,
@@ -32,6 +35,7 @@ export default function FlightParamStrip({
   onHeightChange,
 }: Props) {
   const [params] = useHudParams();
+  const { units } = useMeasurementUnits();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lastHeightRef = useRef<number | null>(null);
 
@@ -243,11 +247,11 @@ export default function FlightParamStrip({
         {params.core && (
           <Group>
             <Cell label="GS" value={`${Math.round(gsKts)}`} unit="kt" />
-            <Cell label="HDG" value={`${Math.round(hdg)}°`} />
+            <Cell label={altitudeIsGpsEllipsoid ? "TRK TRUE" : "HDG SIM"} value={`${Math.round(hdg)}°`} />
             <Cell
-              label="ALT"
-              value={altFt != null ? Math.round(altFt).toLocaleString() : "—"}
-              unit="ft"
+              label={altitudeIsGpsEllipsoid ? "GPS ALT WGS84" : "SIM ALT"}
+              value={altFt != null ? Math.round(units.height === "m" ? altFt * 0.3048 : altFt).toLocaleString() : "NO DATA"}
+              unit={units.height}
             />
           </Group>
         )}

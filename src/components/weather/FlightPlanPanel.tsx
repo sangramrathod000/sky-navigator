@@ -29,7 +29,7 @@ import {
   Compass,
   Paperclip,
 } from "lucide-react";
-import { AIRCRAFT } from "@/lib/weather/aircraft";
+import { AIRCRAFT, type Aircraft } from "@/lib/weather/aircraft";
 import { AVIATION_STATIONS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
 import { formatHM } from "@/lib/weather/flightMath";
 import type { FpWaypoint, UseFlightPlan } from "@/lib/weather/flightPlan";
@@ -62,15 +62,6 @@ interface Props {
   gpsApproximate?: boolean;
   onRequestGps?: () => void;
 }
-
-function cbRisk(tempC: number | undefined): "low" | "moderate" | "high" {
-  if (tempC === undefined) return "low";
-  if (tempC > 5) return "high";
-  if (tempC > -5) return "moderate";
-  return "low";
-}
-const CB_COLOR = { low: "#22c55e", moderate: "#eab308", high: "#ef4444" };
-const CB_LABEL = { low: "Low CB", moderate: "Monitor CB", high: "CB likely" };
 
 interface WindEdit {
   dir: string;
@@ -212,17 +203,31 @@ const CUSTOM_ID_PREFIX = "custom_";
 const LS_KEY = "skyNavigator_customAircraft";
 const LS_MARKERS_KEY = "skyNavigator_customMarkers";
 
+const REQUIRED_NUM_KEYS = ["cruiseKts", "fuelBurnGph", "fuelCapacityGal", "rangeNm", "serviceCeilingFt", "maxCrosswindKts", "vneKts"] as const;
+const isGoodNum = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+// FPS-17: a record is usable only if every required number is finite (cruise/burn must also be > 0)
+const hasValidRequired = (p: Partial<AircraftParams> | null | undefined) =>
+  !!p && REQUIRED_NUM_KEYS.every((k) => isGoodNum((p as Record<string, unknown>)[k])) && (p.cruiseKts ?? 0) > 0 && (p.fuelBurnGph ?? 0) > 0;
+// drop undefined/NaN fields from an override so they can never overwrite a good base value
+const cleanOverride = (o: Partial<AircraftParams> | undefined): Partial<AircraftParams> =>
+  Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined && !(typeof v === "number" && !Number.isFinite(v)))) as Partial<AircraftParams>;
+
 function loadCustomAircraft(): AircraftParams[] {
   if (typeof window === "undefined") return [];
   try {
-    return JSON.parse(localStorage.getItem(LS_KEY) || "[]");
+    const raw = JSON.parse(localStorage.getItem(LS_KEY) || "[]");
+    return Array.isArray(raw) ? (raw.filter((r) => hasValidRequired(r) && typeof r.id === "string") as AircraftParams[]) : [];
   } catch {
     return [];
   }
 }
 function saveCustomAircraft(list: AircraftParams[]) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(LS_KEY, JSON.stringify(list));
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify(list));
+  } catch (e) {
+    console.warn("Could not save aircraft list", e);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -433,19 +438,18 @@ async function fetchMarkerWeather(lat: number, lon: number): Promise<CustomMarke
     const url =
       `https://api.open-meteo.com/v1/forecast` +
       `?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-      `&current_weather=true&hourly=temperature_2m,visibility,windspeed_10m,winddirection_10m` +
-      `&forecast_days=1&timezone=auto`;
+      `&current=temperature_2m,visibility,wind_speed_10m,wind_direction_10m,weather_code` +
+      `&wind_speed_unit=kn`;
     const res = await fetch(url);
+    if (!res.ok) return null;
     const data = await res.json();
-    const cw = data?.current_weather;
-    const h = data?.hourly;
-    const idx = 0; // first hourly slot is ~now
+    const current = data?.current;
     return {
-      tempC: h?.temperature_2m?.[idx] ?? cw?.temperature,
-      windDirT: cw?.winddirection,
-      windKts: cw?.windspeed ? Math.round(cw.windspeed * 0.539957) : undefined,
-      visKm: h?.visibility?.[idx] != null ? h.visibility[idx] / 1000 : undefined,
-      desc: cw?.weathercode != null ? wmoDescription(cw.weathercode) : undefined,
+      tempC: current?.temperature_2m,
+      windDirT: current?.wind_direction_10m,
+      windKts: current?.wind_speed_10m,
+      visKm: current?.visibility != null ? current.visibility / 1000 : undefined,
+      desc: current?.weather_code != null ? wmoDescription(current.weather_code) : undefined,
       fetchedAt: Date.now(),
     };
   } catch {
@@ -550,7 +554,7 @@ export default function FlightPlanPanel({
   // The bug was that onAircraftChange only received partial overrides.
   // Now we always spread the full resolved params object.
   const activeBase = allAircraft.find((a) => a.id === fp.aircraftId) ?? builtInParams[0];
-  const activeParams: AircraftParams = { ...activeBase, ...(paramOverrides[fp.aircraftId] ?? {}) };
+  const activeParams: AircraftParams = { ...activeBase, ...cleanOverride(paramOverrides[fp.aircraftId]) };
 
   // ── Sync to localStorage so LiveFlightHUD always reads current aircraft ──
   useEffect(() => {
@@ -575,19 +579,42 @@ export default function FlightPlanPanel({
     }
   });
 
-  // Push perf overrides into fp calculation engine
+  // Feed the resolved profile into the route calculation engine.
   useEffect(() => {
-    (fp as any).setAircraftOverride?.({
+    fp.setAircraftOverride({
+      id: fp.aircraftId,
+      name: activeParams.name,
+      category: activeParams.category as Aircraft["category"],
+      climbFpm: activeParams.climbRateFpm,
+      descentFpm: activeParams.descentRateFpm,
       cruiseKts: activeParams.cruiseKts,
+      vneKts: activeParams.vneKts,
+      vnoKts: activeParams.vnoKts,
       fuelBurnGph: activeParams.fuelBurnGph,
       fuelCapacityGal: activeParams.fuelCapacityGal,
       rangeNm: activeParams.rangeNm,
       serviceCeilingFt: activeParams.serviceCeilingFt,
       maxCrosswindKts: activeParams.maxCrosswindKts,
-      vneKts: activeParams.vneKts,
+      icingCapable: false,
+      pressurized: false,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeParams.cruiseKts, activeParams.fuelBurnGph, fp.aircraftId]);
+  }, [
+    fp.setAircraftOverride,
+    fp.aircraftId,
+    activeParams.id,
+    activeParams.name,
+    activeParams.category,
+    activeParams.climbRateFpm,
+    activeParams.descentRateFpm,
+    activeParams.cruiseKts,
+    activeParams.vneKts,
+    activeParams.vnoKts,
+    activeParams.fuelBurnGph,
+    activeParams.fuelCapacityGal,
+    activeParams.rangeNm,
+    activeParams.serviceCeilingFt,
+    activeParams.maxCrosswindKts,
+  ]);
 
   // ── Auto-open marker modal when map-click coords arrive from WeatherApp ──
   useEffect(() => {
@@ -646,6 +673,7 @@ export default function FlightPlanPanel({
     : [];
 
   const { aircraft, totals, legs, waypoints, cruiseAltFt, cruiseLevels } = fp;
+  const missingWindCount = legs.filter((leg) => !leg.wind).length;
 
   // ── Route corridor POIs ───────────────────────────────────────────────────
   const routePois = collectRoutePois(legs, customMarkers);
@@ -661,20 +689,22 @@ export default function FlightPlanPanel({
     const dir = parseFloat(e.dir),
       spd = parseFloat(e.spd),
       temp = parseFloat(e.temp);
-    if (isNaN(dir) || isNaN(spd)) return;
-    const newWinds: Record<number, { dirFromTrue: number; speedKts: number; tempC: number }> = {};
+    if (!Number.isFinite(dir) || dir < 0 || dir > 360 || !Number.isFinite(spd) || spd < 0) return;
+    const newWinds: Record<number, { dirFromTrue: number; speedKts: number; tempC?: number; source?: "model" | "manual" }> = {};
     legs.forEach((l, idx) => {
       if (l.wind)
         newWinds[idx] = {
           dirFromTrue: l.wind.dirFromTrue,
           speedKts: l.wind.speedKts,
-          tempC: (l.wind as any).tempC ?? 15,
+          ...(l.wind.tempC != null ? { tempC: l.wind.tempC } : {}),
+          source: l.wind.source,
         };
     });
     newWinds[i] = {
-      dirFromTrue: dir,
+      dirFromTrue: dir === 360 ? 0 : dir,
       speedKts: spd,
-      tempC: isNaN(temp) ? ((legs[i]?.wind as any)?.tempC ?? 15) : temp,
+      ...(Number.isFinite(temp) ? { tempC: temp } : {}),
+      source: "manual",
     };
     fp.setLegWinds(newWinds);
   };
@@ -690,9 +720,9 @@ export default function FlightPlanPanel({
     setWindEdits((prev) => ({
       ...prev,
       [i]: {
-        dir: prev[i]?.dir ?? String(Math.round(l.wind?.dirFromTrue ?? 0)),
-        spd: prev[i]?.spd ?? String(Math.round(l.wind?.speedKts ?? 0)),
-        temp: prev[i]?.temp ?? String(Math.round((l.wind as any)?.tempC ?? 15)),
+        dir: prev[i]?.dir ?? (l.wind ? String(Math.round(l.wind.dirFromTrue)) : ""),
+        spd: prev[i]?.spd ?? (l.wind ? String(Math.round(l.wind.speedKts)) : ""),
+        temp: prev[i]?.temp ?? (l.wind?.tempC != null ? String(Math.round(l.wind.tempC)) : ""),
         [field]: value,
       },
     }));
@@ -729,6 +759,11 @@ export default function FlightPlanPanel({
 
   const saveSettings = () => {
     if (!editParams) return;
+    // FPS-17: block saving blank/invalid required numbers (they crashed the panel and the plan engine)
+    if (!hasValidRequired(editParams)) {
+      window.alert("Cannot save: Cruise, Fuel burn, Fuel capacity, Range, Service ceiling, Max crosswind and Vne must all be filled with valid numbers (cruise and burn above 0).");
+      return;
+    }
     if (isAddingNew) {
       const updated = [...customList, editParams];
       setCustomList(updated);
@@ -1315,7 +1350,7 @@ export default function FlightPlanPanel({
                       ))}
                       {editMarker.weather.fetchedAt && (
                         <div className="col-span-4 text-[9px] text-muted-foreground text-right">
-                          Fetched {new Date(editMarker.weather.fetchedAt).toLocaleTimeString()} · via Open-Meteo
+                          MODEL · fetched {new Date(editMarker.weather.fetchedAt).toLocaleTimeString()} · Open-Meteo
                         </div>
                       )}
                     </div>
@@ -1368,7 +1403,7 @@ export default function FlightPlanPanel({
         )}
 
       {/* ── Main panel ────────────────────────────────────────────────────── */}
-      <aside className="w-[340px] shrink-0 border-l border-border bg-panel backdrop-blur-md p-3 overflow-y-auto panel-scroll relative text-xs">
+      <aside className="w-[340px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(360px,94vw)] max-[1099px]:shadow-2xl shrink-0 border-l border-border bg-panel backdrop-blur-md p-3 overflow-y-auto panel-scroll relative text-xs">
         {/* Close */}
         <button
           onClick={onClose}
@@ -1473,7 +1508,7 @@ export default function FlightPlanPanel({
                 ["Cruise", `${activeParams.cruiseKts}kt`],
                 ["Burn", `${activeParams.fuelBurnGph}gph`],
                 ["Range", `${activeParams.rangeNm}nm`],
-                ["Ceiling", `${activeParams.serviceCeilingFt.toLocaleString()}ft`],
+                ["Ceiling", `${activeParams.serviceCeilingFt?.toLocaleString() ?? "--"}ft`],
                 ["XW max", `${activeParams.maxCrosswindKts}kt`],
                 ["Vne", `${activeParams.vneKts}kt`],
                 ...(activeParams.powerSettingPct ? [["Power", `${activeParams.powerSettingPct}%`]] : []),
@@ -1801,6 +1836,11 @@ export default function FlightPlanPanel({
         )}
 
         {/* ── Route Corridor POIs ─────────────────────────────────────────── */}
+        {missingWindCount > 0 && (
+          <div className="mb-3 rounded-md border border-severe/50 bg-severe/10 p-2 text-[11px] text-severe">
+            NO WIND DATA for {missingWindCount} route segment{missingWindCount === 1 ? "" : "s"}. GS, ETE, and fuel totals assume calm wind and are incomplete; verify winds before flight.
+          </div>
+        )}
         {legs.length > 0 && (
           <div className="mb-3">
             <button
@@ -1986,7 +2026,6 @@ export default function FlightPlanPanel({
                 const isOpen = expandedLegs[i];
                 const windEdit = windEdits[i];
                 const tempC = (l.wind as any)?.tempC as number | undefined;
-                const risk = cbRisk(tempC);
                 return (
                   <div key={i} className="rounded bg-card border border-border overflow-hidden">
                     <button
@@ -2010,7 +2049,7 @@ export default function FlightPlanPanel({
                         <div>MC {Math.round(l.magCourse)}°</div>
                         <div>GS {Math.round(l.groundSpeedKts)}kt</div>
                         <div>ETE {formatHM(l.eteHours)}</div>
-                        <div>{l.fuelGal.toFixed(1)} gal</div>
+                <div>Est. {l.fuelGal.toFixed(1)} gal</div>
                       </div>
                     </button>
 
@@ -2023,7 +2062,7 @@ export default function FlightPlanPanel({
                               Temp
                             </div>
                             <div className="font-num font-semibold text-[11px]">
-                              {tempC !== undefined ? `${Math.round(tempC)}°C` : "—"}
+                              {tempC !== undefined ? `${Math.round(tempC)}°C` : "NO DATA"}
                             </div>
                             <div className="text-[9px] text-muted-foreground">{cruiseAltFt / 1000}k ft</div>
                           </div>
@@ -2037,20 +2076,15 @@ export default function FlightPlanPanel({
                             </div>
                             <div className="text-[9px] text-muted-foreground">head/cross</div>
                           </div>
-                          <div
-                            className="rounded border p-1.5 text-center"
-                            style={{ borderColor: CB_COLOR[risk] + "66", background: CB_COLOR[risk] + "14" }}
-                          >
+                          <div className="rounded bg-card border border-border p-1.5 text-center">
                             <div className="text-[9px] uppercase text-muted-foreground mb-0.5 flex items-center justify-center gap-0.5">
                               <Cloud className="h-2.5 w-2.5" />
                               CB
                             </div>
-                            <div className="font-num font-semibold text-[11px]" style={{ color: CB_COLOR[risk] }}>
-                              {CB_LABEL[risk]}
+                            <div className="font-num font-semibold text-[11px] text-muted-foreground">
+                              NO DATA
                             </div>
-                            <div className="text-[9px] text-muted-foreground">
-                              {tempC !== undefined ? `ISA ${Math.round(tempC)}°C` : ""}
-                            </div>
+                            <div className="text-[9px] text-muted-foreground">No convection feed</div>
                           </div>
                         </div>
 
@@ -2071,13 +2105,20 @@ export default function FlightPlanPanel({
                           </div>
                           {l.wind && (
                             <div className="flex items-center gap-2 rounded bg-card/80 border border-border px-2 py-1 font-num text-[11px] mb-1.5">
-                              <span className="text-[9px] text-muted-foreground uppercase tracking-wide">Auto</span>
+                              <span className="text-[9px] text-muted-foreground uppercase tracking-wide">
+                                {l.wind.source === "manual" ? "MANUAL" : `MODEL${l.wind.fetchedAtUtc ? ` · ${l.wind.fetchedAtUtc.slice(11, 16)}Z` : ""}`}
+                              </span>
                               <span className="font-semibold">
                                 {Math.round(l.wind.dirFromTrue)}°T / {Math.round(l.wind.speedKts)}kt
                               </span>
                               {tempC !== undefined && (
                                 <span className="ml-auto text-muted-foreground">{Math.round(tempC)}°C</span>
                               )}
+                            </div>
+                          )}
+                          {!l.wind && (
+                            <div className="text-[9px] text-amber-400 mb-1.5">
+                              NO WIND DATA · enter a manual direction and speed to calculate this leg.
                             </div>
                           )}
                           <div className="grid grid-cols-3 gap-1 mb-1.5">
@@ -2090,27 +2131,32 @@ export default function FlightPlanPanel({
                                   type="number"
                                   value={
                                     windEdit?.[field] ??
-                                    (l.wind
-                                      ? String(
-                                          Math.round(
-                                            field === "dir"
-                                              ? l.wind.dirFromTrue
-                                              : field === "spd"
-                                                ? l.wind.speedKts
-                                                : (tempC ?? 15),
-                                          ),
-                                        )
-                                      : "")
+                                    (field === "dir"
+                                      ? (l.wind ? String(Math.round(l.wind.dirFromTrue)) : "")
+                                      : field === "spd"
+                                        ? (l.wind ? String(Math.round(l.wind.speedKts)) : "")
+                                        : tempC != null
+                                          ? String(Math.round(tempC))
+                                          : "")
                                   }
                                   onChange={(e) => setWindField(i, field, e.target.value, l)}
                                   className="w-full h-7 rounded bg-input border border-border px-1.5 text-[11px] font-num"
-                                  placeholder={["270", "15", "15"][fi]}
+                                  placeholder={["°T", "kt", "°C (optional)"][fi]}
                                 />
                               </div>
                             ))}
                           </div>
                           <button
                             onClick={() => applyWindEdit(i)}
+                            disabled={
+                              !windEdit?.dir ||
+                              !windEdit?.spd ||
+                              !Number.isFinite(Number(windEdit.dir)) ||
+                              Number(windEdit.dir) < 0 ||
+                              Number(windEdit.dir) > 360 ||
+                              !Number.isFinite(Number(windEdit.spd)) ||
+                              Number(windEdit.spd) < 0
+                            }
                             className="w-full h-7 rounded bg-aviation/90 text-slate-900 text-[11px] font-semibold flex items-center justify-center gap-1 hover:opacity-90 transition"
                           >
                             <Check className="h-3 w-3" />
@@ -2140,18 +2186,13 @@ export default function FlightPlanPanel({
                 <div className="font-semibold text-base">{totals.eteLabel}</div>
               </div>
               <div>
-                <div className="opacity-70">Trip fuel</div>
+                <div className="opacity-70">Estimated trip burn</div>
                 <div className="font-semibold">{totals.fuelGal.toFixed(1)} gal</div>
               </div>
-              <div>
-                <div className="opacity-70">+ Reserve</div>
-                <div className="font-semibold">{totals.reserveGal.toFixed(1)} gal</div>
-              </div>
               <div className="col-span-2">
-                <div className="opacity-70">Fuel required</div>
-                <div className={`font-semibold ${totals.fuelOk ? "text-india-green" : "text-severe"}`}>
-                  {totals.fuelRequired.toFixed(1)} / {activeParams.fuelCapacityGal} gal{" "}
-                  {totals.fuelOk ? "✓" : "⚠ over capacity"}
+                <div className="opacity-70">Fuel status</div>
+                <div className="font-semibold text-amber-400">
+                  NO DATA · fuel on board, usable fuel and reserve policy are not provided. This is not a fuel sufficiency check.
                 </div>
               </div>
             </div>
@@ -2193,7 +2234,7 @@ export default function FlightPlanPanel({
           </button>
           <button
             onClick={() => onStartFlight("actual")}
-            disabled={legs.length === 0}
+            disabled={legs.length === 0 || missingWindCount > 0}
             className="h-10 rounded-md bg-emerald-400 text-slate-900 font-semibold text-[11px] flex items-center justify-center gap-1.5 hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed"
             title="Use this device's GPS to fly the route live"
           >

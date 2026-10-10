@@ -1,4 +1,4 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn } from "../clientFn";
 import { z } from "zod";
 import { XMLParser } from "fast-xml-parser";
 import { COASTAL_POINTS, beaufort } from "./config";
@@ -34,14 +34,14 @@ export const getWaves = createServerFn({ method: "GET" })
     const j: any = await res.json();
     const c = j.current ?? {};
     return {
-      waveHeight: c.wave_height ?? 0,
-      waveDirection: c.wave_direction ?? 0,
-      wavePeriod: c.wave_period ?? 0,
-      windWaveHeight: c.wind_wave_height ?? 0,
-      swellHeight: c.swell_wave_height ?? 0,
-      swellDirection: c.swell_wave_direction ?? 0,
-      swellPeriod: c.swell_wave_period ?? 0,
-      sst: c.sea_surface_temperature ?? 0,
+      waveHeight: c.wave_height ?? null,
+      waveDirection: c.wave_direction ?? null,
+      wavePeriod: c.wave_period ?? null,
+      windWaveHeight: c.wind_wave_height ?? null,
+      swellHeight: c.swell_wave_height ?? null,
+      swellDirection: c.swell_wave_direction ?? null,
+      swellPeriod: c.swell_wave_period ?? null,
+      sst: c.sea_surface_temperature ?? null,
     };
   });
 
@@ -54,12 +54,12 @@ export const getOceanCurrent = createServerFn({ method: "GET" })
       current: "ocean_current_velocity,ocean_current_direction",
     });
     const res = await fetch(`${MARINE}?${params}`);
-    if (!res.ok) return { velocity: 0, direction: 0 };
+    if (!res.ok) return { velocity: null, direction: null };
     const j: any = await res.json();
     const c = j.current ?? {};
     return {
-      velocity: c.ocean_current_velocity ?? 0,
-      direction: c.ocean_current_direction ?? 0,
+      velocity: c.ocean_current_velocity ?? null,
+      direction: c.ocean_current_direction ?? null,
     };
   });
 
@@ -92,17 +92,18 @@ export const getPorts = createServerFn({ method: "GET" }).handler(
     return COASTAL_POINTS.map((port, i) => {
       const w = windList[i]?.current ?? {};
       const wv = waveList[i]?.current ?? {};
-      const speed = w.wind_speed_10m ?? 0;
-      const bf = beaufort(speed);
+      const speed = w.wind_speed_10m ?? null;
+      const waveHeight = wv.wave_height ?? null;
+      const bf = speed == null ? null : beaufort(speed);
       return {
         name: port.name,
         lat: port.lat,
         lon: port.lon,
         windSpeed: speed,
-        windDirection: w.wind_direction_10m ?? 0,
-        waveHeight: wv.wave_height ?? 0,
-        beaufort: bf.force,
-        beaufortLabel: bf.label,
+        windDirection: w.wind_direction_10m ?? null,
+        waveHeight,
+        beaufort: bf?.force ?? null,
+        beaufortLabel: bf?.label ?? "NO DATA",
       };
     });
   },

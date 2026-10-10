@@ -224,12 +224,20 @@ export function resolveMapStyleUrl(
   keys: { googleMapsApiKey?: string; maplibreStyleUrl?: string },
 ): string | null {
   if (style.needsKey === "google") {
-    if (!keys.googleMapsApiKey) return null;
-    return `${style.url}&key=${encodeURIComponent(keys.googleMapsApiKey)}`;
+    // Google raster tiles require the key in the URL; never expose user keys there.
+    return null;
   }
   if (style.needsKey === "custom") {
     const url = keys.maplibreStyleUrl?.trim();
-    return url || null;
+    if (!url) return null;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:") return null;
+      if (parsed.search) return null;
+      return url;
+    } catch {
+      return null;
+    }
   }
   return style.url;
 }

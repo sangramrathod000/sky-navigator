@@ -1,4 +1,4 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn } from "../clientFn";
 import { z } from "zod";
 import { XMLParser } from "fast-xml-parser";
 import { INDIA_CITIES } from "./config";
@@ -35,25 +35,31 @@ export const getGroundCurrent = createServerFn({ method: "GET" })
       wind_speed_unit: "ms",
       timezone: "auto",
     });
-    const res = await fetch(`${OPEN_METEO}?${params}`);
-    if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
-    const j: any = await res.json();
-    const c = j.current ?? {};
+    let c: any = {};
+    try {
+      const res = await fetch(`${OPEN_METEO}?${params}`);
+      if (res.ok) {
+        const j: any = await res.json();
+        c = j.current ?? {};
+      }
+    } catch {
+      // Missing observations stay null; do not preserve plausible prior defaults.
+    }
     return {
       lat: data.lat,
       lon: data.lon,
-      temperature: c.temperature_2m,
-      apparentTemperature: c.apparent_temperature,
-      humidity: c.relative_humidity_2m,
-      precipitation: c.precipitation,
-      windSpeed: c.wind_speed_10m,
-      windDirection: c.wind_direction_10m,
-      pressure: c.surface_pressure,
-      cloudCover: c.cloud_cover,
-      visibility: c.visibility,
-      uvIndex: c.uv_index,
-      weatherCode: c.weather_code,
-      time: c.time,
+      temperature: c.temperature_2m ?? null,
+      apparentTemperature: c.apparent_temperature ?? null,
+      humidity: c.relative_humidity_2m ?? null,
+      precipitation: c.precipitation ?? null,
+      windSpeed: c.wind_speed_10m ?? null,
+      windDirection: c.wind_direction_10m ?? null,
+      pressure: c.surface_pressure ?? null,
+      cloudCover: c.cloud_cover ?? null,
+      visibility: c.visibility ?? null,
+      uvIndex: c.uv_index ?? null,
+      weatherCode: c.weather_code ?? null,
+      time: c.time ?? null,
     };
   });
 
@@ -99,11 +105,11 @@ export interface CityWeather {
   state?: string;
   lat: number;
   lon: number;
-  temperature: number;
-  windSpeed: number;
-  windDirection: number;
-  weatherCode: number;
-  precipitation: number;
+  temperature: number | null;
+  windSpeed: number | null;
+  windDirection: number | null;
+  weatherCode: number | null;
+  precipitation: number | null;
 }
 
 export const getGroundGrid = createServerFn({ method: "GET" }).handler(
@@ -118,9 +124,13 @@ export const getGroundGrid = createServerFn({ method: "GET" }).handler(
       wind_speed_unit: "ms",
       timezone: "auto",
     });
-    const res = await fetch(`${OPEN_METEO}?${params}`);
-    if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
-    const arr: any = await res.json();
+    let arr: any = [];
+    try {
+      const res = await fetch(`${OPEN_METEO}?${params}`);
+      if (res.ok) arr = await res.json();
+    } catch {
+      // Each city below will carry null metrics when the feed is unavailable.
+    }
     const list = Array.isArray(arr) ? arr : [arr];
     return INDIA_CITIES.map((city, i) => {
       const c = list[i]?.current ?? {};
@@ -129,11 +139,11 @@ export const getGroundGrid = createServerFn({ method: "GET" }).handler(
         state: city.state,
         lat: city.lat,
         lon: city.lon,
-        temperature: c.temperature_2m,
-        windSpeed: c.wind_speed_10m,
-        windDirection: c.wind_direction_10m,
-        weatherCode: c.weather_code,
-        precipitation: c.precipitation,
+        temperature: c.temperature_2m ?? null,
+        windSpeed: c.wind_speed_10m ?? null,
+        windDirection: c.wind_direction_10m ?? null,
+        weatherCode: c.weather_code ?? null,
+        precipitation: c.precipitation ?? null,
       };
     });
   },
@@ -147,7 +157,7 @@ const userKeysSchema = z
   })
   .optional();
 
-export const getAqi = createServerFn({ method: "GET" })
+export const getAqi = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -158,48 +168,31 @@ export const getAqi = createServerFn({ method: "GET" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<AqiData> => {
-    // Try WAQI first if user supplied a token
-    if (data.userKeys?.waqiToken) {
-      try {
-        const res = await fetch(
-          `https://api.waqi.info/feed/geo:${data.lat};${data.lon}/?token=${encodeURIComponent(data.userKeys.waqiToken)}`,
-        );
-        if (res.ok) {
-          const j: any = await res.json();
-          if (j.status === "ok" && j.data) {
-            const iaqi = j.data.iaqi ?? {};
-            return {
-              pm25: iaqi.pm25?.v ?? 0,
-              pm10: iaqi.pm10?.v ?? 0,
-              no2: iaqi.no2?.v ?? 0,
-              co: iaqi.co?.v ?? 0,
-              o3: iaqi.o3?.v ?? 0,
-              aqi: j.data.aqi ?? 0,
-            };
-          }
-        }
-      } catch {
-        /* fall through */
-      }
-    }
+    // WAQI authenticates with a URL token, so do not call it; use key-free Open-Meteo data below.
     const params = new URLSearchParams({
       latitude: String(data.lat),
       longitude: String(data.lon),
       current: "pm2_5,pm10,nitrogen_dioxide,carbon_monoxide,ozone",
       timezone: "auto",
     });
-    const res = await fetch(`${AIR_QUALITY}?${params}`);
-    if (!res.ok) throw new Error(`AQ error ${res.status}`);
-    const j: any = await res.json();
-    const c = j.current ?? {};
-    const pm25 = c.pm2_5 ?? 0;
+    let c: any = {};
+    try {
+      const res = await fetch(`${AIR_QUALITY}?${params}`);
+      if (res.ok) {
+        const j: any = await res.json();
+        c = j.current ?? {};
+      }
+    } catch {
+      // Return explicit nulls for every unavailable pollutant.
+    }
+    const pm25 = c.pm2_5 ?? null;
     return {
       pm25,
-      pm10: c.pm10 ?? 0,
-      no2: c.nitrogen_dioxide ?? 0,
-      co: c.carbon_monoxide ?? 0,
-      o3: c.ozone ?? 0,
-      aqi: pm25ToAqi(pm25),
+      pm10: c.pm10 ?? null,
+      no2: c.nitrogen_dioxide ?? null,
+      co: c.carbon_monoxide ?? null,
+      o3: c.ozone ?? null,
+      aqi: pm25 == null ? null : pm25ToAqi(pm25),
     };
   });
 
@@ -237,7 +230,7 @@ async function fetchImdApi(key: string, baseUrl?: string): Promise<Alert[] | nul
   }
 }
 
-export const getGroundAlerts = createServerFn({ method: "GET" })
+export const getGroundAlerts = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z.object({ userKeys: userKeysSchema }).parse(d ?? {}),
   )

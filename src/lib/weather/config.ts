@@ -110,25 +110,8 @@ export interface WaypointRef {
   lon: number;
 }
 
-// Major Indian airway waypoints / VORs
-export const INDIA_WAYPOINTS: WaypointRef[] = [
-  { ident: "DPN", name: "Delhi VOR", type: "VOR", lat: 28.5662, lon: 77.1031 },
-  { ident: "BBB", name: "Mumbai VOR", type: "VOR", lat: 19.0887, lon: 72.8679 },
-  { ident: "MMV", name: "Chennai VOR", type: "VOR", lat: 12.9942, lon: 80.1803 },
-  { ident: "CEA", name: "Kolkata VOR", type: "VOR", lat: 22.6541, lon: 88.4475 },
-  { ident: "BIA", name: "Bangalore VOR", type: "VOR", lat: 13.2031, lon: 77.7064 },
-  { ident: "HYD", name: "Hyderabad VOR", type: "VOR", lat: 17.2511, lon: 78.4292 },
-  { ident: "AAE", name: "Ahmedabad VOR", type: "VOR", lat: 23.0769, lon: 72.6342 },
-  { ident: "NAG", name: "Nagpur VOR", type: "VOR", lat: 21.0922, lon: 79.0472 },
-  { ident: "GOI", name: "Goa VOR", type: "VOR", lat: 15.3808, lon: 73.8314 },
-  { ident: "BHO", name: "Bhopal VOR", type: "VOR", lat: 23.2875, lon: 77.3374 },
-  { ident: "TULNA", name: "TULNA FIX", type: "FIX", lat: 23.0, lon: 75.0 },
-  { ident: "PARAR", name: "PARAR FIX", type: "FIX", lat: 20.5, lon: 80.0 },
-  { ident: "ASLUM", name: "ASLUM FIX", type: "FIX", lat: 16.0, lon: 76.0 },
-  { ident: "RIXEN", name: "RIXEN FIX", type: "FIX", lat: 26.0, lon: 82.0 },
-  { ident: "ELGAL", name: "ELGAL FIX", type: "FIX", lat: 11.5, lon: 79.5 },
-  { ident: "GUNIP", name: "GUNIP FIX", type: "FIX", lat: 18.5, lon: 73.5 },
-];
+// Navigation aids stay hidden until their positions can be verified against a current AIP.
+export const INDIA_WAYPOINTS: WaypointRef[] = [];
 
 export interface HelipadRef {
   name: string;

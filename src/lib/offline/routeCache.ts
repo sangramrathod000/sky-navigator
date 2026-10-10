@@ -3,11 +3,13 @@ import { useState, useEffect } from "react";
 export interface CachedWeather {
   current?: any;
   forecast?: any;
+  avForecast?: any;
   winds?: any;
   ceiling?: any;
   stability?: any;
   aqi?: any;
   waves?: any;
+  unavailable?: string[];
 }
 
 export interface CachedStation {
@@ -21,8 +23,6 @@ export interface CachedStation {
   terminals?: string[];
   category?: string;
   metar?: string;
-  notams?: string[];
-  warnings?: string[];
 }
 
 export interface OfflineRouteCache {
@@ -43,11 +43,13 @@ export interface OfflineRouteCache {
 
 const CACHE_KEY = "sky_navigator_offline_route_cache";
 
-export function saveRouteOfflineCache(cache: OfflineRouteCache): void {
+export function saveRouteOfflineCache(cache: OfflineRouteCache): boolean {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+    return true;
   } catch (e) {
     console.error("Failed to save offline route cache", e);
+    return false;
   }
 }
 
@@ -55,7 +57,17 @@ export function getOfflineCache(): OfflineRouteCache | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as OfflineRouteCache;
+    const cache = JSON.parse(raw) as OfflineRouteCache;
+    let hadGeneratedBriefings = false;
+    for (const station of Object.values(cache.stations ?? {}) as Array<CachedStation & { notams?: unknown; warnings?: unknown }>) {
+      if (station.notams || station.warnings || (!station.icao && station.elevation != null)) hadGeneratedBriefings = true;
+      delete station.notams;
+      delete station.warnings;
+      // Older cache versions stored city temperature and port Beaufort in elevation.
+      if (!station.icao || station.city === "port") delete station.elevation;
+    }
+    if (hadGeneratedBriefings) localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+    return cache;
   } catch {
     return null;
   }

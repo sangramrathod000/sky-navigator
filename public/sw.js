@@ -1,7 +1,8 @@
 const CACHE_NAME = 'skynav-v2';
 const ASSETS = [
-  '/',
   '/manifest.json',
+  '/icon-192.png',
+  '/icon-512.png',
 ];
 
 // Install Event - Caches essential HTML and Manifest
@@ -32,12 +33,14 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
 
-  // Exclude non-GET requests, third-party requests, and server-side RPC functions
+  // Cache only immutable build assets and the app's known static metadata/icons.
+  // API calls, server functions, navigations and all other paths always go to network.
   if (
     e.request.method !== 'GET' ||
-    url.pathname.includes('/_server/') || 
-    url.pathname.includes('/api/') ||
-    url.origin !== self.location.origin
+    url.origin !== self.location.origin ||
+    !(url.pathname.startsWith('/assets/') ||
+      url.pathname === '/manifest.json' ||
+      /^\/icon-[^/]+\.png$/.test(url.pathname))
   ) {
     return;
   }

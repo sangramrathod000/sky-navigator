@@ -2,7 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { X, Plane, EyeOff } from "lucide-react";
 import { haversineNm, initialBearing, formatHM, type Pt } from "@/lib/weather/flightMath";
-import { GEO_WATCH_STANDARD, geolocationErrorMessage } from "@/lib/geolocation";
+import { useRouteProgress } from "@/lib/weather/routeProgress";
+import { geolocationErrorMessage } from "@/lib/geolocation";
+import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
 import type { UseFlightPlan } from "@/lib/weather/flightPlan";
 import FlightHudRouteControls from "./FlightHudRouteControls";
 
@@ -40,6 +42,7 @@ export default function ActualFlightHUD({
   inFlightMarkActive,
 }: Props) {
   const { legs, waypoints, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
+  const { units } = useMeasurementUnits();
   // Priority: prop from FlightPlanPanel > localStorage > fp.aircraft
   const aircraft =
     aircraftOverride ??
@@ -57,11 +60,34 @@ export default function ActualFlightHUD({
     })();
 
   const [pos, setPos] = useState<Pt | null>(null);
-  const [hdg, setHdg] = useState(0);
-  const [gsKts, setGsKts] = useState(0);
+  const [hdg, setHdg] = useState<number | null>(null);
+  const [gsKts, setGsKts] = useState<number | null>(null);
   const [altFt, setAltFt] = useState<number | null>(null);
+  const [altitudeAccuracyM, setAltitudeAccuracyM] = useState<number | null>(null);
+  const [accuracyM, setAccuracyM] = useState<number | null>(null);
+  const [lastFixAt, setLastFixAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const lastRef = useRef<{ p: Pt; t: number } | null>(null);
+  const hadFreshFixRef = useRef(false);
+  const gpsStale = lastFixAt == null || now - lastFixAt > 5000;
+  const hasUsableFix = !!pos && !gpsStale && accuracyM != null && accuracyM <= 100;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!gpsStale) {
+      hadFreshFixRef.current = true;
+      return;
+    }
+    if (hadFreshFixRef.current) {
+      navigator.vibrate?.(180);
+      hadFreshFixRef.current = false;
+    }
+  }, [gpsStale]);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -70,11 +96,31 @@ export default function ActualFlightHUD({
     }
 
     const onSuccess = (g: GeolocationPosition) => {
+      const accuracy = g.coords.accuracy;
+      setAccuracyM(Number.isFinite(accuracy) ? accuracy : null);
+      if (!Number.isFinite(accuracy) || accuracy > 100) {
+        setError(`GPS accuracy ${Number.isFinite(accuracy) ? `±${Math.round(accuracy)} m` : "unavailable"}; waiting for a fix within 100 m.`);
+        setPos(null);
+        setHdg(null);
+        setGsKts(null);
+        setAltFt(null);
+        setAltitudeAccuracyM(null);
+        lastRef.current = null;
+        return;
+      }
+      setLastFixAt(g.timestamp);
       setError(null);
       const np: Pt = { lat: g.coords.latitude, lon: g.coords.longitude };
       setPos(np);
-      if (g.coords.altitude != null) setAltFt(g.coords.altitude * 3.281);
+      const altitudeM = g.coords.altitude;
+      setAltFt(altitudeM != null && Number.isFinite(altitudeM) ? altitudeM * 3.28084 : null);
+      setAltitudeAccuracyM(
+        altitudeM != null && g.coords.altitudeAccuracy != null && Number.isFinite(g.coords.altitudeAccuracy)
+          ? g.coords.altitudeAccuracy
+          : null,
+      );
       let speed = g.coords.speed != null ? g.coords.speed * 1.9438 : NaN;
+      // Geolocation heading and the bearing between fixes describe course/track over ground, not nose heading.
       let heading = g.coords.heading != null && !isNaN(g.coords.heading) ? g.coords.heading : NaN;
       const last = lastRef.current;
       if (last) {
@@ -83,58 +129,45 @@ export default function ActualFlightHUD({
         if (dtH > 0 && (isNaN(speed) || speed === 0)) speed = dNm / dtH;
         if (isNaN(heading) && dNm > 0.005) heading = initialBearing(last.p, np);
       }
-      if (!isNaN(speed)) setGsKts(speed);
-      if (!isNaN(heading)) setHdg(heading);
+      setGsKts(Number.isFinite(speed) ? speed : null);
+      setHdg(Number.isFinite(heading) ? heading : null);
       lastRef.current = { p: np, t: g.timestamp };
     };
 
     const watchId = navigator.geolocation.watchPosition(
       onSuccess,
       (err) => setError(geolocationErrorMessage(err)),
-      GEO_WATCH_STANDARD,
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
   }, []);
 
   useEffect(() => {
-    onPosition(pos, hdg, gsKts, altFt);
+    onPosition(gpsStale ? null : pos, gpsStale ? 0 : hdg ?? 0, gpsStale ? 0 : gsKts ?? 0, gpsStale ? null : altFt);
     return () => onPosition(null, 0, 0, null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pos?.lat, pos?.lon, hdg, gsKts, altFt]);
+  }, [pos?.lat, pos?.lon, hdg, gsKts, altFt, gpsStale]);
 
-  // Nearest upcoming waypoint
-  let nextWp = waypoints[0] ?? null;
-  let nextDistNm = 0;
-  let nextBrg = 0;
-  if (pos && waypoints.length) {
-    let best = Infinity;
-    waypoints.forEach((w) => {
-      const d = haversineNm(pos, w);
-      if (d < best) {
-        best = d;
-        nextWp = w;
-      }
-    });
-    if (nextWp) {
-      nextDistNm = best;
-      nextBrg = initialBearing(pos, nextWp);
-    }
-  }
-  const nextEteH = gsKts > 1 ? nextDistNm / gsKts : NaN;
-  const legIdx = Math.max(0, waypoints.findIndex((w) => w === nextWp) - 1);
-  const curLeg = legs[legIdx];
+  // HUD-05: sequence-aware NEXT waypoint (shared model, only advances forward along the route)
+  const progress = useRouteProgress(waypoints, gpsStale ? null : pos);
+  const nextWp = progress.targetIdx >= 0 ? waypoints[progress.targetIdx] : null;
+  const nextDistNm = progress.distNm ?? 0;
+  const nextBrg = progress.bearingTrue ?? 0;
+  const nextEteH = gsKts != null && gsKts > 1 ? nextDistNm / gsKts : NaN;
+  const legIdx = progress.legIdx;
+  const curLeg = legIdx >= 0 ? legs[legIdx] : undefined;
 
   // Panel hidden — render nothing (WeatherApp shows the toggle button)
   if (!hudOpen) return null;
 
   return (
-    <aside className="w-[340px] shrink-0 border-l border-border bg-gradient-to-b from-emerald-950 to-slate-900 p-3 overflow-y-auto panel-scroll relative text-xs text-emerald-100">
+    <aside className="w-[340px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(360px,94vw)] max-[1099px]:shadow-2xl shrink-0 border-l border-border bg-gradient-to-b from-emerald-950 to-slate-900 p-3 overflow-y-auto panel-scroll relative text-xs text-emerald-100">
       {/* Header with hide + exit */}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Plane className="h-4 w-4 text-emerald-300 animate-pulse" />
-          <h2 className="font-semibold uppercase tracking-widest text-emerald-200">Live GPS Flight</h2>
+          <h2 className="font-semibold uppercase tracking-widest text-emerald-200">GPS Flight HUD</h2>
         </div>
         <div className="flex items-center gap-1">
           {/* Hide panel — flight continues */}
@@ -160,20 +193,50 @@ export default function ActualFlightHUD({
         <div className="rounded-lg bg-rose-900/40 border border-rose-500/40 p-3 mb-3 text-rose-200">{error}</div>
       )}
 
+      {gpsStale ? (
+        <div className="rounded-lg bg-rose-950 border-2 border-rose-500 p-3 mb-3 text-rose-100">
+          <div className="font-bold">
+            {lastFixAt == null
+              ? accuracyM != null && accuracyM > 100 ? "LOW ACCURACY — FIX REJECTED" : "WAITING FOR GPS FIX"
+              : "GPS LOST — DATA CLEARED"}
+          </div>
+          <div className="text-[10px] mt-1">
+            {lastFixAt == null
+              ? accuracyM != null && accuracyM > 100
+                ? `Reported accuracy ±${Math.round(accuracyM)} m; requires ≤100 m.`
+                : "No usable high-accuracy position has been received."
+              : `Last usable fix ${new Date(lastFixAt).toLocaleTimeString()}.`}
+          </div>
+        </div>
+      ) : pos ? (
+        <div className="rounded-lg bg-emerald-950/50 border border-emerald-500/40 p-2 mb-3 text-emerald-100 text-[10px]">
+          GPS fix · horizontal accuracy ±{Math.round(accuracyM!)} m · vertical accuracy {altitudeAccuracyM == null ? "NO DATA" : `±${Math.round(altitudeAccuracyM)} m`} · updated {new Date(lastFixAt!).toLocaleTimeString()}
+        </div>
+      ) : (
+        <div className="rounded-lg bg-amber-950/50 border border-amber-500/40 p-2 mb-3 text-amber-100 text-[10px]">
+          LOW ACCURACY · fix suppressed; waiting for reported accuracy within 100 m.
+        </div>
+      )}
+
       <div className="rounded-lg bg-slate-900/70 border border-emerald-500/30 p-3 mb-3">
         <div className="text-[10px] uppercase tracking-wider text-emerald-400/70">Aircraft</div>
         <div className="font-semibold text-sm">{aircraft.name}</div>
         <div className="text-[10px] opacity-70 mt-0.5">
-          Planned cruise {cruiseAltFt.toLocaleString()}ft · TAS {aircraft.cruiseKts}kt
+          Planned cruise {Math.round(units.height === "m" ? cruiseAltFt * 0.3048 : cruiseAltFt).toLocaleString()}{units.height} · TAS {aircraft.cruiseKts}kt
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2 mb-3 font-num">
-        <Stat label="GS" value={`${Math.round(gsKts)}`} unit="kt" />
-        <Stat label="HDG" value={`${Math.round(hdg)}°`} />
-        <Stat label="ALT" value={altFt != null ? Math.round(altFt).toLocaleString() : "—"} unit="ft" />
-        <Stat label="POS" value={pos ? `${pos.lat.toFixed(3)}, ${pos.lon.toFixed(3)}` : "—"} />
+        <Stat label="GS" value={hasUsableFix && gsKts != null ? `${Math.round(gsKts)}` : "NO DATA"} unit={hasUsableFix && gsKts != null ? "kt" : undefined} />
+        <Stat label="TRK (TRUE)" value={hasUsableFix && hdg != null ? `${Math.round(hdg)}°` : "NO DATA"} />
+        <Stat
+          label="GPS ALT (WGS84)"
+          value={hasUsableFix && altFt != null ? Math.round(units.height === "m" ? altFt * 0.3048 : altFt).toLocaleString() : "NO DATA"}
+          unit={hasUsableFix && altFt != null ? units.height : undefined}
+        />
+        <Stat label="POS" value={hasUsableFix ? `${pos.lat.toFixed(3)}, ${pos.lon.toFixed(3)}` : "NO DATA"} />
       </div>
+      <div className="text-[10px] text-amber-200/80 mb-3">WGS-84 ellipsoid height; this is not barometric or mean-sea-level altitude and must not be used for terrain clearance.</div>
 
       {onDirectToPick && (
         <FlightHudRouteControls
@@ -203,7 +266,7 @@ export default function ActualFlightHUD({
 
       {nextWp && pos && (
         <div className="rounded-lg bg-slate-900/70 border border-emerald-500/30 p-3 mb-3 font-num">
-          <div className="text-[10px] uppercase tracking-wider text-emerald-400/70 mb-1">Nearest Waypoint</div>
+          <div className="text-[10px] uppercase tracking-wider text-emerald-400/70 mb-1">Next Waypoint{progress.joinedByNearest ? " (nearest at start)" : ""}{progress.finished ? " · ARRIVED" : ""}</div>
           <div className="font-semibold text-sm mb-1">
             {nextWp.ident} · <span className="opacity-70">{nextWp.name}</span>
           </div>
@@ -237,10 +300,10 @@ export default function ActualFlightHUD({
             <span className="opacity-70">ETE</span> <b>{totals.eteLabel}</b>
           </div>
           <div>
-            <span className="opacity-70">Fuel</span> <b>{totals.fuelGal.toFixed(1)} gal</b>
+            <span className="opacity-70">Est. trip burn</span> <b>{totals.fuelGal.toFixed(1)} gal</b>
           </div>
           <div>
-            <span className="opacity-70">Reserve</span> <b>{totals.reserveGal.toFixed(1)} gal</b>
+            <span className="opacity-70">Fuel on board</span> <b>NO DATA</b>
           </div>
         </div>
       </div>

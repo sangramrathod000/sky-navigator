@@ -1,7 +1,7 @@
 import { useState, useEffect, lazy, Suspense, Fragment, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { ClientOnly, Link } from "@tanstack/react-router";
-import { useServerFn as useSF } from "@tanstack/react-start";
+import { useServerFn as useSF } from "@/lib/clientFn";
 import { toast } from "sonner";
 import { 
   useOfflineStatus, 
@@ -29,6 +29,7 @@ import {
   getRouteWinds,
   getDirectToBriefing,
   getStability,
+  getSigmets,
   type DirectToBriefing,
 } from "@/lib/weather/aviation.functions";
 import { getPorts, getWaves, getCyclones } from "@/lib/weather/marine.functions";
@@ -69,8 +70,10 @@ const ActualFlightHUD = lazy(() => import("./ActualFlightHUD"));
 const AirportBriefingPanel = lazy(() => import("./AirportBriefingPanel").then(m => ({ default: m.AirportBriefingPanel })));
 
 import { useFlightPlan } from "@/lib/weather/flightPlan";
+import { DataBadge } from "@/components/ui/DataBadge";
 import { DraggablePanel } from "@/components/ui/DraggablePanel";
-import { haversineNm, type Pt } from "@/lib/weather/flightMath";
+import { RouteActionsPopup } from "./RouteActionsPopup";
+import { haversineNm, initialBearing, type Pt } from "@/lib/weather/flightMath";
 import { remainingRouteLegs, cbRiskFromStability } from "@/lib/weather/routeUtils";
 import { getCurrentPositionReliable, isGeolocationSupported } from "@/lib/geolocation";
 import ProximityPanel, { useProximityAlerts } from "./ProximityAlerts";
@@ -119,8 +122,46 @@ function toDMS(value: number, isLat: boolean): string {
   return `${deg}°${String(min).padStart(2, "0")}′${sec.padStart(4, "0")}″ ${hemi}`;
 }
 
+function hasCachedValue(value: unknown): boolean {
+  if (value == null) return false;
+  if (Array.isArray(value)) return value.some(hasCachedValue);
+  if (typeof value === "object") return Object.values(value).some(hasCachedValue);
+  return true;
+}
+
+function withCacheTimeout<T>(request: Promise<T>, timeoutMs = 10_000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Cache request timed out")), timeoutMs);
+    request.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
+function pointAlongRoute(from: Pt, to: Pt, fraction: number): Pt {
+  const distance = (haversineNm(from, to) / 3440.065) * fraction;
+  const bearing = (initialBearing(from, to) * Math.PI) / 180;
+  const lat1 = (from.lat * Math.PI) / 180;
+  const lon1 = (from.lon * Math.PI) / 180;
+  const lat2 = Math.asin(Math.sin(lat1) * Math.cos(distance) + Math.cos(lat1) * Math.sin(distance) * Math.cos(bearing));
+  const lon2 = lon1 + Math.atan2(
+    Math.sin(bearing) * Math.sin(distance) * Math.cos(lat1),
+    Math.cos(distance) - Math.sin(lat1) * Math.sin(lat2),
+  );
+  return { lat: (lat2 * 180) / Math.PI, lon: ((((lon2 * 180) / Math.PI) + 540) % 360) - 180 };
+}
+
 export function WeatherApp({ mode }: { mode: Mode }) {
   const isOnline = useOfflineStatus();
+  const [offlineCacheAgeMin, setOfflineCacheAgeMin] = useState<number | null>(null);
+  const [offlinePointSource, setOfflinePointSource] = useState<{
+    name: string;
+    lat: number;
+    lon: number;
+    distanceNm: number;
+    ageMin: number;
+  } | null>(null);
 
   // Clear cache and show toast on reconnection
   useEffect(() => {
@@ -155,12 +196,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
   // Flight planning state
   const fp = useFlightPlan();
+  const routeLegProgressRef = useRef({ signature: "", index: 0 });
+  const routeSignature = fp.waypoints.map((waypoint) => waypoint.id).join("|");
   const [fpOpen, setFpOpen] = useState(false);
   const [paramsOpen, setParamsOpen] = useState(false);
   const [fpPickMode, setFpPickMode] = useState(false);
   const [flightMode, setFlightMode] = useState<"sim" | "actual" | null>(null);
   const [livePos, setLivePos] = useState<Pt | null>(null);
+  const [simPos, setSimPos] = useState<Pt | null>(null);
   const [liveHdg, setLiveHdg] = useState(0);
+  const [simHdg, setSimHdg] = useState(0);
   const [liveGs, setLiveGs] = useState(0);
   const [flightStartTime, setFlightStartTime] = useState<number | null>(null);
   const [liveAlt, setLiveAlt] = useState<number | null>(null);
@@ -199,6 +244,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [activeAircraftParams, setActiveAircraftParams] = useState<any>(null);
   // Map click popup — stores both lat/lon AND pixel position for correct placement
   const [mapClickPopup, setMapClickPopup] = useState<{ lat: number; lon: number; px: number; py: number } | null>(null);
+  // Menu opened by tapping the route line (leg) or a route waypoint
+  const [routeMenu, setRouteMenu] = useState<
+    | { kind: "leg"; lat: number; lon: number; legIdx: number; x: number; y: number }
+    | { kind: "wp"; id: string; x: number; y: number }
+    | null
+  >(null);
   // Signal FlightPlanPanel to open marker modal pre-filled with these coords
   const [pendingMarkerCoords, setPendingMarkerCoords] = useState<{
     lat: number;
@@ -211,7 +262,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [inFlightDirectToPick, setInFlightDirectToPick] = useState(false);
   const [inFlightMarkPick, setInFlightMarkPick] = useState(false);
   const [liveCeiling, setLiveCeiling] = useState<any>(null);
-  const [liveCbRisk, setLiveCbRisk] = useState<"low" | "moderate" | "high" | null>(null);
+  const [liveCbRisk, setLiveCbRisk] = useState<"unknown" | "low" | "moderate" | "high" | null>(null);
   const [inflightWxLoading, setInflightWxLoading] = useState(false);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const fetchRouteWinds = useSF(getRouteWinds);
@@ -219,7 +270,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const fetchStability = useSF(getStability);
 
   // Proximity alerts when flying (sim or actual)
-  const proxAlerts = useProximityAlerts(flightMode ? livePos : null, liveGs || fp.aircraft.cruiseKts, dismissedProx);
+  const proxAlerts = useProximityAlerts(flightMode === "actual" ? livePos : null, liveGs || fp.aircraft.cruiseKts, dismissedProx);
   const dismissProx = (id: string) =>
     setDismissedProx((s) => {
       const n = new Set(s);
@@ -247,6 +298,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const activateDirectToRoute = (dest: { lat: number; lon: number }) => {
     const origin = resolveOrigin();
     if (!origin) return;
+    // Edge case: Direct-To REPLACES the whole plan. Never do that silently when a route already exists.
+    if (fp.waypoints.length > 1 && typeof window !== "undefined" && !window.confirm(`This replaces your current route (${fp.waypoints.length} waypoints) with a direct route. Continue?`)) {
+      return;
+    }
     const deg = Math.floor(Math.abs(dest.lat));
     const ident = `${deg}${dest.lat >= 0 ? "N" : "S"}${Math.floor(Math.abs(dest.lon))}${dest.lon >= 0 ? "E" : "W"}`;
     fp.setRoute([
@@ -309,10 +364,18 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
   // Dynamic route winds + ceiling/CB as aircraft moves during flight
   useEffect(() => {
-    if (!flightMode || !livePos || fp.waypoints.length < 2) return;
-    const legs = remainingRouteLegs(livePos, fp.waypoints);
-    if (legs.length < 2) return;
     let cancelled = false;
+    setLiveCeiling(null);
+    setLiveCbRisk(null);
+    if (!flightMode || !livePos || fp.waypoints.length < 2) return () => { cancelled = true; };
+    if (routeLegProgressRef.current.signature !== routeSignature) {
+      routeLegProgressRef.current = { signature: routeSignature, index: 0 };
+    }
+    const routeProgress = remainingRouteLegs(livePos, fp.waypoints, routeLegProgressRef.current.index);
+    routeLegProgressRef.current.index = routeProgress.startLegIndex;
+    const legs = routeProgress.points;
+    if (legs.length < 2) return () => { cancelled = true; };
+    fp.setModelLegWinds({});
     setInflightWxLoading(true);
     Promise.all([
       fetchRouteWinds({ data: { altitudeFt: fp.cruiseAltFt, legs } }),
@@ -321,15 +384,24 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     ])
       .then(([windRows, ceil, stab]) => {
         if (cancelled) return;
-        const map: Record<number, { speedKts: number; dirFromTrue: number; tempC: number }> = {};
+        const fetchedAtUtc = new Date().toISOString();
+        const map: Record<number, { speedKts: number; dirFromTrue: number; tempC: number; source: "model"; fetchedAtUtc: string }> = {};
         windRows.forEach((r: any, i: number) => {
-          map[i] = r;
+          const legIndex = routeProgress.startLegIndex + i;
+          if (legIndex < fp.waypoints.length - 1 && r?.speedKts != null && r?.dirFromTrue != null) {
+            map[legIndex] = { ...r, source: "model", fetchedAtUtc };
+          }
         });
-        fp.setLegWinds(map);
+        fp.setModelLegWinds(map);
         setLiveCeiling(ceil);
         setLiveCbRisk(cbRiskFromStability(stab.cape, stab.liftedIndex));
       })
-      .catch(console.error)
+      .catch(() => {
+        if (!cancelled) {
+          setLiveCeiling(null);
+          setLiveCbRisk(null);
+        }
+      })
       .finally(() => {
         if (!cancelled) setInflightWxLoading(false);
       });
@@ -343,12 +415,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     Math.round((livePos?.lon ?? 0) * 20),
     fp.waypoints,
     fp.cruiseAltFt,
+    routeSignature,
   ]);
 
   // Fetch winds for each leg whenever route or cruise alt changes (planning)
   useEffect(() => {
     if (flightMode) return;
-    if (fp.waypoints.length < 2) return;
+    let cancelled = false;
+    if (fp.waypoints.length < 2) return () => { cancelled = true; };
+    fp.setModelLegWinds({});
     fetchRouteWinds({
       data: {
         altitudeFt: fp.cruiseAltFt,
@@ -356,13 +431,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       },
     })
       .then((rows) => {
-        const map: Record<number, { speedKts: number; dirFromTrue: number; tempC: number }> = {};
+        if (cancelled) return;
+        const fetchedAtUtc = new Date().toISOString();
+        const map: Record<number, { speedKts: number; dirFromTrue: number; tempC: number; source: "model"; fetchedAtUtc: string }> = {};
         rows.forEach((r: any, i: number) => {
-          map[i] = r;
+          if (r?.speedKts != null && r?.dirFromTrue != null) map[i] = { ...r, source: "model", fetchedAtUtc };
         });
-        fp.setLegWinds(map);
+        fp.setModelLegWinds(map);
       })
-      .catch(console.error);
+      .catch(() => {});
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fp.waypoints, fp.cruiseAltFt]);
 
@@ -425,6 +503,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const fetchWinds = useSF(getWindsAloft);
   const fetchCeiling = useSF(getCeiling);
   const fetchAvForecast = useSF(getAviationForecast);
+  const fetchSigmets = useSF(getSigmets);
 
   const fetchPorts = useSF(getPorts);
   const fetchWaves = useSF(getWaves);
@@ -443,61 +522,79 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [ceiling, setCeiling] = useState<any>(null);
   const [waves, setWaves] = useState<any>(null);
   const [avForecast, setAvForecast] = useState<any[] | null>(null);
+  const [sigmetFeed, setSigmetFeed] = useState<{ status: "ok" | "error"; fetchedAt: string; items: any[] } | null>(null);
 
   const [alerts, setAlerts] = useState<any[]>([]);
   const [cyclones, setCyclones] = useState<any[]>([]);
+  const [alertsUnavailable, setAlertsUnavailable] = useState(false);
+  const [cyclonesUnavailable, setCyclonesUnavailable] = useState(false);
 
   // Load grids by mode
   useEffect(() => {
+    let active = true;
+    setCities([]);
+    setAirports([]);
+    setPorts([]);
     if (!isOnline) {
+      if (mode === "aviation") setSigmetFeed({ status: "error", fetchedAt: new Date().toISOString(), items: [] });
+      if (mode === "ground") { setAlerts([]); setAlertsUnavailable(true); }
+      if (mode === "marine") { setCyclones([]); setCyclonesUnavailable(true); }
       const cache = getOfflineCache();
       if (cache) {
+        setOfflineCacheAgeMin(Math.max(0, Math.floor((Date.now() - cache.cachedAt) / 60000)));
         if (mode === "ground") {
           setCities(Object.values(cache.stations).filter(s => !s.icao && s.city !== "port").map(c => ({
             name: c.name,
             lat: c.lat,
             lon: c.lon,
-            temperature: c.elevation ?? 25,
-            windSpeed: 5,
-            windDirection: 90,
-            weatherCode: 0
+            temperature: null,
+            windSpeed: null,
+            windDirection: null,
+            weatherCode: null
           })));
-          setAlerts([]);
         } else if (mode === "aviation") {
           setAirports(Object.values(cache.stations).filter(s => s.icao).map(a => ({
             icao: a.icao,
             name: a.name,
             lat: a.lat,
             lon: a.lon,
-            category: a.category ?? "VFR",
-            windSpeed: 8,
-            windDirection: 90,
-            visibility: 10,
-            ceiling: 10000
+            category: null,
+            windSpeed: null,
+            windDirection: null,
+            visibility: null,
+            ceiling: null
           })));
         } else if (mode === "marine") {
           setPorts(Object.values(cache.stations).filter(s => s.city === "port").map(p => ({
             name: p.name,
             lat: p.lat,
             lon: p.lon,
-            beaufort: p.elevation ?? 0,
-            beaufortLabel: "Calm"
+            beaufort: null,
+            beaufortLabel: "NO DATA"
           })));
-          setCyclones([]);
         }
       }
-      return;
+      if (!cache) setOfflineCacheAgeMin(null);
+      return () => { active = false; };
     }
 
+    setOfflineCacheAgeMin(null);
+
     if (mode === "ground") {
-      fetchGroundGrid().then(setCities).catch(console.error);
-      fetchAlerts({ data: { userKeys } }).then(setAlerts).catch(console.error);
+      setAlerts([]);
+      setAlertsUnavailable(false);
+      fetchGroundGrid().then((result) => { if (active) setCities(result); }).catch(() => { if (active) setCities([]); });
+      fetchAlerts({ data: { userKeys } }).then((result) => { if (active) { setAlerts(result); setAlertsUnavailable(false); } }).catch(() => { if (active) { setAlerts([]); setAlertsUnavailable(true); } });
     } else if (mode === "aviation") {
-      fetchAirports().then(setAirports).catch(console.error);
+      fetchAirports().then((result) => { if (active) setAirports(result); }).catch(() => { if (active) setAirports([]); });
+      fetchSigmets().then((result) => { if (active) setSigmetFeed(result); }).catch(() => { if (active) setSigmetFeed({ status: "error", fetchedAt: new Date().toISOString(), items: [] }); });
     } else if (mode === "marine") {
-      fetchPorts().then(setPorts).catch(console.error);
-      fetchCyclones().then(setCyclones).catch(console.error);
+      setCyclones([]);
+      setCyclonesUnavailable(false);
+      fetchPorts().then((result) => { if (active) setPorts(result); }).catch(() => { if (active) setPorts([]); });
+      fetchCyclones().then((result) => { if (active) { setCyclones(result); setCyclonesUnavailable(false); } }).catch(() => { if (active) { setCyclones([]); setCyclonesUnavailable(true); } });
     }
+    return () => { active = false; };
   }, [mode, userKeys.imdApiKey, userKeys.imdApiBaseUrl, isOnline]);
 
   // Reset aviation-specific states when leaving aviation mode
@@ -521,8 +618,28 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
   // Load point data on selection change
   useEffect(() => {
-    if (!selected) return;
+    setOfflinePointSource(null);
+    if (!selected) {
+      setCurrent(null);
+      setForecast(null);
+      setAqi(null);
+      setWinds(null);
+      setCeiling(null);
+      setAvForecast(null);
+      setWaves(null);
+      setPlaceName("No point selected");
+      return;
+    }
     const { lat, lon } = selected;
+    let active = true;
+    setCurrent(null);
+    setForecast(null);
+    setAqi(null);
+    setWinds(null);
+    setCeiling(null);
+    setAvForecast(null);
+    setWaves(null);
+    setPlaceName(`Point ${lat.toFixed(3)}, ${lon.toFixed(3)}`);
 
     if (!isOnline) {
       const cache = getOfflineCache();
@@ -532,15 +649,27 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         let minD = Infinity;
         cachedKeys.forEach(k => {
           const [klat, klon] = k.split(",").map(Number);
-          const d = Math.hypot(lat - klat, lon - klon);
-          if (d < minD && d < 1.0) {
-            minD = d;
+          const distanceNm = haversineNm({ lat, lon }, { lat: klat, lon: klon });
+          if (distanceNm < minD && distanceNm < 15) {
+            minD = distanceNm;
             closestKey = k;
           }
         });
 
         if (closestKey) {
           const cw = cache.weatherByCoord[closestKey];
+          const [sampleLat, sampleLon] = closestKey.split(",").map(Number);
+          const closestStation = Object.values(cache.stations)
+            .map((station) => ({ station, distanceNm: haversineNm({ lat: sampleLat, lon: sampleLon }, { lat: station.lat, lon: station.lon }) }))
+            .sort((a, b) => a.distanceNm - b.distanceNm)[0];
+          const sampleName = closestStation && closestStation.distanceNm <= 15 ? closestStation.station.name : "cached route sample";
+          setOfflinePointSource({
+            name: sampleName,
+            lat: sampleLat,
+            lon: sampleLon,
+            distanceNm: minD,
+            ageMin: Math.max(0, Math.floor((Date.now() - cache.cachedAt) / 60000)),
+          });
           if (mode === "ground") {
             setCurrent(cw.current);
             setForecast(cw.forecast);
@@ -548,14 +677,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           } else if (mode === "aviation") {
             setWinds(cw.winds);
             setCeiling(cw.ceiling);
-            setAvForecast(cw.forecast ?? null);
+            setAvForecast(cw.avForecast ?? null);
           } else if (mode === "marine") {
             setWaves(cw.waves);
           }
 
-          const nearStation = Object.values(cache.stations).find(s => Math.hypot(s.lat - lat, s.lon - lon) < 0.2);
+          const nearStation = Object.values(cache.stations)
+            .map((station) => ({ station, distanceNm: haversineNm({ lat, lon }, { lat: station.lat, lon: station.lon }) }))
+            .filter((item) => item.distanceNm < 15)
+            .sort((a, b) => a.distanceNm - b.distanceNm)[0]?.station;
           if (nearStation) {
-            setPlaceName(nearStation.name);
+            setPlaceName(`Selected point near ${nearStation.name}`);
           } else {
             setPlaceName(`Point ${lat.toFixed(3)}, ${lon.toFixed(3)}`);
           }
@@ -569,35 +701,50 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           setWaves(null);
           setPlaceName(`Point ${lat.toFixed(3)}, ${lon.toFixed(3)}`);
         }
+      } else {
+        setCurrent(null);
+        setForecast(null);
+        setAqi(null);
+        setWinds(null);
+        setCeiling(null);
+        setAvForecast(null);
+        setWaves(null);
       }
-      return;
+      return () => { active = false; };
     }
 
+    const applyResult = (request: Promise<any>, setter: (value: any) => void) => {
+      request.then((value) => { if (active) setter(value); }).catch(() => { if (active) setter(null); });
+    };
+
     if (mode === "ground") {
-      fetchGroundCurrent({ data: { lat, lon } }).then(setCurrent).catch(console.error);
-      fetchGroundForecast({ data: { lat, lon } }).then(setForecast).catch(console.error);
-      fetchAqi({ data: { lat, lon, userKeys } }).then(setAqi).catch(console.error);
+      applyResult(fetchGroundCurrent({ data: { lat, lon } }), setCurrent);
+      applyResult(fetchGroundForecast({ data: { lat, lon } }), setForecast);
+      applyResult(fetchAqi({ data: { lat, lon, userKeys } }), setAqi);
     } else if (mode === "aviation") {
-      fetchWinds({ data: { lat, lon } }).then(setWinds).catch(console.error);
-      fetchCeiling({ data: { lat, lon } }).then(setCeiling).catch(console.error);
-      fetchAvForecast({ data: { lat, lon } }).then(setAvForecast).catch(console.error);
+      applyResult(fetchWinds({ data: { lat, lon } }), setWinds);
+      applyResult(fetchCeiling({ data: { lat, lon } }), setCeiling);
+      applyResult(fetchAvForecast({ data: { lat, lon } }), setAvForecast);
     } else if (mode === "marine") {
-      fetchWaves({ data: { lat, lon } }).then(setWaves).catch(console.error);
+      applyResult(fetchWaves({ data: { lat, lon } }), setWaves);
     }
     fetchReverse({ data: { lat, lon, userKeys } })
-      .then((r) => r && setPlaceName(r.name || r.displayName.split(",")[0]))
+      .then((r) => { if (active && r) setPlaceName(r.name || r.displayName.split(",")[0]); })
       .catch(() => {});
+    return () => { active = false; };
   }, [selected, mode, userKeys.googleMapsApiKey, userKeys.waqiToken, isOnline]);
 
   // Winds aloft at aircraft live position (during sim/actual flight)
   useEffect(() => {
+    let active = true;
+    setLiveWinds(null);
     if (!flightMode || !livePos) {
-      setLiveWinds(null);
-      return;
+      return () => { active = false; };
     }
     fetchWinds({ data: { lat: livePos.lat, lon: livePos.lon } })
-      .then(setLiveWinds)
-      .catch(console.error);
+      .then((result) => { if (active) setLiveWinds(result); })
+      .catch(() => { if (active) setLiveWinds(null); });
+    return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flightMode, Math.round((livePos?.lat ?? 0) * 10), Math.round((livePos?.lon ?? 0) * 10)]);
 
@@ -663,7 +810,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       {!isOnline && (
         <div className="flex items-center justify-center gap-2 px-4 py-2 bg-amber-500 text-slate-950 font-bold text-[11px] uppercase tracking-wider shadow-lg animate-pulse z-[2000] shrink-0 border-b border-amber-600">
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>Offline Mode: Operating strictly on cached route & airfield data</span>
+          <span>Offline: cached data may be stale; weather alerts are unavailable. Verify official sources.</span>
+        </div>
+      )}
+      {flightMode === "actual" && fp.legs.some((leg: any) => !leg.wind) && (
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[2200] max-w-[95vw] rounded border border-severe bg-severe/95 px-3 py-2 text-center text-xs font-bold text-white shadow-lg">
+          NO WIND DATA — actual-flight route estimates are incomplete. Verify current winds and do not rely on calm-wind ETE/fuel values.
         </div>
       )}
       {/* GPS consent — shown when opening flight plan without a position */}
@@ -835,12 +987,27 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <span className="truncate text-foreground/90">{severeAlert.title}</span>
         </div>
       )}
+      {mode === "aviation" && sigmetFeed && (
+        <div className={`px-4 py-2 border-b text-xs ${sigmetFeed.status === "error" ? "bg-amber-500/15 border-amber-500/40 text-amber-200" : "bg-slate-900 border-border/40 text-foreground"}`} role="status">
+          {sigmetFeed.status === "error" ? (
+            <span className="font-bold">SIGMET FEED UNAVAILABLE — check an official briefing source.</span>
+          ) : sigmetFeed.items.length === 0 ? (
+            <span>No active India FIR SIGMETs reported by the feed as of {new Date(sigmetFeed.fetchedAt).toLocaleTimeString()}.</span>
+          ) : (
+            <div className="space-y-1"><strong>{sigmetFeed.items.length} ACTIVE INDIA FIR SIGMET{sigmetFeed.items.length === 1 ? "" : "S"} — verify with official briefing.</strong>
+              {sigmetFeed.items.map((item, index) => <div key={`${item.seriesId ?? item.icaoId ?? "sigmet"}-${index}`}>
+                {item.firName || item.firId}: {item.hazard || "Hazard"}{item.qualifier ? ` (${item.qualifier})` : ""}; valid until {new Date(Number(item.validTimeTo) * 1000).toLocaleString()}.
+              </div>)}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main */}
       <main className="flex-1 flex relative min-h-0">
         {/* Left sidebar */}
         <aside
-          className={`${leftOpen ? "w-[320px]" : "hidden"} shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600 relative`}
+          className={`${leftOpen ? "w-[320px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(340px,92vw)] max-[1099px]:shadow-2xl" : "hidden"} shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600 relative`}
         >
           <button
             onClick={() => setLeftOpen(false)}
@@ -858,42 +1025,53 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <div className="text-xs font-num text-muted-foreground mt-0.5">
               {selected ? `${toDMS(selected.lat, true)}, ${toDMS(selected.lon, false)}` : "—"}
             </div>
+            {!isOnline && selected && (offlinePointSource ? (
+              <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] leading-relaxed text-amber-200">
+                Cache sample: {offlinePointSource.name} ({offlinePointSource.distanceNm.toFixed(1)} NM away; {offlinePointSource.ageMin} min old). Coordinates: {offlinePointSource.lat.toFixed(3)}, {offlinePointSource.lon.toFixed(3)}. These values are from the sample location, not this selected point.
+              </div>
+            ) : (
+              <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] text-amber-200">
+                NO CACHE SAMPLE WITHIN 15 NM · selected-point weather is unavailable.
+              </div>
+            ))}
           </div>
 
           {mode === "ground" && current && (
             <div className="space-y-4">
+              <DataBadge source={isOnline ? "Open-Meteo" : "Offline cache"} kind={isOnline ? "MODEL" : "CACHED"} ageMin={isOnline ? undefined : offlineCacheAgeMin} />
               <div className="rounded-lg bg-card p-4 border border-border">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-5xl font-num font-semibold">{Math.round(current.temperature)}</span>
-                  <span className="text-xl text-muted-foreground">°C</span>
+                  <span className="text-5xl font-num font-semibold">{current.temperature == null ? "NO DATA" : Math.round(current.temperature)}</span>
+                  {current.temperature != null && <span className="text-xl text-muted-foreground">°C</span>}
                 </div>
                 <div className="text-sm text-muted-foreground mt-1">
-                  Feels like <span className="font-num">{Math.round(current.apparentTemperature)}°</span> ·{" "}
-                  {WEATHER_LABELS[current.weatherCode] ?? "—"}
+                  Feels like <span className="font-num">{current.apparentTemperature == null ? "NO DATA" : `${Math.round(current.apparentTemperature)}°`}</span> ·{" "}
+                  {current.weatherCode == null ? "NO DATA" : WEATHER_LABELS[current.weatherCode] ?? "NO DATA"}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <Stat
                   label="Wind"
-                  value={`${current.windSpeed?.toFixed(1)} m/s`}
-                  sub={`${Math.round(current.windDirection)}°`}
+                  value={current.windSpeed == null ? "NO DATA" : `${current.windSpeed.toFixed(1)} m/s`}
+                  sub={current.windDirection == null ? undefined : `${Math.round(current.windDirection)}°`}
                 />
-                <Stat label="Humidity" value={`${Math.round(current.humidity)}%`} />
-                <Stat label="Pressure" value={`${Math.round(current.pressure)}`} sub="hPa" />
-                <Stat label="Clouds" value={`${Math.round(current.cloudCover)}%`} />
-                <Stat label="Visibility" value={`${(current.visibility / 1000).toFixed(1)}`} sub="km" />
-                <Stat label="UV" value={`${current.uvIndex?.toFixed(1) ?? "—"}`} />
+                <Stat label="Humidity" value={current.humidity == null ? "NO DATA" : `${Math.round(current.humidity)}%`} />
+                <Stat label="Pressure" value={current.pressure == null ? "NO DATA" : `${Math.round(current.pressure)}`} sub={current.pressure == null ? undefined : "hPa"} />
+                <Stat label="Clouds" value={current.cloudCover == null ? "NO DATA" : `${Math.round(current.cloudCover)}%`} />
+                <Stat label="Visibility" value={current.visibility == null ? "NO DATA" : `${(current.visibility / 1000).toFixed(1)}`} sub={current.visibility == null ? undefined : "km"} />
+                <Stat label="UV" value={current.uvIndex == null ? "NO DATA" : current.uvIndex.toFixed(1)} />
               </div>
 
               {aqi && (
                 <div className="rounded-lg bg-card p-3 border border-border">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs uppercase tracking-wider text-muted-foreground">Air Quality</span>
-                    <span className="text-lg font-num font-semibold">{aqi.aqi}</span>
+                    <DataBadge source={isOnline ? "Air-quality feed" : "Offline cache"} kind={isOnline ? "MODEL" : "CACHED"} ageMin={isOnline ? undefined : offlineCacheAgeMin} />
+                    <span className="text-lg font-num font-semibold">{aqi.aqi == null ? "NO DATA" : aqi.aqi}</span>
                   </div>
                   <div className="text-xs text-muted-foreground font-num">
-                    PM2.5 {aqi.pm25?.toFixed(1)} · PM10 {aqi.pm10?.toFixed(1)} · NO₂ {aqi.no2?.toFixed(1)}
+                    PM2.5 {aqi.pm25 == null ? "NO DATA" : aqi.pm25.toFixed(1)} · PM10 {aqi.pm10 == null ? "NO DATA" : aqi.pm10.toFixed(1)} · NO₂ {aqi.no2 == null ? "NO DATA" : aqi.no2.toFixed(1)}
                   </div>
                 </div>
               )}
@@ -906,11 +1084,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               const nearAirport = selected
                 ? AVIATION_STATIONS.map((a) => ({
                     a,
-                    d: Math.hypot(a.lat - selected.lat, a.lon - selected.lon),
-                  })).sort((x, y) => x.d - y.d)[0]
+                    distanceNm: haversineNm(a, selected),
+                  })).sort((x, y) => x.distanceNm - y.distanceNm)[0]
                 : null;
               const matched = airports.find((x: any) => nearAirport && x.icao === nearAirport.a.icao);
-              const showAirport = nearAirport && nearAirport.d < 0.3; // ~30km
+              const showAirport = nearAirport && nearAirport.distanceNm <= 15;
+              const freshCategory = matched?.category && matched.ageMin != null && matched.ageMin <= 90
+                ? matched.category
+                : null;
+              const categoryColors: Record<string, string> = { VFR: "#22c55e", MVFR: "#3b82f6", IFR: "#ef4444", LIFR: "#a855f7" };
               return (
                 <div className="space-y-4">
                   {showAirport && nearAirport && (
@@ -921,21 +1103,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                             {nearAirport.a.icao} · {nearAirport.a.name}
                           </div>
                           <div className="text-[11px] text-muted-foreground">{nearAirport.a.city}</div>
+                          <div className="text-[10px] text-muted-foreground">{nearAirport.distanceNm.toFixed(1)} NM from selected point</div>
                         </div>
                         {matched && (
                           <span
                             className="text-[10px] font-bold px-2 py-0.5 rounded"
                             style={{
-                              background:
-                                ({ VFR: "#22c55e", MVFR: "#3b82f6", IFR: "#ef4444", LIFR: "#a855f7" } as any)[
-                                  matched.category
-                                ] + "30",
-                              color: ({ VFR: "#22c55e", MVFR: "#3b82f6", IFR: "#ef4444", LIFR: "#a855f7" } as any)[
-                                matched.category
-                              ],
+                              background: freshCategory ? `${categoryColors[freshCategory] ?? "#64748b"}30` : "#64748b30",
+                              color: freshCategory ? categoryColors[freshCategory] ?? "#64748b" : "#94a3b8",
                             }}
                           >
-                            {matched.category}
+                            {freshCategory ?? "NO OBS"}
                           </span>
                         )}
                       </div>
@@ -951,14 +1129,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                         </div>
                         {matched && (
                           <div>
-                            Wind: <b>{Math.round(matched.windSpeed)}</b>kt @ {Math.round(matched.windDirection)}°
+                            Wind: <b>{matched.windSpeed == null ? "NO DATA" : Math.round(matched.windSpeed)}</b>{matched.windSpeed != null && "kt"} @ {matched.windDirection == null ? "NO DATA" : `${Math.round(matched.windDirection)}°`}
                           </div>
                         )}
                         {matched && (
                           <div>
-                            Vis: <b>{matched.visibility?.toFixed(1)}</b>mi
+                            Vis: <b>{matched.visibility == null ? "NO DATA" : (matched.visibility * 1.60934).toFixed(1)}</b>{matched.visibility != null && " km"}
                           </div>
                         )}
+                        {matched?.raw && <DataBadge source="NOAA AWC" kind="OBSERVED" ageMin={matched.ageMin} />}
                       </div>
                     </div>
                   )}
@@ -977,13 +1156,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                           <Fragment key={a.altitudeFt}>
                             <div className="font-semibold">{a.altitudeFt.toLocaleString()}ft</div>
                             <div className="flex items-center gap-1">
-                              <span className="inline-block" style={{ transform: `rotate(${a.direction}deg)` }}>
-                                ↑
-                              </span>
-                              <span>{Math.round(a.direction)}°</span>
+                              {a.direction != null && <span className="inline-block" style={{ transform: `rotate(${a.direction}deg)` }}>↑</span>}
+                              <span>{a.direction == null ? "NO DATA" : `${Math.round(a.direction)}°`}</span>
                             </div>
-                            <div className="text-right">{Math.round(a.speed)}kt</div>
-                            <div className="text-right">{Math.round(a.temperature)}°C</div>
+                            <div className="text-right">{a.speed == null ? "NO DATA" : `${Math.round(a.speed)}kt`}</div>
+                            <div className="text-right">{a.temperature == null ? "NO DATA" : `${Math.round(a.temperature)}°C`}</div>
                           </Fragment>
                         ))}
                       </div>
@@ -991,16 +1168,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   )}
                   {ceiling && (
                     <div className="grid grid-cols-2 gap-2">
-                      <Stat label="Visibility" value={`${(ceiling.visibility / 1000).toFixed(1)}`} sub="km" />
-                      <Stat label="Freezing Lvl" value={`${Math.round(ceiling.freezingLevel)}`} sub="m" />
-                      <Stat label="Clouds Low" value={`${Math.round(ceiling.cloudLow)}%`} />
-                      <Stat label="Dew Point" value={`${Math.round(ceiling.dewPoint)}°C`} />
+                      <DataBadge source="Open-Meteo" kind="MODEL" />
+                      <Stat label="Visibility" value={ceiling.visibility == null ? "NO DATA" : `${(ceiling.visibility / 1000).toFixed(1)}`} sub={ceiling.visibility == null ? undefined : "km"} />
+                      <Stat label="Freezing Lvl" value={ceiling.freezingLevel == null ? "NO DATA" : `${Math.round(ceiling.freezingLevel * 3.28084)}`} sub={ceiling.freezingLevel == null ? undefined : "ft"} />
+                      <Stat label="Clouds Low" value={ceiling.cloudLow == null ? "NO DATA" : `${Math.round(ceiling.cloudLow)}%`} />
+                      <Stat label="Dew Point" value={ceiling.dewPoint == null ? "NO DATA" : `${Math.round(ceiling.dewPoint)}°C`} />
                     </div>
                   )}
 
                   {avForecast && avForecast.length > 0 && (
                     <div className="rounded-lg bg-card p-3 border border-border">
-                      <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Next 12 Hours</div>
+                      <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Next 12 Hours · °C · kt · km visibility <DataBadge source="Open-Meteo" kind="MODEL" /></div>
                       <div className="space-y-1 max-h-64 overflow-y-auto panel-scroll">
                         {avForecast.map((f, i) => (
                           <div
@@ -1014,16 +1192,16 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                                 hour12: false,
                               })}
                             </span>
-                            <span className="w-12">{Math.round(f.temperature)}°C</span>
+                            <span className="w-12">{f.temperature == null ? "NO DATA" : `${Math.round(f.temperature)}°C`}</span>
                             <span className="w-20">
-                              {Math.round(f.windSpeed)}kt {Math.round(f.windDirection)}°
+                              {f.windSpeed == null || f.windDirection == null ? "NO DATA" : `${Math.round(f.windSpeed)}kt ${Math.round(f.windDirection)}°`}
                             </span>
-                            <span className="w-14">{(f.visibility / 1609).toFixed(1)}mi</span>
+                            <span className="w-14">{f.visibility == null ? "NO DATA" : `${(f.visibility / 1000).toFixed(1)} km`}</span>
                             <span
                               className="w-10 text-right"
-                              style={{ color: f.cloudLow > 60 ? "#ef4444" : f.cloudLow > 30 ? "#eab308" : "#22c55e" }}
+                              style={{ color: f.cloudLow == null ? "#94a3b8" : f.cloudLow > 60 ? "#ef4444" : f.cloudLow > 30 ? "#eab308" : "#22c55e" }}
                             >
-                              {Math.round(f.cloudCover)}%
+                              {f.cloudCover == null ? "NO DATA" : `${Math.round(f.cloudCover)}%`}
                             </span>
                           </div>
                         ))}
@@ -1036,24 +1214,25 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
           {mode === "marine" && waves && (
             <div className="space-y-4">
+              <DataBadge source="Open-Meteo Marine" kind="MODEL" />
               <div className="rounded-lg bg-card p-4 border border-border">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-4xl font-num font-semibold">{waves.waveHeight?.toFixed(1)}</span>
-                  <span className="text-lg text-muted-foreground">m</span>
+                  <span className="text-4xl font-num font-semibold">{waves.waveHeight == null ? "NO DATA" : waves.waveHeight.toFixed(1)}</span>
+                  {waves.waveHeight != null && <span className="text-lg text-muted-foreground">m</span>}
                 </div>
                 <div className="text-xs text-muted-foreground mt-1">
-                  Wave dir {Math.round(waves.waveDirection)}° · Period {waves.wavePeriod?.toFixed(1)}s
+                  Wave dir {waves.waveDirection == null ? "NO DATA" : `${Math.round(waves.waveDirection)}°`} · Period {waves.wavePeriod == null ? "NO DATA" : `${waves.wavePeriod.toFixed(1)}s`}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Stat
                   label="Swell"
-                  value={`${waves.swellHeight?.toFixed(1)} m`}
-                  sub={`${Math.round(waves.swellDirection)}°`}
+                  value={waves.swellHeight == null ? "NO DATA" : `${waves.swellHeight.toFixed(1)} m`}
+                  sub={waves.swellDirection == null ? "NO DATA" : `${Math.round(waves.swellDirection)}°`}
                 />
-                <Stat label="Wind wave" value={`${waves.windWaveHeight?.toFixed(1)} m`} />
-                <Stat label="Sea temp" value={`${waves.sst?.toFixed(1)}°C`} />
-                <Stat label="Swell period" value={`${waves.swellPeriod?.toFixed(1)}s`} />
+                <Stat label="Wind wave" value={waves.windWaveHeight == null ? "NO DATA" : `${waves.windWaveHeight.toFixed(1)} m`} />
+                <Stat label="Sea temp" value={waves.sst == null ? "NO DATA" : `${waves.sst.toFixed(1)}°C`} />
+                <Stat label="Swell period" value={waves.swellPeriod == null ? "NO DATA" : `${waves.swellPeriod.toFixed(1)}s`} />
               </div>
             </div>
           )}
@@ -1070,6 +1249,21 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+          {isOnline && mode === "ground" && alertsUnavailable && (
+            <div className="mt-3 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-muted-foreground">
+              IMD alerts could not be loaded. Check current official advisories.
+            </div>
+          )}
+          {isOnline && mode === "marine" && cyclonesUnavailable && (
+            <div className="mt-3 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-muted-foreground">
+              Cyclone advisories could not be loaded. Check current official advisories.
+            </div>
+          )}
+          {!isOnline && (mode === "ground" || mode === "marine") && (
+            <div className="mt-3 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-muted-foreground">
+              {mode === "ground" ? "IMD alerts are unavailable offline." : "Cyclone advisories are unavailable offline."} Check current official advisories.
             </div>
           )}
         </aside>
@@ -1108,6 +1302,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 userLocation={userLoc}
                 selected={selected}
                 onSelect={(p, pixelEvent) => {
+                  setRouteMenu(null);
                   if (inFlightDirectToPick && livePos) {
                     activateDirectToRoute(p);
                     return;
@@ -1147,8 +1342,19 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 activeOverlays={overlays}
                 onRainViewerReady={setRvReady}
                 routeWaypoints={mode === "aviation" ? fp.waypoints : undefined}
-                livePosition={flightMode ? livePos : null}
-                liveHeading={liveHdg}
+                onRouteClick={(i) => {
+                  const r = mapContainerRef.current?.getBoundingClientRect();
+                  setMapClickPopup(null);
+                  setRouteMenu({ kind: "leg", lat: i.lat, lon: i.lon, legIdx: i.legIdx, x: i.clientX - (r?.left ?? 0), y: i.clientY - (r?.top ?? 0) });
+                }}
+                onRouteWaypointClick={(i) => {
+                  const r = mapContainerRef.current?.getBoundingClientRect();
+                  setMapClickPopup(null);
+                  setRouteMenu({ kind: "wp", id: i.id, x: i.clientX - (r?.left ?? 0), y: i.clientY - (r?.top ?? 0) });
+                }}
+                livePosition={flightMode === "sim" ? simPos : flightMode === "actual" ? livePos : null}
+                livePositionMode={flightMode ?? undefined}
+                liveHeading={flightMode === "sim" ? simHdg : liveHdg}
                 proximityTargets={
                   flightMode
                     ? proxAlerts.map((a) => ({ id: a.id, ident: a.ident, lat: a.lat, lon: a.lon, kind: a.kind }))
@@ -1172,12 +1378,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               activeOverlays={overlays}
               onToggleOverlay={toggleOverlay}
               onClearOverlays={clearOverlays}
-              googleKey={userKeys.googleMapsApiKey ?? ""}
-              owmKey={userKeys.owmApiKey ?? ""}
               maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
-              onSaveKeys={(google, owm, maplibreStyleUrl) =>
-                saveApiKeys({ ...userKeys, googleMapsApiKey: google, owmApiKey: owm, maplibreStyleUrl })
-              }
+              onSaveKeys={(maplibreStyleUrl) => saveApiKeys({ ...userKeys, maplibreStyleUrl })}
               rvRadarReady={rvReady.radar}
               rvSatReady={rvReady.satellite}
               gibsSatellite={userKeys.gibsSatellite}
@@ -1242,14 +1444,15 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   </div>
                   {mode === "ground" && current && (
                     <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
-                      <div>🌡 {Math.round(current.temperature)}°C</div>
+                      <DataBadge source={isOnline ? "Open-Meteo" : "Offline cache"} kind={isOnline ? "MODEL" : "CACHED"} ageMin={isOnline ? undefined : offlineCacheAgeMin} />
+                      <div>🌡 {current.temperature == null ? "NO DATA" : `${Math.round(current.temperature)}°C`}</div>
                       <div>
-                        💨 {current.windSpeed?.toFixed(1)} m/s · {Math.round(current.windDirection)}°
+                        💨 {current.windSpeed == null ? "NO DATA" : `${current.windSpeed.toFixed(1)} m/s`} · {current.windDirection == null ? "NO DATA" : `${Math.round(current.windDirection)}°`}
                       </div>
-                      <div>💧 {Math.round(current.humidity)}%</div>
-                      <div>📊 {Math.round(current.pressure)} hPa</div>
-                      <div>☁ {Math.round(current.cloudCover)}%</div>
-                      <div>👁 {(current.visibility / 1000).toFixed(1)} km</div>
+                      <div>💧 {current.humidity == null ? "NO DATA" : `${Math.round(current.humidity)}%`}</div>
+                      <div>📊 {current.pressure == null ? "NO DATA" : `${Math.round(current.pressure)} hPa`}</div>
+                      <div>☁ {current.cloudCover == null ? "NO DATA" : `${Math.round(current.cloudCover)}%`}</div>
+                      <div>👁 {current.visibility == null ? "NO DATA" : `${(current.visibility / 1000).toFixed(1)} km`}</div>
                     </div>
                   )}
                   {mode === "aviation" && activeWinds?.altitudes && (
@@ -1279,17 +1482,97 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                     <div className="text-[10px] text-muted-foreground italic">Fetching winds at aircraft…</div>
                   )}
                   {mode === "marine" && waves && (
+                    <>
+                    <DataBadge source="Open-Meteo Marine" kind="MODEL" />
                     <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
-                      <div>🌊 {waves.waveHeight?.toFixed(1)} m</div>
-                      <div>↗ {Math.round(waves.waveDirection)}°</div>
-                      <div>⏱ {waves.wavePeriod?.toFixed(1)} s</div>
-                      <div>🌡 {waves.sst?.toFixed(1)}°C</div>
+                      <div>🌊 {waves.waveHeight == null ? "NO DATA" : `${waves.waveHeight.toFixed(1)} m`}</div>
+                      <div>↗ {waves.waveDirection == null ? "NO DATA" : `${Math.round(waves.waveDirection)}°`}</div>
+                      <div>⏱ {waves.wavePeriod == null ? "NO DATA" : `${waves.wavePeriod.toFixed(1)} s`}</div>
+                      <div>🌡 {waves.sst == null ? "NO DATA" : `${waves.sst.toFixed(1)}°C`}</div>
                     </div>
+                    </>
                   )}
                   </div>
                 </DraggablePanel>
               );
             })()}
+
+          {/* ── Route / route-waypoint action menu (aviation) ── */}
+          {mode === "aviation" && routeMenu && (() => {
+            const wps = fp.waypoints;
+            if (routeMenu.kind === "leg") {
+              const a = wps[routeMenu.legIdx];
+              const b = wps[routeMenu.legIdx + 1];
+              if (!a || !b) return null;
+              const leg = fp.legs[routeMenu.legIdx];
+              const deg = Math.floor(Math.abs(routeMenu.lat));
+              const ident = `${deg}${routeMenu.lat >= 0 ? "N" : "S"}${Math.floor(Math.abs(routeMenu.lon))}${routeMenu.lon >= 0 ? "E" : "W"}`;
+              return (
+                <RouteActionsPopup
+                  x={routeMenu.x}
+                  y={routeMenu.y}
+                  title={`Leg ${routeMenu.legIdx + 1}: ${a.ident} \u2192 ${b.ident}`}
+                  subtitle={leg ? `${leg.distanceNm.toFixed(0)} NM` : undefined}
+                  onClose={() => setRouteMenu(null)}
+                  actions={[
+                    {
+                      label: "Insert waypoint here",
+                      tone: "primary",
+                      hint: "Adds a point on this leg, then opens Flight Plan",
+                      onClick: () => {
+                        fp.insertWaypoint(routeMenu.legIdx + 1, { ident, name: `User point ${ident}`, lat: routeMenu.lat, lon: routeMenu.lon, type: "user" });
+                        setRouteMenu(null);
+                        setFpOpen(true);
+                      },
+                    },
+                    { label: "Edit route in Flight Plan", onClick: () => { setRouteMenu(null); setFpOpen(true); } },
+                    {
+                      label: "Direct To here",
+                      hint: "Replaces the route (asks first)",
+                      onClick: () => { setRouteMenu(null); activateDirectToRoute({ lat: routeMenu.lat, lon: routeMenu.lon }); },
+                    },
+                    {
+                      label: "Clear whole route",
+                      tone: "danger",
+                      onClick: () => {
+                        if (window.confirm(`Clear the whole route (${wps.length} waypoints)?`)) {
+                          fp.clearPlan();
+                          setRouteMenu(null);
+                        }
+                      },
+                    },
+                  ]}
+                />
+              );
+            }
+            const idx = wps.findIndex((w) => w.id === routeMenu.id);
+            const w = wps[idx];
+            if (!w) return null;
+            return (
+              <RouteActionsPopup
+                x={routeMenu.x}
+                y={routeMenu.y}
+                title={`#${idx + 1} \u00b7 ${w.ident}`}
+                subtitle={w.name}
+                onClose={() => setRouteMenu(null)}
+                actions={[
+                  { label: "Edit in Flight Plan", tone: "primary", onClick: () => { setRouteMenu(null); setFpOpen(true); } },
+                  ...(idx > 0 ? [{ label: "Move earlier in route", onClick: () => fp.moveWaypoint(w.id, -1) }] : []),
+                  ...(idx < wps.length - 1 ? [{ label: "Move later in route", onClick: () => fp.moveWaypoint(w.id, 1) }] : []),
+                  {
+                    label: "Remove this waypoint",
+                    tone: "danger" as const,
+                    onClick: () => {
+                      if (window.confirm(`Remove ${w.ident} from the route?`)) {
+                        fp.removeWaypoint(w.id);
+                        setRouteMenu(null);
+                      }
+                    },
+                  },
+                ]}
+              />
+            );
+          })()}
 
           {/* ── Map click pin popup (aviation) ── */}
           {mode === "aviation" && mapClickPopup && (
@@ -1365,6 +1648,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               hdg={liveHdg}
               gsKts={liveGs}
               altFt={liveAlt}
+              altitudeIsGpsEllipsoid={flightMode === "actual"}
               winds={liveWinds ?? winds}
               expanded={stripExpanded}
               onToggle={() => setStripExpanded((v) => !v)}
@@ -1376,7 +1660,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
         {/* Right panel — forecast (ground only) */}
         {mode === "ground" && forecast && rightOpen && (
-          <aside className="w-[280px] shrink-0 border-l border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll relative">
+          <aside className="w-[280px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(320px,92vw)] max-[1099px]:shadow-2xl shrink-0 border-l border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll relative">
             <button
               onClick={() => setRightOpen(false)}
               title="Collapse panel"
@@ -1520,14 +1804,14 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               fp={fp}
               aircraftOverride={activeAircraftParams}
               onPosition={(p, h, gs, alt) => {
-                setLivePos(p);
-                setLiveHdg(h);
+                setSimPos(p);
+                setSimHdg(h);
                 setLiveGs(gs);
                 setLiveAlt(alt);
               }}
               onExit={() => {
                 setFlightMode(null);
-                setLivePos(null);
+                setSimPos(null);
                 setLiveGs(0);
                 setHudOpen(false);
                 setLiveWx(null);
@@ -1794,12 +2078,16 @@ function OfflineCacheWidget({
   const [caching, setCaching] = useState(false);
   const [cacheStatus, setCacheStatus] = useState<string | null>(null);
   const [progressMsg, setProgressMsg] = useState("");
+  const cancelCacheRef = useRef(false);
   
   useEffect(() => {
     if (typeof window !== "undefined") {
       const cache = getOfflineCache();
       if (cache) {
-        setCacheStatus(`Route "${cache.routeId}" cached (${Object.keys(cache.stations).length} points)`);
+        const ageMin = Math.max(0, Math.floor((Date.now() - cache.cachedAt) / 60000));
+        const unavailable = Object.values(cache.weatherByCoord).flatMap((item) => item.unavailable ?? []);
+        const missingSummary = unavailable.slice(0, 4).join(", ");
+        setCacheStatus(`Route "${cache.routeId}" cached (${Object.keys(cache.weatherByCoord).length} weather samples; ${ageMin} min old; ${unavailable.length} unavailable${missingSummary ? `: ${missingSummary}` : ""})`);
       } else {
         setCacheStatus(null);
       }
@@ -1807,13 +2095,14 @@ function OfflineCacheWidget({
   }, [caching, open]);
 
   const handleStartCache = async () => {
+    cancelCacheRef.current = false;
     setCaching(true);
     setProgressMsg("Scanning route corridor...");
-    await new Promise(r => setTimeout(r, 600));
 
     try {
       const stationsToCache: Record<string, CachedStation> = {};
       const weatherToCache: Record<string, CachedWeather> = {};
+      const unavailableItems = new Set<string>();
       
       const routeId = fp.waypoints.length > 0 
         ? `${fp.waypoints[0].ident} to ${fp.waypoints[fp.waypoints.length - 1].ident}`
@@ -1825,8 +2114,7 @@ function OfflineCacheWidget({
         stationsToCache[c.name] = {
           name: c.name,
           lat: c.lat,
-          lon: c.lon,
-          elevation: c.temperature
+          lon: c.lon
         };
       });
 
@@ -1837,11 +2125,6 @@ function OfflineCacheWidget({
           lat: a.lat,
           lon: a.lon,
           category: a.category,
-          metar: `${a.icao} ${new Date().getUTCDate()}1200Z 24008KT 9999 NSC 31/22 Q1012 NOSIG`,
-          notams: [
-            `${a.icao}: RUNWAY WIP (WORK IN PROGRESS) NEAR TAXIWAY CHARLIE. TAXI SPEED RESTRICTED TO 10KTS.`,
-            `${a.icao}: BIRD CONCENTRATION IN THE VICINITY OF AIRFIELD.`
-          ]
         };
       });
 
@@ -1850,51 +2133,74 @@ function OfflineCacheWidget({
           name: p.name,
           lat: p.lat,
           lon: p.lon,
-          elevation: p.beaufort,
           city: "port"
         };
       });
 
-      const pointsToFetch = [...fp.waypoints];
-      if (selected && pointsToFetch.length === 0) {
-        pointsToFetch.push({ ident: "SEL", name: "Selected Location", lat: selected.lat, lon: selected.lon });
+      const routePoints = [...fp.waypoints] as Array<Pt & { ident: string; name?: string }>;
+      const pointsToFetch: Array<Pt & { ident: string; name?: string }> = [];
+      if (routePoints.length > 1) {
+        for (let legIndex = 0; legIndex < routePoints.length - 1; legIndex++) {
+          const from = routePoints[legIndex];
+          const to = routePoints[legIndex + 1];
+          const samples = Math.max(1, Math.ceil(haversineNm(from, to) / 12));
+          for (let sample = 0; sample < samples; sample++) {
+            const point = pointAlongRoute(from, to, sample / samples);
+            pointsToFetch.push({ ...point, ident: `${from.ident}-${to.ident}`, name: "Route corridor" });
+          }
+        }
+        pointsToFetch.push(routePoints[routePoints.length - 1]);
+      } else if (routePoints.length === 1) {
+        pointsToFetch.push(routePoints[0]);
+      } else if (selected) {
+        pointsToFetch.push({ ...selected, ident: "SEL", name: "Selected Location" });
       }
 
       for (let i = 0; i < pointsToFetch.length; i++) {
+        if (cancelCacheRef.current) {
+          toast.info("Cache creation cancelled. The previous cache was kept.");
+          return;
+        }
         const pt = pointsToFetch[i];
         setProgressMsg(`Caching weather for ${pt.ident}...`);
-        await new Promise(r => setTimeout(r, 400));
         
         const lat = pt.lat;
         const lon = pt.lon;
         const coordKey = getCoordKey(lat, lon);
 
-        let currentW: any = null;
-        let forecastW: any = null;
-        let aqiW: any = null;
-        let windsW: any = null;
-        let ceilingW: any = null;
-        let wavesW: any = null;
-
-        try {
-          currentW = await fetchGroundCurrent({ data: { lat, lon } });
-          forecastW = await fetchGroundForecast({ data: { lat, lon } });
-          aqiW = await fetchAqi({ data: { lat, lon, userKeys } });
-          windsW = await fetchWinds({ data: { lat, lon } });
-          ceilingW = await fetchCeiling({ data: { lat, lon } });
-          wavesW = await fetchWaves({ data: { lat, lon } });
-        } catch (e) {
-          console.error("Fetch failed during caching", e);
-        }
+        const labels = ["current", "forecast", "air quality", "winds", "ceiling", "aviation forecast", "waves"];
+        const settled = await Promise.allSettled([
+          withCacheTimeout(fetchGroundCurrent({ data: { lat, lon } })),
+          withCacheTimeout(fetchGroundForecast({ data: { lat, lon } })),
+          withCacheTimeout(fetchAqi({ data: { lat, lon, userKeys } })),
+          withCacheTimeout(fetchWinds({ data: { lat, lon } })),
+          withCacheTimeout(fetchCeiling({ data: { lat, lon } })),
+          withCacheTimeout(fetchAvForecast({ data: { lat, lon } })),
+          withCacheTimeout(fetchWaves({ data: { lat, lon } })),
+        ]);
+        const values = settled.map((result, index) => {
+          if (result.status === "rejected" || !hasCachedValue(result.value)) {
+            unavailableItems.add(`${pt.ident}: ${labels[index]}`);
+            return null;
+          }
+          return result.value;
+        });
 
         weatherToCache[coordKey] = {
-          current: currentW,
-          forecast: forecastW,
-          aqi: aqiW,
-          winds: windsW,
-          ceiling: ceilingW,
-          waves: wavesW
+          current: values[0],
+          forecast: values[1],
+          aqi: values[2],
+          winds: values[3],
+          ceiling: values[4],
+          avForecast: values[5],
+          waves: values[6],
+          unavailable: labels.filter((_, index) => values[index] == null),
         };
+      }
+
+      if (cancelCacheRef.current) {
+        toast.info("Cache creation cancelled. The previous cache was kept.");
+        return;
       }
 
       const cachePayload: OfflineRouteCache = {
@@ -1906,9 +2212,12 @@ function OfflineCacheWidget({
         cachedAt: Date.now()
       };
 
-      saveRouteOfflineCache(cachePayload);
-      setCacheStatus(`Route "${routeId}" cached (${Object.keys(stationsToCache).length} points)`);
-      toast.success("📥 Route cache successfully saved! You are ready for offline operations.");
+      if (!saveRouteOfflineCache(cachePayload)) throw new Error("Could not save the cache to device storage");
+      const missingSummary = [...unavailableItems].slice(0, 4).join(", ");
+      const status = `Route "${routeId}" cached (${Object.keys(weatherToCache).length} corridor samples at 12 NM spacing; ${unavailableItems.size} unavailable readings${missingSummary ? `: ${missingSummary}` : ""})`;
+      setCacheStatus(status);
+      if (unavailableItems.size) toast.warning(`Cache saved with ${unavailableItems.size} unavailable readings. Review the cache before relying on it offline.`);
+      else toast.success("Route cache saved. Verify coverage and freshness before relying on it offline.");
     } catch (err: any) {
       toast.error(`Caching failed: ${err.message}`);
     } finally {
@@ -1955,12 +2264,12 @@ function OfflineCacheWidget({
               <div className="space-y-3">
                 {cacheStatus ? (
                   <div className="bg-emerald-500/10 border border-emerald-500/30 rounded p-2.5 text-xs text-emerald-400 space-y-1 font-display">
-                    <div className="font-semibold">✓ Cached data active</div>
+                    <div className="font-semibold">Cached data available for review</div>
                     <div className="text-[11px] text-muted-foreground leading-tight">{cacheStatus}</div>
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground leading-relaxed font-display">
-                    Cache the current route maps, alternate airfields/ports, and local weather forecasts. If you lose internet, the system will seamlessly transition to offline mode and serve this telemetry.
+                    Cache current weather data for route waypoints. Missing feeds remain unavailable; verify cache age and coverage before flight.
                   </p>
                 )}
 
@@ -1977,17 +2286,20 @@ function OfflineCacheWidget({
                   </div>
                   <div className="flex items-center justify-between text-[11px] border-b border-border/20 pb-1">
                     <span className="text-muted-foreground">Pre-fetch Scope:</span>
-                    <span className="font-semibold text-foreground">Corridor Weather, NOTAMs, METARs</span>
+                    <span className="font-semibold text-foreground">Weather at listed points</span>
                   </div>
                 </div>
 
                 <div className="flex gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setOpen(false)}
+                    onClick={() => {
+                      if (caching) cancelCacheRef.current = true;
+                      else setOpen(false);
+                    }}
                     className="flex-1 h-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground text-xs font-semibold cursor-pointer font-display"
                   >
-                    Close
+                    {caching ? "Cancel after current requests" : "Close"}
                   </button>
                   
                   {cacheStatus && (

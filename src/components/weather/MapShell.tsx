@@ -2,9 +2,9 @@
 import { useEffect, useState, useRef } from "react";
 import L from "leaflet";
 import { MapContainer, TileLayer, Marker, CircleMarker, Popup, Tooltip, useMapEvents, Polyline } from "react-leaflet";
-import { useServerFn } from "@tanstack/react-start";
+import { useServerFn } from "@/lib/clientFn";
 import { getMetar } from "@/lib/weather/aviation.functions";
-import { AlertTriangle, Info, Calendar, Navigation, Compass } from "lucide-react";
+import { Info, Navigation, Compass } from "lucide-react";
 import { MapLibreTileLayer } from "./MapLibreTileLayer";
 import { getOfflineCache } from "@/lib/offline/routeCache";
 import {
@@ -18,7 +18,6 @@ import {
   INDIA_BOUNDS,
   INDIA_CITIES,
   AVIATION_STATIONS,
-  COASTAL_POINTS,
   INDIA_WAYPOINTS,
   INDIA_HELIPADS,
 } from "@/lib/weather/config";
@@ -42,9 +41,9 @@ interface Props {
   userLocation: { lat: number; lon: number } | null;
   selected: { lat: number; lon: number } | null;
   onSelect: (p: { lat: number; lon: number }, pixelEvent?: { clientX: number; clientY: number }) => void;
-  cityData?: Array<{ name: string; lat: number; lon: number; temperature: number; windSpeed: number; weatherCode?: number }>;
+  cityData?: Array<{ name: string; lat: number; lon: number; temperature: number | null; windSpeed: number | null; weatherCode?: number | null }>;
   airportData?: Array<{ icao: string; name: string; lat: number; lon: number; category: string }>;
-  portData?: Array<{ name: string; lat: number; lon: number; beaufort: number; beaufortLabel: string }>;
+  portData?: Array<{ name: string; lat: number; lon: number; beaufort: number | null; beaufortLabel: string }>;
   mapStyleId?: string;
   googleMapsApiKey?: string;
   maplibreStyleUrl?: string;
@@ -52,7 +51,10 @@ interface Props {
   activeOverlays?: ActiveOverlays;
   onRainViewerReady?: (ready: { radar: boolean; satellite: boolean }) => void;
   routeWaypoints?: Array<{ id: string; ident: string; name: string; lat: number; lon: number }>;
+  onRouteClick?: (info: { lat: number; lon: number; legIdx: number; clientX: number; clientY: number }) => void;
+  onRouteWaypointClick?: (info: { id: string; clientX: number; clientY: number }) => void;
   livePosition?: { lat: number; lon: number } | null;
+  livePositionMode?: "sim" | "actual";
   liveHeading?: number;
   proximityTargets?: Array<{ id: string; ident: string; lat: number; lon: number; kind: string }>;
   onPoiClick?: (id: string) => void;
@@ -112,58 +114,6 @@ if (typeof window !== "undefined") {
     popupAnchor: [0, -32],
   });
 }
-function getIcaoHash(icao: string): number {
-  let hash = 0;
-  for (let i = 0; i < icao.length; i++) {
-    hash = (hash << 5) - hash + icao.charCodeAt(i);
-  }
-  return Math.abs(hash);
-}
-
-function generateMockNotams(icao: string, name: string): string[] {
-  const hash = getIcaoHash(icao);
-  
-  const pool = [
-    "RUNWAY WIP (WORK IN PROGRESS) NEAR TAXIWAY CHARLIE. TAXI SPEED RESTRICTED TO 10KTS.",
-    "BIRD CONCENTRATION IN THE VICINITY OF AIRFIELD. INCREASED FLOCK ACTIVITY REPORTED IN RUNWAY CORRIDORS.",
-    "AIRPORT OBSTACLE (MOBILE CRANE) 1.8NM NE OF FIELD. HEIGHT 142FT AGL. NIGHT MARKED.",
-    "NAVIGATION AID (VOR/DME) 'IBB' 115.30 MHZ OPERATING IN STANDBY MODE DUE TO ANCILLARY APU MAINTENANCE.",
-    "RUNWAY APPROACH LIGHTING SYSTEM (ALS) OUT OF SERVICE DUE TO TRANSISTOR ANCILLARY UPGRADES.",
-    "TAXIWAY FOXTROT WIDTH REDUCED TO 15 METERS. WIDEBODY AIRCRAFT EXERCISE TRANSIT CAUTION.",
-    "GPS AND GNSS SATELLITE NAVIGATION ADVISORY: EXPECT MINOR SIGNAL DEGRADATION DUE TO SOLAR IONOSPHERIC ACTIVITY.",
-    "FUEL REFUELING DELAYS OF UP TO 30 MINUTES EXPECTED DUE TO HYDRANT PUMP VALVE MAINTENANCE.",
-    "CAT-II ILS RWY 28 LOCALIZER CALIBRATION IN PROGRESS. EXPECT MINOR INTERCEPTER VECTORING DELAYS.",
-    "DISPLACED THRESHOLD RUNWAY 27 BY 150 METERS DUE TO RUNWAY SURFACE RECONSTRUCTION WORKS.",
-    "WIND SHEAR ADVISORY: SPEED FLUCTUATIONS AND ROTATING VORTICES DETECTED ON APPROACH TO RUNWAY 09.",
-    "OBSTACLE (RADIO TOWER) 2.4NM WEST OF AERODROME. OBSTACLE ELEVATION 320FT AMSL. RED NIGHT FLASHING LIGHT OPERATIVE."
-  ];
-
-  // Pick 2 completely unique NOTAMs based on the station's ICAO hash
-  const idx1 = hash % pool.length;
-  const idx2 = (hash + 3) % pool.length;
-  
-  return [
-    `${icao}: ${pool[idx1]}`,
-    `${icao}: ${pool[idx2]}`
-  ];
-}
-
-function generateMockWarnings(category: string, metarObs: any): string[] {
-  const warnings: string[] = [];
-
-  if (metarObs?.windSpeed && metarObs.windSpeed > 15) {
-    warnings.push(`STRONG WIND WARNING: Surface wind is ${Math.round(metarObs.windSpeed)}kt from ${Math.round(metarObs.windDirection)}°. Expect low-level wind shear on final.`);
-  } else if (category === "IFR" || category === "LIFR") {
-    warnings.push("IFR CONDITIONS ADVISORY: Ceiling/visibility below VFR minima. Instrument flight rules strictly in force.");
-  }
-
-  if (metarObs?.weatherCode && metarObs.weatherCode >= 95) {
-    warnings.push("SEVERE CONVECTIVE WARNING: Convective cells / heavy thunderstorms active in terminal control area. Wind shear alert active.");
-  }
-
-  return warnings;
-}
-
 function AirportMarker({
   a,
   refData,
@@ -179,8 +129,6 @@ function AirportMarker({
 }) {
   const [hovered, setHovered] = useState(false);
   const [metar, setMetar] = useState<string | null>(null);
-  const [notams, setNotams] = useState<string[]>([]);
-  const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
   const fetchMetar = useServerFn(getMetar);
@@ -196,8 +144,6 @@ function AirportMarker({
         const cachedStation = cache?.stations[a.icao];
         if (cachedStation) {
           setMetar(cachedStation.metar ?? "Cached METAR: Offline");
-          setNotams(cachedStation.notams ?? ["Offline: No cached NOTAMs"]);
-          setWarnings(cachedStation.warnings ?? ["Offline Mode"]);
           setLoading(false);
           return;
         }
@@ -208,17 +154,10 @@ function AirportMarker({
         if (!active) return;
         setMetar(metarData?.raw ?? "No METAR reported");
 
-        const notamList = generateMockNotams(a.icao, refData?.name || a.icao);
-        const warningList = generateMockWarnings(a.category, metarData?.observation);
-
-        setNotams(notamList);
-        setWarnings(warningList);
       } catch (e) {
         console.error("Error loading dblclick data", e);
         if (active) {
           setMetar("METAR temporarily unavailable");
-          setNotams(generateMockNotams(a.icao, refData?.name || a.icao));
-          setWarnings(["API Error: Unable to fetch live meteorological observations."]);
         }
       } finally {
         if (active) setLoading(false);
@@ -232,7 +171,7 @@ function AirportMarker({
     };
   }, [hovered, a.icao, a.category, refData?.name]);
 
-  const catColor = CATEGORY_COLORS[a.category] ?? "#22c55e";
+  const catColor = CATEGORY_COLORS[a.category] ?? "#64748b";
 
   return (
     <CircleMarker
@@ -331,20 +270,6 @@ function AirportMarker({
             )}
           </div>
 
-          {/* Active Warnings Section */}
-          {warnings.length > 0 && (
-            <div className="space-y-1 bg-severe/10 border border-severe/30 p-2 rounded-lg text-[10px] text-severe font-medium flex items-start gap-1.5">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-severe mt-0.5" />
-              <div className="flex-1 space-y-0.5">
-                <div className="uppercase text-[9px] tracking-wider font-semibold">Active Warnings</div>
-                {warnings.map((w, idx) => (
-                  <div key={idx} className="text-foreground/90 leading-tight">
-                    {w}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* METAR Section */}
           <div className="space-y-1 bg-black/40 p-2 rounded-lg border border-border/40">
@@ -363,7 +288,7 @@ function AirportMarker({
                 <span>
                   💨 Wind:{" "}
                   <b className="text-foreground">
-                    {Math.round(a.windSpeed)}kt @ {Math.round(a.windDirection ?? 0)}°
+                    {Math.round(a.windSpeed)}kt @ {a.windDirection == null ? "NO DATA" : `${Math.round(a.windDirection)}°`}
                   </b>
                 </span>
                 <span>·</span>
@@ -385,25 +310,9 @@ function AirportMarker({
             )}
           </div>
 
-          {/* NOTAMs Section */}
-          {notams.length > 0 && (
-            <div className="space-y-1 bg-warning/5 border border-warning/20 p-2 rounded-lg">
-              <div className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-warning font-semibold">
-                <Calendar className="h-3 w-3 text-warning" />
-                Active NOTAMs ({notams.length})
-              </div>
-              <div className="space-y-1 max-h-[80px] overflow-y-auto panel-scroll pr-1">
-                {notams.map((notam, idx) => (
-                  <div
-                    key={idx}
-                    className="text-[9.5px] leading-tight text-foreground/80 font-mono pl-1.5 border-l-2 border-warning/40 py-0.5 hover:text-foreground transition-colors"
-                  >
-                    {notam}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <div className="rounded-lg border border-warning/20 bg-warning/5 p-2 text-[10px] text-muted-foreground">
+            NOTAMs are not available here. Check AIS India and the official briefing before flight.
+          </div>
           {onSelectAirport && (
             <button
               onClick={(e) => {
@@ -466,7 +375,10 @@ export default function MapShell({
   activeOverlays = {},
   onRainViewerReady,
   routeWaypoints,
+  onRouteClick,
+  onRouteWaypointClick,
   livePosition,
+  livePositionMode,
   liveHeading,
   proximityTargets,
   onPoiClick,
@@ -563,9 +475,6 @@ export default function MapShell({
   const irOpacity = satelliteOpacity?.ir ?? 0.6;
   const wvOpacity = satelliteOpacity?.wv ?? 0.4;
 
-
-  const owm = (layer: string) =>
-    `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${encodeURIComponent(owmApiKey ?? "")}`;
 
   const [rvRadarPath, setRvRadarPath] = useState<string | null>(null);
   const [rvSatPath, setRvSatPath] = useState<string | null>(null);
@@ -681,7 +590,7 @@ export default function MapShell({
               zIndex={411}
               maxNativeZoom={9}
               maxZoom={12}
-              className={activeOverlays["gibs-highlight"] ? "gibs-hazardous-clouds" : "gibs-remove-black"}
+              className="gibs-remove-black"
               subdomains={["a", "b", "c"]}
               attribution="&copy; NASA EOSDIS GIBS"
             />
@@ -693,7 +602,7 @@ export default function MapShell({
               zIndex={412}
               maxNativeZoom={9}
               maxZoom={12}
-              className={activeOverlays["gibs-highlight"] ? "gibs-hazardous-clouds" : "gibs-remove-black"}
+              className="gibs-remove-black"
               subdomains={["a", "b", "c"]}
               attribution="&copy; NASA EOSDIS GIBS"
             />
@@ -727,41 +636,19 @@ export default function MapShell({
         )}
 
 
-        {owmApiKey && activeOverlays.wind && (
-          <TileLayer url={owm("wind_new")} opacity={0.6} zIndex={402} attribution="&copy; OpenWeatherMap" />
-        )}
-        {owmApiKey && activeOverlays.temp && (
-          <TileLayer url={owm("temp_new")} opacity={0.6} zIndex={403} attribution="&copy; OpenWeatherMap" />
-        )}
-        {owmApiKey && activeOverlays.clouds && (
-          <TileLayer url={owm("clouds_new")} opacity={0.6} zIndex={404} attribution="&copy; OpenWeatherMap" />
-        )}
-        {owmApiKey && activeOverlays.precip && (
-          <TileLayer url={owm("precipitation_new")} opacity={0.7} zIndex={405} attribution="&copy; OpenWeatherMap" />
-        )}
-        {owmApiKey && activeOverlays.pressure && (
-          <TileLayer url={owm("pressure_new")} opacity={0.5} zIndex={406} attribution="&copy; OpenWeatherMap" />
-        )}
-        {owmApiKey && activeOverlays.humidity && (
-          <TileLayer url={owm("humidity_new")} opacity={0.55} zIndex={407} attribution="&copy; OpenWeatherMap" />
-        )}
-        {owmApiKey && activeOverlays.snow && (
-          <TileLayer url={owm("snow")} opacity={0.6} zIndex={408} attribution="&copy; OpenWeatherMap" />
-        )}
-
         <ClickHandler onSelect={onSelect} />
 
         {mode === "ground" &&
           cityData?.map((c) => {
-            const temp = Math.round(c.temperature ?? 25);
-            const color = interpolateColor(temp, SCALES.temperature);
-            const emoji = getWeatherEmoji(c.weatherCode ?? 0);
+            const temp = c.temperature == null ? null : Math.round(c.temperature);
+            const color = temp == null ? "#94a3b8" : interpolateColor(temp, SCALES.temperature);
+            const emoji = c.weatherCode == null ? "" : getWeatherEmoji(c.weatherCode);
             
             const icon = L.divIcon({
               html: `
                 <div class="flex items-center gap-1.5 bg-slate-950/95 backdrop-blur-sm border rounded-full px-2.5 py-1 shadow-lg hover:scale-110 transition-transform cursor-pointer border-cyan-500/30" style="border-color: ${color}aa">
                   <span class="text-xs shrink-0">${emoji}</span>
-                  <span class="text-[10.5px] font-bold font-num shrink-0" style="color: ${color}">${temp}°</span>
+                  <span class="text-[10.5px] font-bold font-num shrink-0" style="color: ${color}">${temp == null ? "NO DATA" : temp + "°"}</span>
                   <span class="text-[9.5px] font-medium text-slate-200 max-w-[55px] truncate shrink-0">${c.name}</span>
                 </div>
               `,
@@ -781,8 +668,8 @@ export default function MapShell({
                   <div className="font-display text-sm">
                     <div className="font-semibold mb-1">{c.name}</div>
                     <div className="font-num text-xs text-muted-foreground space-y-0.5">
-                      <div>🌡️ Temperature: <span className="font-semibold text-foreground font-num">${temp}°C</span></div>
-                      <div>💨 Wind: <span className="font-semibold text-foreground font-num">${c.windSpeed?.toFixed(1)} m/s</span></div>
+                      <div>🌡️ Temperature: <span className="font-semibold text-foreground font-num">{temp == null ? "NO DATA" : `${temp}°C`}</span></div>
+                      <div>💨 Wind: <span className="font-semibold text-foreground font-num">{c.windSpeed == null ? "NO DATA" : `${c.windSpeed.toFixed(1)} m/s`}</span></div>
                     </div>
                   </div>
                 </Popup>
@@ -791,7 +678,7 @@ export default function MapShell({
           })}
 
         {mode === "aviation" &&
-          (airportData ?? AVIATION_STATIONS.map((a) => ({ ...a, category: "VFR" }))).map((a: any) => {
+          (airportData ?? AVIATION_STATIONS.map((a) => ({ ...a, category: null }))).map((a: any) => {
             const ref = AVIATION_STATIONS.find((s) => s.icao === a.icao);
             return (
               <AirportMarker
@@ -865,14 +752,14 @@ export default function MapShell({
           ))}
 
         {mode === "marine" &&
-          (portData ?? COASTAL_POINTS.map((p) => ({ ...p, beaufort: 0, beaufortLabel: "Calm" }))).map((p) => (
+          (portData ?? []).map((p) => (
             <CircleMarker
               key={p.name}
               center={[p.lat, p.lon]}
               radius={9}
               pathOptions={{
-                color: BEAUFORT_COLORS[p.beaufort] ?? "#22c55e",
-                fillColor: BEAUFORT_COLORS[p.beaufort] ?? "#22c55e",
+                color: p.beaufort == null ? "#64748b" : BEAUFORT_COLORS[p.beaufort] ?? "#64748b",
+                fillColor: p.beaufort == null ? "#64748b" : BEAUFORT_COLORS[p.beaufort] ?? "#64748b",
                 fillOpacity: 0.9,
                 weight: 2,
               }}
@@ -882,7 +769,7 @@ export default function MapShell({
                 <div className="font-display text-sm">
                   <div className="font-semibold">{p.name}</div>
                   <div className="font-num mt-1">
-                    Force {p.beaufort} · {p.beaufortLabel}
+                    {p.beaufort == null ? "NO DATA" : `Force ${p.beaufort} · ${p.beaufortLabel}`}
                   </div>
                 </div>
               </Popup>
@@ -915,6 +802,9 @@ export default function MapShell({
             currentPosition={livePosition ?? null}
             headingDeg={liveHeading ?? 0}
             proximityTargets={proximityTargets}
+            positionMode={livePositionMode}
+            onRouteClick={onRouteClick}
+            onWaypointClick={onRouteWaypointClick}
           />
         )}
       </MapContainer>

@@ -203,6 +203,25 @@
   filter: url(#gibs-remove-black-filter);
 }
 
+/* UX-03/05/07 (partial): on touch screens, side panels sit above the map and their controls get bigger tap targets.
+   Scoped to panel asides so Leaflet map controls are not changed. */
+@media (pointer: coarse) {
+  aside button,
+  aside select,
+  aside [role="button"] {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  aside input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+    min-height: 40px;
+    font-size: 14px;
+  }
+  /* map popups/controls must stay tappable and not be covered by invisible overlay boxes */
+  .leaflet-control-container .leaflet-control {
+    pointer-events: auto;
+  }
+}
+
 
 
 

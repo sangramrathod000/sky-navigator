@@ -1,7 +1,7 @@
 /**
  * Cross-browser geolocation with fallbacks.
- * Desktop Windows often fails with enableHighAccuracy + network service errors;
- * we try low-accuracy / cached fixes first, then high-accuracy, then IP approximate.
+ * Navigation requests use fresh high-accuracy GPS fixes. Coarse IP location is
+ * kept as a separately labeled fallback for non-navigation map/weather use.
  */
 
 export interface GeoPosition {
@@ -9,6 +9,8 @@ export interface GeoPosition {
   lon: number;
   accuracyM?: number;
   altitudeM?: number;
+  /** Browser fix time in epoch milliseconds; absent for network approximation. */
+  timestampMs?: number;
   /** true when position came from IP lookup, not device GPS */
   approximate?: boolean;
 }
@@ -30,12 +32,10 @@ export function geolocationErrorMessage(err: GeolocationPositionError): string {
   }
 }
 
-/** Presets ordered for reliability (desktop-first). */
+/** Navigation-safe presets: never accept cached fixes or request coarse accuracy. */
 const GET_PRESETS: PositionOptions[] = [
-  { enableHighAccuracy: false, timeout: 25_000, maximumAge: 600_000 },
-  { enableHighAccuracy: false, timeout: 30_000, maximumAge: 0 },
-  { enableHighAccuracy: true, timeout: 20_000, maximumAge: 120_000 },
-  { enableHighAccuracy: true, timeout: 30_000, maximumAge: 0 },
+  { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
+  { enableHighAccuracy: true, timeout: 30_000, maximumAge: 2_000 },
 ];
 
 function getCurrentPositionOnce(options: PositionOptions): Promise<GeolocationPosition> {
@@ -50,6 +50,7 @@ function positionFromResult(pos: GeolocationPosition): GeoPosition {
     lon: pos.coords.longitude,
     accuracyM: pos.coords.accuracy,
     altitudeM: pos.coords.altitude ?? undefined,
+    timestampMs: pos.timestamp,
     approximate: false,
   };
 }
@@ -114,6 +115,10 @@ export async function getCurrentPositionReliable(
     try {
       const pos = await getCurrentPositionOnce(options);
       if (!Number.isFinite(pos.coords.latitude) || !Number.isFinite(pos.coords.longitude)) {
+        continue;
+      }
+      const ageMs = Date.now() - pos.timestamp;
+      if (!Number.isFinite(pos.timestamp) || ageMs < -1_000 || ageMs > 10_000) {
         continue;
       }
       return positionFromResult(pos);

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApiKeysEditor, type UserApiKeys } from "@/lib/settings/apiKeys";
 import { ArrowLeft, Eye, EyeOff, Check, Trash2, ShieldCheck, KeyRound, Settings as SettingsIcon, Gauge } from "lucide-react";
 import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
@@ -136,15 +136,24 @@ const FIELDS: KeyFieldDef[] = [
 function GibsConfigCard({
   keys,
   update,
+  disabled = false,
 }: {
   keys: UserApiKeys;
   update: (patch: UserApiKeys) => void;
+  disabled?: boolean;
 }) {
   const [sat, setSat] = useState<"terra" | "aqua" | "viirs">(keys.gibsSatellite ?? "terra");
   const [dateMode, setDateMode] = useState<"live" | "custom">(keys.gibsDate ? "custom" : "live");
   const [dateVal, setDateVal] = useState(keys.gibsDate ?? "");
   const [baseUrl, setBaseUrl] = useState(keys.gibsBaseUrl ?? "");
   const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    setSat(keys.gibsSatellite ?? "terra");
+    setDateMode(keys.gibsDate ? "custom" : "live");
+    setDateVal(keys.gibsDate ?? "");
+    setBaseUrl(keys.gibsBaseUrl ?? "");
+  }, [keys.gibsSatellite, keys.gibsDate, keys.gibsBaseUrl]);
 
   const dirty =
     sat !== (keys.gibsSatellite ?? "terra") ||
@@ -251,7 +260,7 @@ function GibsConfigCard({
       <div className="flex items-center gap-2 mt-4">
         <button
           onClick={handleSave}
-          disabled={!dirty}
+          disabled={!dirty || disabled}
           className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition disabled:opacity-40"
         >
           {justSaved ? <Check className="h-3.5 w-3.5" /> : null}
@@ -265,7 +274,7 @@ function GibsConfigCard({
 
 function SettingsPage() {
 
-  const { keys, update, clearOne } = useApiKeysEditor();
+  const { keys, ready, update, clearOne, clearAll } = useApiKeysEditor();
   const { units, updateUnits } = useMeasurementUnits();
   const [hudParams, setHudParams] = useHudParams();
   const [activeTab, setActiveTab] = useState<"units" | "hud" | "api" | "maps">("units");
@@ -578,8 +587,19 @@ function SettingsPage() {
                     🌤️ Weather Data APIs
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Configure private cloud API keys for meteorological warnings, air quality models, and Chicago/Windy style map overlays.
+                    Optional provider keys are used only by supported client-direct HTTPS requests. Credentials stay off application-server URLs.
                   </p>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/40 p-3 text-xs text-muted-foreground">
+                  <span>Android saves keys in app-private Preferences, which is not a hardware-backed secret vault. Browser builds keep keys in memory only. Providers may log requests.</span>
+                  <button
+                    type="button"
+                    onClick={() => { if (ready && window.confirm("Clear all saved provider keys and settings?")) clearAll(); }}
+                    disabled={!ready}
+                    className="shrink-0 rounded border border-destructive/40 px-2.5 py-1.5 text-destructive hover:bg-destructive/10"
+                  >
+                    Clear all keys
+                  </button>
                 </div>
 
                 <div className="space-y-4">
@@ -589,6 +609,7 @@ function SettingsPage() {
                       field={f}
                       value={keys[f.id] ?? ""}
                       pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
+                      disabled={!ready}
                       onSave={(v, pairV) => {
                         const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
                         if (f.pairWith) (patch as any)[f.pairWith] = pairV;
@@ -627,6 +648,7 @@ function SettingsPage() {
                   <select
                     value={keys.aviationProvider ?? "noaa"}
                     onChange={(e) => update({ aviationProvider: e.target.value as any })}
+                    disabled={!ready}
                     className="w-full h-9 rounded-md bg-input border border-border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring font-medium"
                   >
                     <option value="noaa">🇺🇸 NOAA Aviation Weather (Free, Default)</option>
@@ -643,6 +665,7 @@ function SettingsPage() {
                       field={f}
                       value={keys[f.id] ?? ""}
                       pairValue={f.pairWith ? keys[f.pairWith] ?? "" : ""}
+                      disabled={!ready}
                       onSave={(v, pairV) => {
                         const patch: UserApiKeys = { [f.id]: v } as UserApiKeys;
                         if (f.pairWith) (patch as any)[f.pairWith] = pairV;
@@ -657,9 +680,9 @@ function SettingsPage() {
                 </div>
               </section>
 
-              {/* Server data source configuration status */}
+              {/* Client data source configuration status */}
               <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
-                <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-3 font-semibold">Active Server Data Sources</h3>
+                <h3 className="text-xs uppercase tracking-widest text-muted-foreground mb-3 font-semibold">Configured Client Data Sources</h3>
                 <div className="space-y-2">
                   {FIELDS.map((f) => {
                     const active = Boolean(keys[f.id]);
@@ -684,8 +707,7 @@ function SettingsPage() {
               <section className="flex items-start gap-3 rounded-lg border border-border bg-secondary/40 p-4 text-xs text-muted-foreground">
                 <ShieldCheck className="h-4 w-4 mt-0.5 shrink-0 text-primary" />
                 <p>
-                  Your keys are stored only in this browser (localStorage) and are sent per-request to the app's server
-                  functions, which forward them to the respective provider. Keys are never logged or persisted server-side.
+                  Provider calls run directly from this device over HTTPS; this app does not forward credentials through an application server. Android uses app-private Preferences, not encrypted Keystore storage. Browser builds keep credentials in memory only. Providers may log requests.
                 </p>
               </section>
             </div>
@@ -722,7 +744,7 @@ function SettingsPage() {
                       }}
                     />
                   ))}
-                  <GibsConfigCard keys={keys} update={update} />
+                  <GibsConfigCard keys={keys} update={update} disabled={!ready} />
                 </div>
               </section>
             </div>
@@ -739,12 +761,14 @@ function KeyCard({
   pairValue,
   onSave,
   onClear,
+  disabled = false,
 }: {
   field: KeyFieldDef;
   value: string;
   pairValue: string;
   onSave: (v: string, pairV: string) => void;
   onClear: () => void;
+  disabled?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   const [pairDraft, setPairDraft] = useState(pairValue);
@@ -752,6 +776,9 @@ function KeyCard({
   const [justSaved, setJustSaved] = useState(false);
   const active = Boolean(value);
   const dirty = draft !== value || pairDraft !== pairValue;
+
+  useEffect(() => { setDraft(value); }, [value]);
+  useEffect(() => { setPairDraft(pairValue); }, [pairValue]);
 
   return (
     <div className="rounded-lg border border-border bg-card p-4">
@@ -788,6 +815,7 @@ function KeyCard({
           <input
             type={show ? "text" : "password"}
             value={draft}
+            disabled={disabled}
             onChange={(e) => setDraft(e.target.value)}
             placeholder={field.placeholder}
             className="w-full pr-9 h-9 px-3 rounded-md bg-input border border-border text-sm font-num focus:outline-none focus:ring-2 focus:ring-ring"
@@ -811,6 +839,7 @@ function KeyCard({
               type="text"
               value={pairDraft}
               onChange={(e) => setPairDraft(e.target.value)}
+              disabled={disabled}
               placeholder={field.pairPlaceholder}
               className="w-full mt-1 h-9 px-3 rounded-md bg-input border border-border text-sm font-num focus:outline-none focus:ring-2 focus:ring-ring"
             />
@@ -825,7 +854,7 @@ function KeyCard({
             setJustSaved(true);
             setTimeout(() => setJustSaved(false), 1500);
           }}
-          disabled={!dirty}
+          disabled={!dirty || disabled}
           className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition disabled:opacity-40"
         >
           {justSaved ? <Check className="h-3.5 w-3.5" /> : null}
@@ -838,7 +867,8 @@ function KeyCard({
               setDraft("");
               setPairDraft("");
             }}
-            className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-secondary text-muted-foreground hover:text-foreground text-xs"
+            disabled={disabled}
+            className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-secondary text-muted-foreground hover:text-foreground text-xs disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
             Clear
