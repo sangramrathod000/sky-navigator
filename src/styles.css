@@ -156,7 +156,7 @@
 .font-num {
   font-family: var(--font-mono);
   font-feature-settings: "tnum";
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 
 /* Hide scrollbar in panels */
@@ -201,6 +201,27 @@
 /* NASA GIBS Black Pixel Removal Filter */
 .gibs-remove-black {
   filter: url(#gibs-remove-black-filter);
+}
+
+.aircraft-panel-header {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+.aircraft-panel-body {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+.flight-parameter-strip {
+  bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.aircraft-parameters input[type="range"] {
+  min-height: 2.75rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aircraft-parameters *, .flight-parameter-strip * {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 

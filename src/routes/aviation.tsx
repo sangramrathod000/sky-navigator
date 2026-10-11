@@ -8,8 +8,12 @@ function AviationComponent() {
 export const Route = createFileRoute("/aviation")({
   head: () => ({
     meta: [
-      { title: "Aviation Weather — India Weather Intelligence" },
+      { title: "Trilok Aviation — Flight Planning & Weather" },
       { name: "description", content: "VFR/IFR airport status, winds aloft, ceiling, visibility, CAPE, and SIGMETs over Indian airspace." },
+      { property: "og:title", content: "Trilok Aviation — Flight Planning & Weather" },
+      { property: "og:description", content: "Flight planning, aircraft parameters and aviation weather across India." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: AviationComponent,
