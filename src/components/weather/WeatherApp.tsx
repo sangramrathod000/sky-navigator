@@ -1721,7 +1721,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                 mode={mode}
                 userLocation={userLoc}
                 selected={selected}
-                onSelect={(p, pixelEvent) => {
+                onSelect={(p) => {
+                  setRouteMenu(null);
+                  setSelected(p);
+                }}
+                onLongPress={(p, pixelEvent) => {
                   setRouteMenu(null);
                   if (inFlightDirectToPick && livePos) {
                     activateDirectToRoute(p);
@@ -1752,6 +1756,14 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                     }
                   }
                 }}
+                onMapClick={() => {
+                  setRouteMenu(null);
+                  if (inFlightDirectToPick || inFlightMarkPick || fpPickMode) {
+                    return;
+                  }
+                  setMapClickPopup(null);
+                }}
+                isPickingMode={!!(inFlightDirectToPick || inFlightMarkPick || fpPickMode)}
                 cityData={cities}
                 airportData={airports}
                 portData={ports}

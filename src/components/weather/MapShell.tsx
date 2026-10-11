@@ -77,6 +77,9 @@ interface Props {
   userLocation: { lat: number; lon: number } | null;
   selected: { lat: number; lon: number } | null;
   onSelect: (p: { lat: number; lon: number }, pixelEvent?: { clientX: number; clientY: number }) => void;
+  onLongPress?: (p: { lat: number; lon: number }, pixelEvent: { clientX: number; clientY: number }) => void;
+  onMapClick?: () => void;
+  isPickingMode?: boolean;
   cityData?: Array<{ name: string; lat: number; lon: number; temperature: number | null; windSpeed: number | null; weatherCode?: number | null }>;
   airportData?: Array<{ icao: string; name: string; lat: number; lon: number; category: string }>;
   portData?: Array<{ name: string; lat: number; lon: number; beaufort: number | null; beaufortLabel: string }>;
@@ -191,20 +194,175 @@ function formatDMS(value: number, isLat: boolean): string {
 
 function ClickHandler({
   onSelect,
+  onLongPress,
+  onMapClick,
+  isPickingMode,
   drawingMode,
 }: {
   onSelect: (p: { lat: number; lon: number }, pixelEvent?: { clientX: number; clientY: number }) => void;
+  onLongPress?: (p: { lat: number; lon: number }, pixelEvent: { clientX: number; clientY: number }) => void;
+  onMapClick?: () => void;
+  isPickingMode?: boolean;
   drawingMode: "freehand" | "polygon" | "circle" | "triangle" | null;
 }) {
+  const map = useMap();
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startPosRef = useRef<{ x: number; y: number } | null>(null);
+  const didLongPressRef = useRef(false);
+
+  const clearTimer = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const triggerLongPress = (latlng: L.LatLng, clientX: number, clientY: number) => {
+    if (drawingMode) return;
+    if (didLongPressRef.current) return;
+    didLongPressRef.current = true;
+
+    // Ponytail: native haptic pulse for touch/mobile feedback
+    if (typeof navigator !== "undefined" && navigator.vibrate) {
+      try {
+        navigator.vibrate(40);
+      } catch {
+        // ignore if vibrations blocked
+      }
+    }
+
+    if (onLongPress) {
+      onLongPress({ lat: latlng.lat, lon: latlng.lng }, { clientX, clientY });
+    } else {
+      onSelect({ lat: latlng.lat, lon: latlng.lng }, { clientX, clientY });
+    }
+
+    setTimeout(() => {
+      didLongPressRef.current = false;
+    }, 450);
+  };
+
   useMapEvents({
-    click(e) {
+    contextmenu(e) {
       if (drawingMode) return;
-      onSelect(
-        { lat: e.latlng.lat, lon: e.latlng.lng },
-        { clientX: e.originalEvent.clientX, clientY: e.originalEvent.clientY },
-      );
+      e.originalEvent?.preventDefault?.();
+      clearTimer();
+      triggerLongPress(e.latlng, e.originalEvent.clientX, e.originalEvent.clientY);
+    },
+    dragstart() {
+      clearTimer();
+    },
+    movestart() {
+      clearTimer();
+    },
+    click(e) {
+      clearTimer();
+      if (drawingMode) return;
+      if (didLongPressRef.current) return;
+
+      if (isPickingMode) {
+        if (onLongPress) {
+          onLongPress(
+            { lat: e.latlng.lat, lon: e.latlng.lng },
+            { clientX: e.originalEvent.clientX, clientY: e.originalEvent.clientY },
+          );
+        } else {
+          onSelect(
+            { lat: e.latlng.lat, lon: e.latlng.lng },
+            { clientX: e.originalEvent.clientX, clientY: e.originalEvent.clientY },
+          );
+        }
+      } else {
+        onMapClick?.();
+      }
     },
   });
+
+  useEffect(() => {
+    const container = map.getContainer();
+
+    const onStart = (clientX: number, clientY: number, target: EventTarget | null) => {
+      if (drawingMode) return;
+      if ((target as HTMLElement)?.closest?.(".leaflet-control, button, input, a, [data-panel], [data-map-popup]")) {
+        return;
+      }
+      clearTimer();
+      startPosRef.current = { x: clientX, y: clientY };
+
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        const rect = container.getBoundingClientRect();
+        const pt = L.point(clientX - rect.left, clientY - rect.top);
+        const latlng = map.containerPointToLatLng(pt);
+        triggerLongPress(latlng, clientX, clientY);
+      }, 500);
+    };
+
+    const onMove = (clientX: number, clientY: number) => {
+      if (!timerRef.current || !startPosRef.current) return;
+      const dist = Math.hypot(clientX - startPosRef.current.x, clientY - startPosRef.current.y);
+      if (dist > 12) {
+        clearTimer();
+      }
+    };
+
+    const onEnd = () => {
+      clearTimer();
+    };
+
+    // Touch events for Android & mobile tablets
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        onStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
+      } else {
+        clearTimer();
+      }
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        onMove(e.touches[0].clientX, e.touches[0].clientY);
+      } else {
+        clearTimer();
+      }
+    };
+    const handleTouchEnd = () => onEnd();
+
+    // Mouse / Pointer events for desktop
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return; // Handled by TouchEvent
+      if (e.button !== 0) return;
+      onStart(e.clientX, e.clientY, e.target);
+    };
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      onMove(e.clientX, e.clientY);
+    };
+    const handlePointerEnd = () => onEnd();
+
+    container.addEventListener("touchstart", handleTouchStart, { passive: true });
+    container.addEventListener("touchmove", handleTouchMove, { passive: true });
+    container.addEventListener("touchend", handleTouchEnd, { passive: true });
+    container.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+
+    container.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
+
+    return () => {
+      clearTimer();
+      container.removeEventListener("touchstart", handleTouchStart);
+      container.removeEventListener("touchmove", handleTouchMove);
+      container.removeEventListener("touchend", handleTouchEnd);
+      container.removeEventListener("touchcancel", handleTouchEnd);
+
+      container.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
+    };
+  }, [map, drawingMode, onLongPress, onSelect]);
+
   return null;
 }
 
@@ -946,6 +1104,9 @@ export default function MapShell({
   userLocation,
   selected,
   onSelect,
+  onLongPress,
+  onMapClick,
+  isPickingMode,
   cityData,
   airportData,
   portData,
@@ -1435,7 +1596,13 @@ export default function MapShell({
           <TileLayer url={owm("snow")} opacity={0.6} zIndex={408} attribution="&copy; OpenWeatherMap" />
         )}
 
-        <ClickHandler onSelect={onSelect} drawingMode={drawingMode} />
+        <ClickHandler
+          onSelect={onSelect}
+          onLongPress={onLongPress}
+          onMapClick={onMapClick}
+          isPickingMode={isPickingMode}
+          drawingMode={drawingMode}
+        />
         <MapController selected={selected} />
         <MapViewWatcher />
         {mode === "aviation" && (
