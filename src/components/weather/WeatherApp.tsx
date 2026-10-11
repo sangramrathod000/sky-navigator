@@ -221,7 +221,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [placeName, setPlaceName] = useState<string>("India");
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
-  const [headerOpen, setHeaderOpen] = useState(false);
+  const [headerOpen, setHeaderOpen] = useState(true);
   const [modeDropdownOpen, setModeDropdownOpen] = useState(false);
 
   // Flight planning state
@@ -391,12 +391,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [windsPanelWidth, setWindsPanelWidth] = useState(260);
   const [windsPanelHeight, setWindsPanelHeight] = useState(180);
   const [layersPanelHeight, setLayersPanelHeight] = useState(300);
-  // Vertical stack layout for bottom-left map controls (winds above, layers below)
-  const baseBottom = stripOffset + 40;
+  // Independent positioning: Layers at bottom-left, Point Info/Winds at top-left
+  const baseBottom = stripOffset + 12;
   const layersBtnBottom = baseBottom;
   const layersPanelOpen = !layersCollapsed;
-  const windsBtnBottom = baseBottom + 48 + (layersPanelOpen ? layersPanelHeight + 12 : 0);
-  const windsPanelBottom = windsBtnBottom + 36 + 12;
+  const windsTop = leftOpen ? 12 : 56;
+  const windsLeft = leftOpen ? 336 : 12;
   const isMobile = useIsMobile();
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [liveWinds, setLiveWinds] = useState<any>(null);
@@ -1431,7 +1431,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       <main className="flex-1 flex relative min-h-0">
         {/* Left sidebar */}
         <aside
-          className={`${leftOpen ? "w-[320px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(340px,92vw)] max-[1099px]:shadow-2xl" : "hidden"} shrink-0 border-r border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll text-base font-serif font-thin text-slate-400 bg-slate-600 relative`}
+          className={`${leftOpen ? "w-[320px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(340px,92vw)] max-[1099px]:shadow-2xl" : "hidden"} shrink-0 border-r border-border bg-panel/95 backdrop-blur-md p-4 overflow-y-auto panel-scroll relative`}
         >
           <button
             onClick={() => setLeftOpen(false)}
@@ -1857,10 +1857,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   <button
                     onClick={() => setWindsCollapsed(false)}
                     title={flying ? "Show winds at aircraft" : "Show point info"}
-                    className="absolute left-3 z-[1000] flex items-center gap-1.5 px-3 h-9 rounded-xl bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition"
-                    style={{ bottom: windsBtnBottom }}
+                    className="absolute z-[900] flex items-center gap-1.5 px-3 h-9 rounded-xl bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition"
+                    style={{ top: windsTop, left: windsLeft }}
                   >
                     <Wind className="h-4 w-4" />
+                    <span className="hidden sm:inline font-sans">{flying ? "Winds Aloft" : "Point Wx"}</span>
                   </button>
                 );
               }
@@ -1871,10 +1872,10 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   minWidth={240}
                   maxWidth={360}
                   minHeight={100}
-                  maxHeight={400}
+                  maxHeight={380}
                   onSizeChange={(s) => { setWindsPanelWidth(s.width); setWindsPanelHeight(s.height); }}
-                  className="absolute left-3 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
-                  style={{ bottom: windsPanelBottom }}
+                  className="absolute z-[900] rounded-xl bg-panel/95 backdrop-blur-md border border-border shadow-2xl text-xs overflow-hidden"
+                  style={{ top: windsTop, left: windsLeft, maxHeight: "calc(100dvh - 140px)" }}
                 >
                   <div className="p-3 flex-1 flex flex-col min-h-0 text-xs">
                   <div className="flex items-center justify-between mb-1.5 gap-2">

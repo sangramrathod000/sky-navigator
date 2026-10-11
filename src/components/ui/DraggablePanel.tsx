@@ -81,6 +81,34 @@ export function DraggablePanel({
     } catch (e) {}
   }, [position, id]);
 
+  // Keep panel inside viewport on window resize or initial load
+  useEffect(() => {
+    const clampToViewport = () => {
+      if (!panelRef.current) return;
+      const rect = panelRef.current.getBoundingClientRect();
+      const baseLeft = rect.left - position.x;
+      const baseTop = rect.top - position.y;
+      const baseRight = rect.right - position.x;
+      const baseBottom = rect.bottom - position.y;
+
+      const minX = 8 - baseLeft;
+      const maxX = (window.innerWidth - 8) - baseRight;
+      const minY = 8 - baseTop;
+      const maxY = (window.innerHeight - 8) - baseBottom;
+
+      const clampedX = Math.min(Math.max(position.x, minX), maxX);
+      const clampedY = Math.min(Math.max(position.y, minY), maxY);
+
+      if (clampedX !== position.x || clampedY !== position.y) {
+        setPosition({ x: clampedX, y: clampedY });
+      }
+    };
+
+    clampToViewport();
+    window.addEventListener("resize", clampToViewport);
+    return () => window.removeEventListener("resize", clampToViewport);
+  }, [position]);
+
   // Save size to localStorage
   useEffect(() => {
     if (size) {
@@ -152,23 +180,21 @@ export function DraggablePanel({
     let newX = dragStartRef.current.posX + dx;
     let newY = dragStartRef.current.posY + dy;
 
-    // Restrict within reasonable viewport boundary
-    if (panelRef.current) {
+    // Restrict within viewport boundaries so panel NEVER goes off-screen
+    if (panelRef.current && dragStartRef.current) {
       const rect = panelRef.current.getBoundingClientRect();
-      const parentWidth = window.innerWidth;
-      const parentHeight = window.innerHeight;
+      const baseLeft = rect.left - dragStartRef.current.posX;
+      const baseTop = rect.top - dragStartRef.current.posY;
+      const baseRight = rect.right - dragStartRef.current.posX;
+      const baseBottom = rect.bottom - dragStartRef.current.posY;
 
-      // Keep at least 40px visible on the screen
-      const minVisible = 40;
-      
-      // Calculate boundaries based on offset from initial location
-      // To keep it simple, we limit the center of the panel to stay within the screen
-      const halfWidth = rect.width / 2;
-      const halfHeight = rect.height / 2;
+      const minX = 8 - baseLeft;
+      const maxX = (window.innerWidth - 8) - baseRight;
+      const minY = 8 - baseTop;
+      const maxY = (window.innerHeight - 8) - baseBottom;
 
-      // We allow standard free dragging with basic limits
-      newX = Math.max(-parentWidth + minVisible, Math.min(parentWidth - minVisible, newX));
-      newY = Math.max(-parentHeight + minVisible, Math.min(parentHeight - minVisible, newY));
+      newX = Math.min(Math.max(newX, minX), maxX);
+      newY = Math.min(Math.max(newY, minY), maxY);
     }
 
     setPosition({ x: newX, y: newY });
@@ -298,7 +324,7 @@ export function DraggablePanel({
       </div>
 
       {/* Main Panel Content Container */}
-      <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+      <div className="flex-1 flex flex-col overflow-y-auto panel-scroll min-h-0">
         {children}
       </div>
 
