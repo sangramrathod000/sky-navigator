@@ -273,8 +273,8 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
   };
 
   return (
-    <div className="fixed inset-0 z-[2500] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 select-none animate-in fade-in">
-      <div className="w-full max-w-xl max-h-[92dvh] bg-slate-950 border border-border/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs text-foreground font-display">
+    <div onClick={onClose} className="fixed inset-0 z-[2500] cursor-pointer bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 select-none animate-in fade-in">
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xl max-h-[92dvh] cursor-default bg-slate-950 border border-border/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs text-foreground font-display">
         {/* --- HEADER --- */}
         <div className="flex items-center justify-between px-3.5 py-3 border-b border-border/40 bg-secondary/20 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -336,31 +336,28 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
         <div className="flex border-b border-border/40 bg-secondary/10 shrink-0 p-1 gap-1">
           <button
             onClick={() => setActiveTab("live")}
-            className={`flex-1 py-1.5 px-2 text-center text-xs font-semibold rounded-lg transition ${
-              activeTab === "live"
+            className={`flex-1 py-1.5 px-2 text-center text-xs font-semibold rounded-lg transition ${activeTab === "live"
                 ? "bg-aviation text-slate-950 shadow-sm"
                 : "text-muted-foreground hover:text-foreground hover:bg-secondary/40"
-            }`}
+              }`}
           >
-            Live Data (Numbers)
+            Instruments
           </button>
           <button
             onClick={() => setActiveTab("perf")}
-            className={`flex-1 py-1.5 px-2 text-center text-xs font-semibold rounded-lg transition ${
-              activeTab === "perf"
+            className={`flex-1 py-1.5 px-2 text-center text-xs font-semibold rounded-lg transition ${activeTab === "perf"
                 ? "bg-aviation text-slate-950 shadow-sm"
                 : "text-muted-foreground hover:text-foreground hover:bg-secondary/40"
-            }`}
+              }`}
           >
             Performance & Limits
           </button>
           <button
             onClick={() => setActiveTab("config")}
-            className={`flex-1 py-1.5 px-2 text-center text-xs font-semibold rounded-lg transition ${
-              activeTab === "config"
+            className={`flex-1 py-1.5 px-2 text-center text-xs font-semibold rounded-lg transition ${activeTab === "config"
                 ? "bg-aviation text-slate-950 shadow-sm"
                 : "text-muted-foreground hover:text-foreground hover:bg-secondary/40"
-            }`}
+              }`}
           >
             Aircraft Specs
           </button>
@@ -378,9 +375,8 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     Ground Speed
                   </div>
                   <div className="my-1">
-                    <span className={`text-2xl font-bold font-num leading-none ${
-                      isOverspeed ? "text-red-400" : "text-foreground"
-                    }`}>
+                    <span className={`text-2xl font-bold font-num leading-none ${isOverspeed ? "text-red-400" : "text-foreground"
+                      }`}>
                       {displaySpeed !== null ? displaySpeed : "—"}
                     </span>
                     <span className="text-[10px] text-muted-foreground ml-1">
@@ -419,13 +415,12 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     Vertical Speed
                   </div>
                   <div className="my-1">
-                    <span className={`text-2xl font-bold font-num leading-none ${
-                      displayVsi !== null && displayVsi > 100
+                    <span className={`text-2xl font-bold font-num leading-none ${displayVsi !== null && displayVsi > 100
                         ? "text-emerald-400"
                         : displayVsi !== null && displayVsi < -100
-                        ? "text-amber-400"
-                        : "text-foreground"
-                    }`}>
+                          ? "text-amber-400"
+                          : "text-foreground"
+                      }`}>
                       {displayVsi !== null ? (displayVsi > 0 ? `+${displayVsi}` : displayVsi) : "—"}
                     </span>
                     <span className="text-[10px] text-muted-foreground ml-1">
@@ -458,11 +453,10 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     Load Factor
                   </div>
                   <div className="my-1">
-                    <span className={`text-2xl font-bold font-num leading-none ${
-                      gForce !== null && (gForce > 1.8 || gForce < 0.6)
+                    <span className={`text-2xl font-bold font-num leading-none ${gForce !== null && (gForce > 1.8 || gForce < 0.6)
                         ? "text-amber-400"
                         : "text-foreground"
-                    }`}>
+                      }`}>
                       {gForce !== null ? gForce.toFixed(2) : "1.00"}
                     </span>
                     <span className="text-[10px] text-muted-foreground ml-1">G</span>
@@ -506,11 +500,10 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     <span className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider">
                       Structural Weight Limit
                     </span>
-                    <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
-                      isOverweight
+                    <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${isOverweight
                         ? "bg-red-500/20 text-red-400 border border-red-500/30"
                         : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                    }`}>
+                      }`}>
                       {weightPercent.toFixed(0)}% MTOW
                     </span>
                   </div>
@@ -533,9 +526,8 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   {/* Progress bar */}
                   <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden">
                     <div
-                      className={`h-full transition-all ${
-                        isOverweight ? "bg-red-500" : "bg-aviation"
-                      }`}
+                      className={`h-full transition-all ${isOverweight ? "bg-red-500" : "bg-aviation"
+                        }`}
                       style={{ width: `${Math.min(100, weightPercent)}%` }}
                     />
                   </div>
@@ -552,11 +544,10 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     <span className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider">
                       Fuel Endurance & Reserve
                     </span>
-                    <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
-                      isLowFuelReserve
+                    <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${isLowFuelReserve
                         ? "bg-red-500/20 text-red-400 border border-red-500/30 animate-pulse"
                         : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                    }`}>
+                      }`}>
                       {isLowFuelReserve ? "UNDER 45M" : "RESERVE OK"}
                     </span>
                   </div>
@@ -578,9 +569,8 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
 
                   <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden">
                     <div
-                      className={`h-full transition-all ${
-                        isLowFuelReserve ? "bg-red-500" : "bg-emerald-400"
-                      }`}
+                      className={`h-full transition-all ${isLowFuelReserve ? "bg-red-500" : "bg-emerald-400"
+                        }`}
                       style={{
                         width: `${Math.min(100, (displayFuelOnBoard / Math.max(1, displayFuelCapacity)) * 100)}%`,
                       }}
@@ -602,9 +592,8 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     VNE Margin
                   </div>
                   <div className="my-1">
-                    <span className={`text-xl font-bold font-num leading-none ${
-                      vneMargin !== null && vneMargin < 15 ? "text-red-400" : "text-foreground"
-                    }`}>
+                    <span className={`text-xl font-bold font-num leading-none ${vneMargin !== null && vneMargin < 15 ? "text-red-400" : "text-foreground"
+                      }`}>
                       {vneMargin !== null ? (vneMargin > 0 ? `+${Math.round(vneMargin * speedFactor)}` : Math.round(vneMargin * speedFactor)) : "—"}
                     </span>
                     <span className="text-[10px] text-muted-foreground ml-1">
@@ -622,9 +611,8 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     Stall Margin
                   </div>
                   <div className="my-1">
-                    <span className={`text-xl font-bold font-num leading-none ${
-                      isStallWarning ? "text-amber-400" : "text-foreground"
-                    }`}>
+                    <span className={`text-xl font-bold font-num leading-none ${isStallWarning ? "text-amber-400" : "text-foreground"
+                      }`}>
                       {stallMargin !== null && estStallSpeed > 0 ? (stallMargin > 0 ? `+${stallMargin}` : stallMargin) : "—"}
                     </span>
                     <span className="text-[10px] text-muted-foreground ml-1">
@@ -679,11 +667,10 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     <button
                       key={key}
                       onClick={() => handlePresetChange(key)}
-                      className={`py-1.5 px-2 rounded-lg text-center text-xs font-semibold transition border ${
-                        presetKey === key
+                      className={`py-1.5 px-2 rounded-lg text-center text-xs font-semibold transition border ${presetKey === key
                           ? "bg-aviation/20 border-aviation text-aviation"
                           : "bg-secondary/40 border-border/40 text-muted-foreground hover:text-foreground"
-                      }`}
+                        }`}
                     >
                       {key === "cessna-172" ? "Cessna 172" : key === "bell-407" ? "Bell 407" : "Custom"}
                     </button>

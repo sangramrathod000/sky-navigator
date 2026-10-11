@@ -273,6 +273,7 @@ function ClickHandler({
           );
         }
       } else {
+        try { map.closePopup(); } catch {}
         onMapClick?.();
       }
     },

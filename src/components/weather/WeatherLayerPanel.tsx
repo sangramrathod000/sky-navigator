@@ -241,8 +241,12 @@ export default function WeatherLayerPanel({
             >
               <Settings className="h-3 w-3" />
             </button>
-            <button onClick={() => setCollapsed(true)} className="p-1 text-muted-foreground hover:text-foreground transition">
-              <EyeOff className="h-3 w-3" />
+            <button
+              onClick={() => setCollapsed(true)}
+              className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition"
+              title="Close Layers Panel"
+            >
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
