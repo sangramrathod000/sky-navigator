@@ -2503,23 +2503,12 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <AircraftParametersPanel onClose={() => setParamsOpen(false)} />
         )}
         {mode === "aviation" && manualsOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-[1050] bg-black/30 backdrop-blur-[1px]"
-              onClick={() => setManualsOpen(false)}
-            />
-            <Suspense fallback={null}>
-              <ManualsPanel onClose={() => setManualsOpen(false)} />
-            </Suspense>
-          </>
+          <Suspense fallback={null}>
+            <ManualsPanel onClose={() => setManualsOpen(false)} />
+          </Suspense>
         )}
         {mode === "aviation" && flightHistoryOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-[1050] bg-black/30 backdrop-blur-[1px]"
-              onClick={() => setFlightHistoryOpen(false)}
-            />
-            <Suspense fallback={null}>
+          <Suspense fallback={null}>
               <FlightHistoryPanel
               onClose={() => setFlightHistoryOpen(false)}
               hiddenTrackIds={hiddenTrackIds}
@@ -2543,7 +2532,6 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               }}
             />
           </Suspense>
-          </>
         )}
         {drawingsOpen && (
           <Suspense fallback={null}>
@@ -2572,26 +2560,14 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           </Suspense>
         )}
         {mapSettingsOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-[1050] bg-black/30 backdrop-blur-[1px]"
-              onClick={() => setMapSettingsOpen(false)}
-            />
-            <Suspense fallback={null}>
-              <MapSettingsPanel onClose={() => setMapSettingsOpen(false)} />
-            </Suspense>
-          </>
+          <Suspense fallback={null}>
+            <MapSettingsPanel onClose={() => setMapSettingsOpen(false)} />
+          </Suspense>
         )}
         {satelliteStatusOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-[1050] bg-black/30 backdrop-blur-[1px]"
-              onClick={() => setSatelliteStatusOpen(false)}
-            />
-            <Suspense fallback={null}>
-              <SatelliteStatusPanel onClose={() => setSatelliteStatusOpen(false)} />
-            </Suspense>
-          </>
+          <Suspense fallback={null}>
+            <SatelliteStatusPanel onClose={() => setSatelliteStatusOpen(false)} />
+          </Suspense>
         )}
         {markedItemsOpen && (
           <Suspense fallback={null}>
