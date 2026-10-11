@@ -27,8 +27,12 @@ import DataPanel from "@/components/native/DataPanel";
 export const Route = createFileRoute("/settings")({
   head: () => ({
     meta: [
-      { title: "Settings — India Weather" },
+      { title: "Trilok Settings — Units & Flight Display" },
       { name: "description", content: "Configure measurement units and private API keys for IMD, Google Maps, and WAQI." },
+      { property: "og:title", content: "Trilok Settings — Units & Flight Display" },
+      { property: "og:description", content: "Manage measurement units, flight display preferences and weather service keys." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: SettingsPage,
