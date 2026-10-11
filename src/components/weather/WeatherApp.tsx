@@ -2546,13 +2546,8 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           </>
         )}
         {drawingsOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-[1050] bg-black/30 backdrop-blur-[1px]"
-              onClick={() => setDrawingsOpen(false)}
-            />
-            <Suspense fallback={null}>
-              <DrawingsPanel
+          <Suspense fallback={null}>
+            <DrawingsPanel
               onClose={() => setDrawingsOpen(false)}
               drawings={drawings}
               onDrawingsChange={handleDrawingsChange}
@@ -2575,7 +2570,6 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               setEditingShapeId={setEditingShapeId}
             />
           </Suspense>
-          </>
         )}
         {mapSettingsOpen && (
           <>

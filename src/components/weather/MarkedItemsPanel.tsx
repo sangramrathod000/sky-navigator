@@ -29,7 +29,8 @@ import type { UseFlightPlan, FpWaypoint } from "@/lib/weather/flightPlan";
 import type { CustomMarker, MarkerKind } from "./FlightPlanPanel";
 import type { DrawingShape } from "./MapShell";
 import { deleteTrack, renameTrack, type FlightTrack } from "@/lib/weather/tracks";
-import { formatHM } from "@/lib/weather/flightMath";
+import { formatHM, toDMSPair, formatDMS } from "@/lib/weather/flightMath";
+import { CustomMarkerModal } from "./CustomMarkerModal";
 
 interface MarkedItemsPanelProps {
   onClose: () => void;
@@ -83,17 +84,6 @@ export default function MarkedItemsPanel({
   const [editWpName, setEditWpName] = useState("");
   const [editWpIdent, setEditWpIdent] = useState("");
 
-  const [editingMarkerId, setEditingMarkerId] = useState<string | null>(null);
-  const [editMarkerData, setEditMarkerData] = useState<{
-    name: string;
-    ident: string;
-    lat: number;
-    lon: number;
-    elevFt: number | null;
-    notes: string;
-    kind: MarkerKind;
-  } | null>(null);
-
   const [editingAreaId, setEditingAreaId] = useState<string | null>(null);
   const [editAreaData, setEditAreaData] = useState<{
     name: string;
@@ -102,19 +92,10 @@ export default function MarkedItemsPanel({
     isFill: boolean;
   } | null>(null);
 
-  // New waypoint inline creator
-  const [showNewMarkerForm, setShowNewMarkerForm] = useState(false);
-  const [newMarkerName, setNewMarkerName] = useState("");
-  const [newMarkerIdent, setNewMarkerIdent] = useState("");
-  const [newMarkerLat, setNewMarkerLat] = useState<string>(
-    userLocation ? userLocation.lat.toFixed(4) : "28.6139"
-  );
-  const [newMarkerLon, setNewMarkerLon] = useState<string>(
-    userLocation ? userLocation.lon.toFixed(4) : "77.2090"
-  );
-  const [newMarkerElev, setNewMarkerElev] = useState<string>("");
-  const [newMarkerKind, setNewMarkerKind] = useState<MarkerKind>("custom");
-  const [newMarkerNotes, setNewMarkerNotes] = useState("");
+  // Unified CustomMarkerModal state
+  const [markerModalOpen, setMarkerModalOpen] = useState(false);
+  const [activeMarker, setActiveMarker] = useState<CustomMarker | null>(null);
+  const [isEditingMarker, setIsEditingMarker] = useState(false);
   const [addedRouteToast, setAddedRouteToast] = useState<string | null>(null);
 
   // Helper to fly map to coordinates
@@ -173,45 +154,56 @@ export default function MarkedItemsPanel({
   // ─────────────────────────────────────────────────────────────────────────────
   // Waypoint / Marker Operations
   // ─────────────────────────────────────────────────────────────────────────────
-  const handleCreateMarker = (e: React.FormEvent) => {
-    e.preventDefault();
-    const lat = parseFloat(newMarkerLat);
-    const lon = parseFloat(newMarkerLon);
-    if (isNaN(lat) || isNaN(lon)) {
-      alert("Please enter valid numerical latitude and longitude.");
-      return;
-    }
-    const name = newMarkerName.trim() || `Point ${customMarkers.length + 1}`;
-    const ident = (newMarkerIdent.trim() || name.slice(0, 5)).toUpperCase();
-    const elevFt = newMarkerElev ? parseFloat(newMarkerElev) : null;
-
-    const newMarker: CustomMarker = {
-      id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      name,
-      ident,
-      kind: newMarkerKind,
-      lat,
-      lon,
-      elevFt: isNaN(elevFt as number) ? null : elevFt,
-      notes: newMarkerNotes.trim() || undefined,
+  const handleOpenNewMarker = () => {
+    setActiveMarker({
+      id: "m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      name: "",
+      ident: "",
+      kind: "helipad",
+      lat: userLocation ? userLocation.lat : 28.6139,
+      lon: userLocation ? userLocation.lon : 77.209,
+      elevFt: null,
+      surfaceType: "concrete",
       addedAt: Date.now(),
-    };
+    });
+    setIsEditingMarker(false);
+    setMarkerModalOpen(true);
+  };
 
-    const updated = [newMarker, ...customMarkers];
+  const handleStartEditMarker = (m: CustomMarker) => {
+    setActiveMarker(m);
+    setIsEditingMarker(true);
+    setMarkerModalOpen(true);
+  };
+
+  const handleSaveMarkerModal = (saved: CustomMarker, addToRoute?: boolean) => {
+    let updated: CustomMarker[];
+    if (isEditingMarker) {
+      updated = customMarkers.map((m) => (m.id === saved.id ? saved : m));
+    } else {
+      updated = [saved, ...customMarkers];
+    }
     onCustomMarkersChange(updated);
     try {
       localStorage.setItem("skyNavigator_customMarkers", JSON.stringify(updated));
     } catch {}
 
-    // Reset form
-    setShowNewMarkerForm(false);
-    setNewMarkerName("");
-    setNewMarkerIdent("");
-    setNewMarkerNotes("");
-    setNewMarkerElev("");
+    if (addToRoute) {
+      fp.addWaypoint({
+        ident: saved.ident,
+        name: saved.name,
+        lat: saved.lat,
+        lon: saved.lon,
+        type: saved.kind === "helipad" ? "helipad" : "user",
+        markerId: saved.id,
+      });
+      setAddedRouteToast(saved.name);
+      setTimeout(() => setAddedRouteToast(null), 3500);
+    }
 
-    // Pan to new marker
-    panToPoint(lat, lon);
+    panToPoint(saved.lat, saved.lon);
+    setMarkerModalOpen(false);
+    setActiveMarker(null);
   };
 
   const handleDeleteMarker = (id: string) => {
@@ -222,43 +214,6 @@ export default function MarkedItemsPanel({
         localStorage.setItem("skyNavigator_customMarkers", JSON.stringify(updated));
       } catch {}
     }
-  };
-
-  const handleStartEditMarker = (m: CustomMarker) => {
-    setEditingMarkerId(m.id);
-    setEditMarkerData({
-      name: m.name,
-      ident: m.ident,
-      lat: m.lat,
-      lon: m.lon,
-      elevFt: m.elevFt,
-      notes: m.notes || "",
-      kind: m.kind,
-    });
-  };
-
-  const handleSaveMarkerEdit = (id: string) => {
-    if (!editMarkerData) return;
-    const updated = customMarkers.map((m) =>
-      m.id === id
-        ? {
-            ...m,
-            name: editMarkerData.name.trim() || m.name,
-            ident: (editMarkerData.ident.trim() || m.ident).toUpperCase(),
-            lat: editMarkerData.lat,
-            lon: editMarkerData.lon,
-            elevFt: editMarkerData.elevFt,
-            notes: editMarkerData.notes.trim() || undefined,
-            kind: editMarkerData.kind,
-          }
-        : m
-    );
-    onCustomMarkersChange(updated);
-    try {
-      localStorage.setItem("skyNavigator_customMarkers", JSON.stringify(updated));
-    } catch {}
-    setEditingMarkerId(null);
-    setEditMarkerData(null);
   };
 
   const handleAddMarkerToRoute = (m: CustomMarker) => {
@@ -520,7 +475,7 @@ export default function MarkedItemsPanel({
 
           {activeTab === "waypoints" && (
             <button
-              onClick={() => setShowNewMarkerForm((v) => !v)}
+              onClick={handleOpenNewMarker}
               className="h-8 px-2.5 rounded-lg bg-aviation text-slate-950 font-semibold flex items-center gap-1 hover:opacity-90 transition shrink-0"
               title="Add New Custom Waypoint"
             >
@@ -702,7 +657,7 @@ export default function MarkedItemsPanel({
                         {/* Coords & Leg info */}
                         <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono pt-1 border-t border-border/30">
                           <span>
-                            {w.lat.toFixed(3)}°, {w.lon.toFixed(3)}°
+                            {toDMSPair(w.lat, w.lon)}
                           </span>
                           {leg && (
                             <span className="text-aviation">
@@ -723,135 +678,6 @@ export default function MarkedItemsPanel({
           {/* ========================================================================= */}
           {activeTab === "waypoints" && (
             <div className="space-y-2.5">
-              {/* New Waypoint Inline Form */}
-              {showNewMarkerForm && (
-                <form
-                  onSubmit={handleCreateMarker}
-                  className="p-3 rounded-xl bg-card border border-aviation/50 shadow-lg space-y-2.5 animate-in fade-in"
-                >
-                  <div className="flex items-center justify-between font-semibold text-xs text-aviation">
-                    <span>Create Custom Waypoint</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowNewMarkerForm(false)}
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[10px] uppercase font-semibold text-muted-foreground">
-                        Name
-                      </label>
-                      <input
-                        value={newMarkerName}
-                        onChange={(e) => setNewMarkerName(e.target.value)}
-                        placeholder="e.g. Helipad Alpha"
-                        required
-                        className="w-full h-7 px-2 bg-input border border-border rounded text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase font-semibold text-muted-foreground">
-                        Ident
-                      </label>
-                      <input
-                        value={newMarkerIdent}
-                        onChange={(e) => setNewMarkerIdent(e.target.value)}
-                        placeholder="e.g. ALPHA"
-                        className="w-full h-7 px-2 bg-input border border-border rounded text-xs font-mono uppercase"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="text-[10px] uppercase font-semibold text-muted-foreground">
-                        Latitude
-                      </label>
-                      <input
-                        value={newMarkerLat}
-                        onChange={(e) => setNewMarkerLat(e.target.value)}
-                        placeholder="28.6139"
-                        required
-                        className="w-full h-7 px-2 bg-input border border-border rounded text-xs font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase font-semibold text-muted-foreground">
-                        Longitude
-                      </label>
-                      <input
-                        value={newMarkerLon}
-                        onChange={(e) => setNewMarkerLon(e.target.value)}
-                        placeholder="77.2090"
-                        required
-                        className="w-full h-7 px-2 bg-input border border-border rounded text-xs font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase font-semibold text-muted-foreground">
-                        Elev (ft)
-                      </label>
-                      <input
-                        value={newMarkerElev}
-                        onChange={(e) => setNewMarkerElev(e.target.value)}
-                        placeholder="optional"
-                        className="w-full h-7 px-2 bg-input border border-border rounded text-xs font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[10px] uppercase font-semibold text-muted-foreground">
-                        Category
-                      </label>
-                      <select
-                        value={newMarkerKind}
-                        onChange={(e) => setNewMarkerKind(e.target.value as MarkerKind)}
-                        className="w-full h-7 px-2 bg-input border border-border rounded text-xs"
-                      >
-                        <option value="helipad">Helipad</option>
-                        <option value="airport">Airstrip / Airport</option>
-                        <option value="fix">VFR Fix / Waypoint</option>
-                        <option value="obstacle">Obstacle / Tower</option>
-                        <option value="custom">Custom Point</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase font-semibold text-muted-foreground">
-                        Notes
-                      </label>
-                      <input
-                        value={newMarkerNotes}
-                        onChange={(e) => setNewMarkerNotes(e.target.value)}
-                        placeholder="e.g. Unpaved, powerlines nearby"
-                        className="w-full h-7 px-2 bg-input border border-border rounded text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setShowNewMarkerForm(false)}
-                      className="flex-1 h-7 rounded bg-secondary text-muted-foreground hover:text-foreground text-xs"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="flex-1 h-7 rounded bg-aviation text-slate-950 font-bold text-xs hover:opacity-90 transition"
-                    >
-                      Save Waypoint
-                    </button>
-                  </div>
-                </form>
-              )}
-
               {customMarkers.length === 0 ? (
                 <div className="p-8 text-center rounded-xl border border-dashed border-border/80 bg-card/20 space-y-2.5">
                   <MapPin className="h-8 w-8 text-muted-foreground/40 mx-auto" />
@@ -860,7 +686,7 @@ export default function MarkedItemsPanel({
                     Mark special helipads, emergency zones, obstacles, or landing strips so you can quickly add them to your flight route.
                   </p>
                   <button
-                    onClick={() => setShowNewMarkerForm(true)}
+                    onClick={handleOpenNewMarker}
                     className="mt-2 h-7 px-3 rounded-lg bg-aviation text-slate-950 font-bold hover:opacity-90 transition inline-flex items-center gap-1"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -870,99 +696,14 @@ export default function MarkedItemsPanel({
               ) : (
                 <div className="space-y-2">
                   {filteredMarkers.map((m) => {
-                    const isEditing = editingMarkerId === m.id;
+                    const isEditing = false;
 
                     return (
                       <div
                         key={m.id}
                         className="p-2.5 rounded-xl bg-card border border-border/80 hover:border-aviation/40 transition flex flex-col gap-1.5"
                       >
-                        {isEditing && editMarkerData ? (
-                          <div className="space-y-2">
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <input
-                                value={editMarkerData.name}
-                                onChange={(e) =>
-                                  setEditMarkerData({ ...editMarkerData, name: e.target.value })
-                                }
-                                placeholder="Name"
-                                className="h-7 px-2 bg-input border border-border rounded text-xs"
-                              />
-                              <input
-                                value={editMarkerData.ident}
-                                onChange={(e) =>
-                                  setEditMarkerData({ ...editMarkerData, ident: e.target.value })
-                                }
-                                placeholder="Ident"
-                                className="h-7 px-2 bg-input border border-border rounded text-xs font-mono uppercase"
-                              />
-                            </div>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              <input
-                                type="number"
-                                step="0.0001"
-                                value={editMarkerData.lat}
-                                onChange={(e) =>
-                                  setEditMarkerData({
-                                    ...editMarkerData,
-                                    lat: parseFloat(e.target.value) || 0,
-                                  })
-                                }
-                                placeholder="Lat"
-                                className="h-7 px-2 bg-input border border-border rounded text-xs font-mono"
-                              />
-                              <input
-                                type="number"
-                                step="0.0001"
-                                value={editMarkerData.lon}
-                                onChange={(e) =>
-                                  setEditMarkerData({
-                                    ...editMarkerData,
-                                    lon: parseFloat(e.target.value) || 0,
-                                  })
-                                }
-                                placeholder="Lon"
-                                className="h-7 px-2 bg-input border border-border rounded text-xs font-mono"
-                              />
-                              <input
-                                type="number"
-                                value={editMarkerData.elevFt ?? ""}
-                                onChange={(e) =>
-                                  setEditMarkerData({
-                                    ...editMarkerData,
-                                    elevFt: e.target.value ? parseFloat(e.target.value) : null,
-                                  })
-                                }
-                                placeholder="Elev ft"
-                                className="h-7 px-2 bg-input border border-border rounded text-xs font-mono"
-                              />
-                            </div>
-                            <input
-                              value={editMarkerData.notes}
-                              onChange={(e) =>
-                                setEditMarkerData({ ...editMarkerData, notes: e.target.value })
-                              }
-                              placeholder="Notes (optional)"
-                              className="w-full h-7 px-2 bg-input border border-border rounded text-xs"
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                onClick={() => setEditingMarkerId(null)}
-                                className="flex-1 h-6 rounded bg-secondary text-xs text-muted-foreground hover:text-foreground"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                onClick={() => handleSaveMarkerEdit(m.id)}
-                                className="flex-1 h-6 rounded bg-aviation text-slate-950 font-bold text-xs hover:opacity-90"
-                              >
-                                Save Changes
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
                                 <span className="h-7 w-7 rounded-lg bg-pink-500/10 border border-pink-500/30 flex items-center justify-center text-pink-400 shrink-0">
                                   <MapPin className="h-3.5 w-3.5" />
@@ -1028,12 +769,10 @@ export default function MarkedItemsPanel({
 
                             <div className="text-[10px] text-muted-foreground font-mono flex items-center justify-between pt-0.5">
                               <span>
-                                {m.lat.toFixed(4)}°, {m.lon.toFixed(4)}°
+                                {toDMSPair(m.lat, m.lon)}
                               </span>
                               <span>Added {new Date(m.addedAt).toLocaleDateString()}</span>
                             </div>
-                          </>
-                        )}
                       </div>
                     );
                   })}
@@ -1307,7 +1046,20 @@ export default function MarkedItemsPanel({
             </div>
           )}
         </div>
-      </aside>
+        {/* Unified Custom Marker Modal */}
+      <CustomMarkerModal
+        isOpen={markerModalOpen}
+        onClose={() => {
+          setMarkerModalOpen(false);
+          setActiveMarker(null);
+        }}
+        marker={activeMarker}
+        isEditing={isEditingMarker}
+        routeWaypoints={fp.waypoints}
+        onSave={handleSaveMarkerModal}
+        onDelete={handleDeleteMarker}
+      />
+    </aside>
     </>
   );
 }

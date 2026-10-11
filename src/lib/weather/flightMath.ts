@@ -157,3 +157,133 @@ export function isPointInCircle(pt: Pt, center: Pt, radiusNm: number): boolean {
   return dist <= radiusNm;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Aviation DMS (Degrees, Minutes, Seconds) coordinate utilities
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface DmsParts {
+  deg: number;
+  min: number;
+  sec: number;
+  hemi: "N" | "S" | "E" | "W";
+}
+
+/** Split decimal degrees into DMS components. */
+export function splitDMS(val: number, isLat: boolean): DmsParts {
+  const hemi: "N" | "S" | "E" | "W" = isLat
+    ? val >= 0 ? "N" : "S"
+    : val >= 0 ? "E" : "W";
+  const abs = Math.abs(val);
+  let deg = Math.floor(abs);
+  const minFloat = (abs - deg) * 60;
+  let min = Math.floor(minFloat);
+  let sec = Math.round((minFloat - min) * 60 * 10) / 10;
+  if (sec >= 60) {
+    sec = 0;
+    min += 1;
+  }
+  if (min >= 60) {
+    min = 0;
+    deg += 1;
+  }
+  return { deg, min, sec, hemi };
+}
+
+/** Convert DMS components back to decimal degrees. */
+export function dmsToDecimal(
+  deg: number,
+  min: number,
+  sec: number,
+  hemi: string,
+): number {
+  const sign = hemi === "S" || hemi === "W" ? -1 : 1;
+  const abs = Math.abs(deg) + Math.abs(min) / 60 + Math.abs(sec) / 3600;
+  return sign * abs;
+}
+
+/** Format decimal degrees as standard aviation DMS string (e.g. 19°13′23.0″N). */
+export function formatDMS(
+  val: number,
+  isLat: boolean,
+  includeSecDecimals = true,
+): string {
+  if (!Number.isFinite(val)) return "—";
+  const { deg, min, sec, hemi } = splitDMS(val, isLat);
+  const padDeg = isLat ? 2 : 3;
+  const degStr = String(deg).padStart(padDeg, "0");
+  const minStr = String(min).padStart(2, "0");
+  const secStr = includeSecDecimals
+    ? sec.toFixed(1).padStart(4, "0")
+    : String(Math.round(sec)).padStart(2, "0");
+  return `${degStr}°${minStr}′${secStr}″${hemi}`;
+}
+
+/** Format coordinate pair as standard aviation DMS (e.g. 19°13′23.0″N 072°56′56.7″E). */
+export function toDMSPair(lat: number, lon: number): string {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return "—";
+  return `${formatDMS(lat, true)} ${formatDMS(lon, false)}`;
+}
+
+/**
+ * Robustly parse user input string into decimal degrees.
+ * Supports:
+ * - DMS: 19°13'23.0"N, 19 13 23 N, 19:13:23N, 191323N
+ * - DMM: 19°13.38'N
+ * - Decimal: 19.223051, -19.223051, 19.223051 N
+ */
+export function parseDMSString(input: string, isLat: boolean): number | null {
+  if (!input) return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // Direct numeric decimal?
+  const numOnly = Number(trimmed);
+  if (!Number.isNaN(numOnly)) {
+    return isLat
+      ? Math.max(-90, Math.min(90, numOnly))
+      : Math.max(-180, Math.min(180, numOnly));
+  }
+
+  // Detect hemisphere letter if present
+  let hemi: string | null = null;
+  const hemiMatch = trimmed.match(/[NSEWnsew]/);
+  if (hemiMatch) {
+    hemi = hemiMatch[0].toUpperCase();
+  } else {
+    hemi = isLat ? "N" : "E";
+  }
+
+  // Strip hemisphere and extra symbols, leaving numbers, dots, spaces, or colons
+  const clean = trimmed
+    .replace(/[NSEWnsew]/gi, "")
+    .replace(/[°′″'"]/g, " ")
+    .trim();
+
+  // Try splitting by space or colon
+  const parts = clean.split(/[\s:]+/).filter(Boolean).map(Number);
+  if (parts.some((p) => Number.isNaN(p))) return null;
+
+  if (parts.length === 3) {
+    // deg, min, sec
+    const [d, m, s] = parts;
+    const dec = dmsToDecimal(d, m, s, hemi);
+    return isLat ? Math.max(-90, Math.min(90, dec)) : Math.max(-180, Math.min(180, dec));
+  }
+
+  if (parts.length === 2) {
+    // deg, min.decimal
+    const [d, m] = parts;
+    const dec = (hemi === "S" || hemi === "W" ? -1 : 1) * (d + m / 60);
+    return isLat ? Math.max(-90, Math.min(90, dec)) : Math.max(-180, Math.min(180, dec));
+  }
+
+  if (parts.length === 1) {
+    const d = parts[0];
+    const dec = (hemi === "S" || hemi === "W" ? -1 : 1) * d;
+    return isLat ? Math.max(-90, Math.min(90, dec)) : Math.max(-180, Math.min(180, dec));
+  }
+
+  return null;
+}
+
+
