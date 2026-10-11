@@ -1235,6 +1235,8 @@ export default function MapShell({
     };
   }, [onRainViewerReady]);
   const rvHost = "https://tilecache.rainviewer.com";
+  const owm = (layer: string) =>
+    `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${encodeURIComponent(owmApiKey ?? "")}`;
 
   const isRotated = rotationAngle !== 0;
   const mapContainerStyle = isRotated 
@@ -1411,7 +1413,6 @@ export default function MapShell({
         )}
 
 
-        <ClickHandler onSelect={onSelect} />
         {owmApiKey && activeOverlays.wind && (
           <TileLayer url={owm("wind_new")} opacity={0.6} zIndex={402} attribution="&copy; OpenWeatherMap" />
         )}

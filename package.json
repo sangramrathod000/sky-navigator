@@ -17,9 +17,7 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "cap:sync": "vite build && npx cap sync android",
-    "android:dev": "npx cap sync android && npx cap open android",
-    "android:open": "npx cap open android"
+    "android:dev": "npx cap sync android && npx cap open android"
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^8.0.1",

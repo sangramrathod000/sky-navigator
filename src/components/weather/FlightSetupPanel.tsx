@@ -116,7 +116,9 @@ export function FlightSetupPanel({
     if (legWind) {
       setWindDirInput(String(Math.round(legWind.dirFromTrue)));
       setWindSpeedInput(String(Math.round(legWind.speedKts)));
-      setOatInput(String(Math.round(legWind.tempC)));
+      if (legWind.tempC !== undefined) {
+        setOatInput(String(Math.round(legWind.tempC)));
+      }
       setWindManual(false); // Use route weather winds
     } else {
       setWindManual(true);  // Default to manual wind if no weather is loaded
