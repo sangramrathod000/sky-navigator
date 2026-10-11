@@ -461,11 +461,11 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 }}
               >
                 {/* Sky */}
-                <div className="h-[400px] bg-gradient-to-b from-[#111e2d] via-[#1a334d] to-[#2b537a]" />
+                <div className="h-[400px] bg-aviation/30" />
                 {/* Horizon */}
                 <div className="h-0.5 bg-foreground/70 w-full" />
                 {/* Ground */}
-                <div className="h-[400px] bg-gradient-to-t from-[#08130a] via-[#0f2414] to-[#1e3e26]" />
+                <div className="h-[400px] bg-india-green/20" />
  
                 {/* Pitch Ladder */}
                 <div className="absolute inset-0 flex flex-col justify-center items-center text-foreground/50 text-[8px] font-mono select-none pointer-events-none">
@@ -492,12 +492,12 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
 
             {/* A.1.FAIL AHRS FAIL OVERLAY */}
             {(pitch === null || roll === null) && (
-              <div className="absolute inset-y-0 left-13 right-16 z-15 bg-[#11151c]/95 flex flex-col items-center justify-center border-x border-foreground/5">
+              <div className="absolute inset-y-0 left-13 right-16 z-15 bg-background/95 flex flex-col items-center justify-center border-x border-foreground/5">
                 <svg className="absolute inset-0 w-full h-full text-destructive/80 pointer-events-none" preserveAspectRatio="none">
                   <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="2.5" />
                   <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" strokeWidth="2.5" />
                 </svg>
-                <div className="z-10 bg-destructive border border-destructive text-destructive font-bold font-mono px-3 py-1 rounded shadow-lg uppercase tracking-normal text-[11px] motion-safe:animate-pulse">
+                <div className="z-10 bg-background border border-destructive text-destructive font-bold font-mono px-3 py-1 rounded shadow-lg uppercase tracking-normal text-[11px] motion-safe:animate-pulse">
                   AHRS FAIL
                 </div>
               </div>
@@ -536,7 +536,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
               </svg>
  
               {/* Glowing Amber Center Wings */}
-              <div className={`relative h-6 flex items-center justify-between filter drop-shadow-[0_0_4px_rgba(251,191,36,0.9)] transition-all w-36`}>
+              <div className={`relative h-6 flex items-center justify-between filter  transition-all w-36`}>
                 <div className="w-14 h-1.5 bg-warning rounded-full relative">
                   <div className="absolute right-0 bottom-[-3px] w-2 h-4 bg-warning rounded" />
                 </div>
@@ -552,7 +552,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
               {/* VNE exceeded flashing warning background */}
               {vneWarning && <div className="absolute inset-0 bg-destructive/10 z-0 motion-safe:animate-pulse pointer-events-none" />}
               {/* Speed Pointer */}
-              <div className={`absolute left-0 right-1 h-6.5 bg-background border-y border-r flex items-center justify-end px-1.5 z-30 filter drop-shadow-[0_0_2px_rgba(56,189,248,0.4)] ${vneWarning ? "border-destructive" : "border-aviation/85"}`}>
+              <div className={`absolute left-0 right-1 h-6.5 bg-background border-y border-r flex items-center justify-end px-1.5 z-30 filter  ${vneWarning ? "border-destructive" : "border-aviation/85"}`}>
                 <span className={`font-bold font-num text-[11px] ${vneWarning ? "text-destructive motion-safe:animate-pulse" : "text-aviation"}`}>{speed !== null ? displaySpeed : "—"}</span>
               </div>
               {/* Ribbon Tape */}
@@ -589,7 +589,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="1.5" />
                     <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" strokeWidth="1.5" />
                   </svg>
-                  <div className="z-10 bg-destructive border border-destructive text-destructive font-bold font-mono px-1 py-0.5 rounded text-[8px] uppercase tracking-tighter motion-safe:animate-pulse">
+                  <div className="z-10 bg-background border border-destructive text-destructive font-bold font-mono px-1 py-0.5 rounded text-[8px] uppercase tracking-normal motion-safe:animate-pulse">
                     ADC FAIL
                   </div>
                 </div>
@@ -598,7 +598,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
  
             {/* A.4 Altitude Ribbon (Right) */}
             <div className="absolute top-0 right-0 bottom-0 w-16 z-20 bg-background/80 border-l border-foreground/10 backdrop-blur-[1.5px] flex flex-col justify-center items-center text-foreground text-[9px] font-mono">
-              <div className="absolute right-0 left-1 h-6.5 bg-background border-y border-l border-aviation/85 flex items-center justify-start px-2 z-30 filter drop-shadow-[0_0_2px_rgba(56,189,248,0.4)]">
+              <div className="absolute right-0 left-1 h-6.5 bg-background border-y border-l border-aviation/85 flex items-center justify-start px-2 z-30 filter ">
                 <span className="font-bold text-aviation font-num text-[10px]">{altitude !== null ? displayAltitude : "—"}</span>
               </div>
               <div
@@ -623,7 +623,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="1.5" />
                     <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" strokeWidth="1.5" />
                   </svg>
-                  <div className="z-10 bg-destructive border border-destructive text-destructive font-bold font-mono px-1 py-0.5 rounded text-[8px] uppercase tracking-tighter motion-safe:animate-pulse">
+                  <div className="z-10 bg-background border border-destructive text-destructive font-bold font-mono px-1 py-0.5 rounded text-[8px] uppercase tracking-normal motion-safe:animate-pulse">
                     ADC FAIL
                   </div>
                 </div>
@@ -632,7 +632,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
  
             {/* A.5 Compass Strip (Top) */}
             <div className="absolute top-0 left-13 right-16 h-5.5 z-20 bg-background/85 border-b border-foreground/10 backdrop-blur-[1px] flex items-center justify-center text-foreground text-[9px] font-mono overflow-hidden">
-              <div className="absolute top-0 bottom-0 w-0.5 bg-aviation/85 z-30 filter drop-shadow-[0_0_2px_rgba(56,189,248,0.4)]" />
+              <div className="absolute top-0 bottom-0 w-0.5 bg-aviation/85 z-30 filter " />
               <div className="absolute top-0.5 bg-background border border-aviation/30 px-1 rounded text-[8px] font-bold text-aviation z-30 font-num">
                 {heading !== null ? `${Math.round(heading)}°` : "—"}
               </div>
@@ -671,9 +671,9 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
               <div
                 className={`absolute left-0 right-0 h-1.5 transition-all duration-150 rounded ${
                   vsi !== null && vsi > 100
-                    ? "bg-india-green/80 shadow-[0_0_3px_#34d399]"
+                    ? "bg-india-green/80 "
                     : vsi !== null && vsi < -100
-                    ? "bg-warning/80 shadow-[0_0_3px_#fbbf24]"
+                    ? "bg-warning/80 "
                     : "bg-foreground/30"
                 }`}
                 style={{
@@ -758,7 +758,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   <Mountain className="h-3.5 w-3.5 text-aviation" />
                   Egpws Terrain Scanner
                 </span>
-                <span className={`text-[8.5px] font-bold px-2 py-0.5 rounded ${altitude === null ? "bg-destructive/85 text-destructive border border-destructive" : terrainWarning ? "bg-destructive/20 text-destructive border border-destructive/30 motion-safe:animate-pulse" : "bg-india-green/20 text-india-green border border-india-green/30"}`}>
+                <span className={`text-[8.5px] font-bold px-2 py-0.5 rounded ${altitude === null ? "bg-destructive/15 text-destructive border border-destructive" : terrainWarning ? "bg-destructive/20 text-destructive border border-destructive/30 motion-safe:animate-pulse" : "bg-india-green/20 text-india-green border border-india-green/30"}`}>
                   {altitude === null ? "FAIL" : terrainWarning ? "PULL UP" : "TERR OK"}
                 </span>
               </div>
@@ -766,19 +766,19 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 <svg width="100%" height="100%" viewBox="0 0 300 80" className="absolute inset-0">
                   <defs>
                     <linearGradient id="mGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={altitude === null ? "#111827" : terrainWarning ? "#7f1d1d" : "#064e3b"} stopOpacity="0.8" />
-                      <stop offset="100%" stopColor="#111827" stopOpacity="0.9" />
+                      <stop offset="0%" stopColor={altitude === null ? "var(--background)" : terrainWarning ? "var(--destructive)" : "var(--india-green)"} stopOpacity="0.8" />
+                      <stop offset="100%" stopColor="var(--background)" stopOpacity="0.9" />
                     </linearGradient>
                   </defs>
-                  <polygon points="150,20 80,80 220,80" fill="rgba(56,189,248,0.06)" />
+                  <polygon points="150,20 80,80 220,80" fill="var(--accent)" />
                   {altitude !== null && (
-                    <path d="M 0 80 Q 50 62 90 70 T 180 45 T 260 72 T 300 65 L 300 80 L 0 80" fill="url(#mGrad)" stroke={terrainWarning ? "#ef4444" : "#10b981"} strokeWidth="1.5" />
+                    <path d="M 0 80 Q 50 62 90 70 T 180 45 T 260 72 T 300 65 L 300 80 L 0 80" fill="url(#mGrad)" stroke={terrainWarning ? "var(--destructive)" : "var(--india-green)"} strokeWidth="1.5" />
                   )}
-                  <line x1="0" y1="28" x2="300" y2="28" stroke="#38bdf8" strokeWidth="0.8" strokeDasharray="3,3" opacity="0.3" />
+                  <line x1="0" y1="28" x2="300" y2="28" stroke="var(--aviation)" strokeWidth="0.8" strokeDasharray="3,3" opacity="0.3" />
                   {roll !== null && (
                     <g transform={`translate(150, 20) rotate(${roll})`}>
-                      <circle r="3.5" fill="#f8fafc" stroke="#38bdf8" strokeWidth="1" />
-                      <line x1="-8" y1="0" x2="8" y2="0" stroke="#38bdf8" strokeWidth="1.2" />
+                      <circle r="3.5" fill="var(--foreground)" stroke="var(--aviation)" strokeWidth="1" />
+                      <line x1="-8" y1="0" x2="8" y2="0" stroke="var(--aviation)" strokeWidth="1.2" />
                     </g>
                   )}
                 </svg>
@@ -819,7 +819,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 <div className="flex flex-col items-center">
                   <div className="relative w-7 h-16 bg-background border border-border/40 rounded-md overflow-hidden flex items-end">
                     <div
-                      className={`w-full transition-all duration-300 rounded-b-md ${lowFuelWarning ? "bg-destructive/80 motion-safe:animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.4)]" : "bg-india-green/80"}`}
+                      className={`w-full transition-all duration-300 rounded-b-md ${lowFuelWarning ? "bg-destructive/80 motion-safe:animate-pulse " : "bg-india-green/80"}`}
                       style={{ height: `${fuelPercent}%` }}
                     />
                   </div>
@@ -830,7 +830,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 <div className="flex flex-col items-center">
                   <div className="relative w-7 h-16 bg-background border border-border/40 rounded-md overflow-hidden flex items-end">
                     <div
-                      className={`w-full transition-all duration-300 rounded-b-md ${lowFuelWarning ? "bg-destructive/80 motion-safe:animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.4)]" : "bg-india-green/80"}`}
+                      className={`w-full transition-all duration-300 rounded-b-md ${lowFuelWarning ? "bg-destructive/80 motion-safe:animate-pulse " : "bg-india-green/80"}`}
                       style={{ height: `${fuelPercent}%` }}
                     />
                   </div>
@@ -896,7 +896,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                       cy="50"
                       r="42"
                       fill="none"
-                      stroke="#fbbf24"
+                      stroke="var(--warning)"
                       strokeWidth="5"
                       strokeDasharray="2, 263.8"
                       strokeDashoffset={263.8 - (263.8 * minSafeThrottle) / 100}
@@ -942,14 +942,14 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 {/* SVG Dial */}
                 <svg width="90" height="90" viewBox="0 0 100 100">
                   {/* Dial Plate Background */}
-                  <circle cx="50" cy="50" r="44" fill="rgba(15,23,42,0.85)" stroke="var(--border)" strokeWidth="1" />
+                  <circle cx="50" cy="50" r="44" fill="var(--background)" stroke="var(--border)" strokeWidth="1" />
                   
                   {/* Color Arc Arcs */}
                   {/* White arc (Flap range, e.g. 40 to 85 kts) */}
                   <path
                     d={describeArc(50, 50, 38, 140 + (40 / 220) * 280, 140 + (85 / 220) * 280)}
                     fill="none"
-                    stroke="#f8fafc"
+                    stroke="var(--foreground)"
                     strokeWidth="3.5"
                     opacity="0.6"
                   />
@@ -958,7 +958,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   <path
                     d={describeArc(50, 50, 38, 140 + (50 / 220) * 280, 140 + (120 / 220) * 280)}
                     fill="none"
-                    stroke="#10b981"
+                    stroke="var(--india-green)"
                     strokeWidth="3.5"
                     opacity="0.85"
                   />
@@ -967,7 +967,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   <path
                     d={describeArc(50, 50, 38, 140 + (120 / 220) * 280, Math.min(420, 140 + (vne / 220) * 280))}
                     fill="none"
-                    stroke="#f59e0b"
+                    stroke="var(--warning)"
                     strokeWidth="3.5"
                     opacity="0.95"
                   />
@@ -977,7 +977,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     <path
                       d={describeArc(50, 50, 38, 140 + (vne / 220) * 280 - 1.5, 140 + (vne / 220) * 280 + 1.5)}
                       fill="none"
-                      stroke="#ef4444"
+                      stroke="var(--destructive)"
                       strokeWidth="5"
                     />
                   )}
@@ -991,14 +991,14 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     return (
                       <>
                         {/* Needle shadow */}
-                        <line x1="50" y1="50" x2={nx} y2={ny} stroke="rgba(0,0,0,0.5)" strokeWidth="3" />
+                        <line x1="50" y1="50" x2={nx} y2={ny} stroke="var(--background)" strokeWidth="3" />
                         {/* Needle */}
                         <line
                           x1="50"
                           y1="50"
                           x2={nx}
                           y2={ny}
-                          stroke={vneWarning ? "#ef4444" : "#22d3ee"}
+                          stroke={vneWarning ? "var(--destructive)" : "var(--aviation)"}
                           strokeWidth="2.2"
                           strokeLinecap="round"
                           className={vneWarning ? "motion-safe:animate-pulse" : ""}
@@ -1008,7 +1008,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   })()}
 
                   {/* Needle Cap */}
-                  <circle cx="50" cy="50" r="4.5" fill="#1e293b" stroke={vneWarning ? "#ef4444" : "var(--aviation)"} strokeWidth="1.5" />
+                  <circle cx="50" cy="50" r="4.5" fill="var(--card)" stroke={vneWarning ? "var(--destructive)" : "var(--aviation)"} strokeWidth="1.5" />
                   
                   {/* Outer ticks */}
                   {[0, 40, 80, 120, 160, 200, 220].map((s) => {
@@ -1025,9 +1025,9 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     
                     return (
                       <g key={s}>
-                        <line x1={tX1} y1={tY1} x2={tX2} y2={tY2} stroke="rgba(255,255,255,0.4)" strokeWidth="1" />
+                        <line x1={tX1} y1={tY1} x2={tX2} y2={tY2} stroke="var(--muted-foreground)" strokeWidth="1" />
                         {s !== 0 && s !== 220 && (
-                          <text x={lblX} y={lblY} fill="rgba(255,255,255,0.5)" fontSize="6.5" fontFamily="monospace" textAnchor="middle">
+                          <text x={lblX} y={lblY} fill="var(--muted-foreground)" fontSize="6.5" fontFamily="monospace" textAnchor="middle">
                             {s}
                           </text>
                         )}
@@ -1090,7 +1090,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   </div>
                   <div className="h-2 bg-background border border-border/40 rounded-full overflow-hidden relative">
                     <div
-                      className={`h-full transition-all duration-300 ${weightWarning ? "bg-destructive motion-safe:animate-pulse shadow-[0_0_8px_#ef4444]" : "bg-aviation"}`}
+                      className={`h-full transition-all duration-300 ${weightWarning ? "bg-destructive motion-safe:animate-pulse " : "bg-aviation"}`}
                       style={{ width: `${Math.min(100, weightPercent)}%` }}
                     />
                   </div>
