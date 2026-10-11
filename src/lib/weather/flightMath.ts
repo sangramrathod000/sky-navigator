@@ -132,3 +132,28 @@ export function destinationPoint(from: Pt, bearingTrueDeg: number, distNm: numbe
     );
   return { lat: toDeg(lat2), lon: toDeg(lon2) };
 }
+
+/** Check if point is inside polygon (ray-casting algorithm). */
+export function isPointInPolygon(pt: Pt, poly: Pt[]): boolean {
+  if (poly.length < 3) return false;
+  const x = pt.lon;
+  const y = pt.lat;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].lon;
+    const yi = poly[i].lat;
+    const xj = poly[j].lon;
+    const yj = poly[j].lat;
+    const intersect = ((yi > y) !== (yj > y))
+      && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/** Check if point is inside a circle of radiusNm. */
+export function isPointInCircle(pt: Pt, center: Pt, radiusNm: number): boolean {
+  const dist = haversineNm(pt, center);
+  return dist <= radiusNm;
+}
+

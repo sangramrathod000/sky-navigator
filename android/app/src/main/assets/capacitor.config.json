@@ -1,0 +1,10 @@
+{
+	"appId": "com.skynavigator.app",
+	"appName": "Sky Navigator",
+	"webDir": "dist/client",
+	"plugins": {
+		"CapacitorHttp": {
+			"enabled": true
+		}
+	}
+}

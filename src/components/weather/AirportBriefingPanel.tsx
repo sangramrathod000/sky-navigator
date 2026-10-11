@@ -192,7 +192,7 @@ export function AirportBriefingPanel({ icao, onClose, refData }: AirportBriefing
   };
 
   return (
-    <div className="fixed inset-0 z-[2300] w-screen h-screen bg-slate-950/98 backdrop-blur-md flex flex-col p-5 overflow-y-auto font-display text-slate-100 select-none animate-in fade-in">
+    <div className="fixed inset-0 z-[2300] w-screen h-[100dvh] bg-slate-950/98 backdrop-blur-md flex flex-col p-5 overflow-y-auto font-display text-slate-100 select-none animate-in fade-in">
       
       {/* HEADER SECTION */}
       <div className="flex items-center justify-between pb-3.5 border-b border-border bg-slate-950/50 shrink-0 gap-3">

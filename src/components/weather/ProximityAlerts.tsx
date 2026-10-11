@@ -71,9 +71,19 @@ interface PanelProps {
   onDismiss: (id: string) => void;
   onRestore: (id: string) => void;
   aircraftPos: Pt | null;
+  className?: string;
 }
 
-export default function ProximityPanel({ alerts, dismissed, onDismiss, onRestore, aircraftPos }: PanelProps) {
+export default function ProximityPanel({
+  alerts,
+  dismissed,
+  onDismiss,
+  onRestore,
+  aircraftPos,
+  className,
+}: PanelProps) {
+  const [isCollapsed, setIsCollapsed] = useState(false);
+
   // Find dismissed-but-still-nearby for the "restore" chips
   const nearbyDismissed = useMemo(() => {
     if (!aircraftPos) return [] as ProximityPoi[];
@@ -82,18 +92,55 @@ export default function ProximityPanel({ alerts, dismissed, onDismiss, onRestore
 
   if (!aircraftPos || (alerts.length === 0 && nearbyDismissed.length === 0)) return null;
 
+  const defaultClasses = "absolute top-3 right-3 z-[600] w-[300px] space-y-2 max-h-[70vh] overflow-y-auto panel-scroll pointer-events-auto";
+  const containerClasses = className || defaultClasses;
+
+  if (isCollapsed) {
+    return (
+      <div className={`${containerClasses} items-end`}>
+        <button
+          onClick={() => setIsCollapsed(false)}
+          className="flex items-center gap-2 px-3 h-9 rounded-xl bg-slate-900/95 border border-amber-500/50 backdrop-blur-md shadow-2xl text-[11px] font-bold text-amber-300 hover:text-white transition pointer-events-auto shrink-0 select-none cursor-pointer"
+        >
+          <span className="relative flex h-2 w-2">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+          </span>
+          ⚠️ {alerts.length} Nearby Points (Tap to view)
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="absolute top-3 right-3 z-[600] w-[300px] space-y-2 max-h-[70vh] overflow-y-auto panel-scroll pointer-events-auto">
-      {alerts.map((a) => <AlertCard key={a.id} alert={a} onDismiss={() => onDismiss(a.id)} />)}
+    <div className={containerClasses}>
+      <div className="flex items-center justify-between px-2.5 h-8 bg-slate-900/95 border border-slate-700/50 rounded-lg text-slate-200 backdrop-blur shadow-lg shrink-0 select-none">
+        <span className="text-[10px] uppercase tracking-wider font-bold text-amber-400 flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+          Nearby Points ({alerts.length})
+        </span>
+        <button
+          onClick={() => setIsCollapsed(true)}
+          className="text-[10px] text-slate-400 hover:text-white underline underline-offset-2 cursor-pointer transition"
+          title="Minimize proximity panel"
+        >
+          Hide Panel
+        </button>
+      </div>
+      
+      {alerts.map((a) => (
+        <AlertCard key={a.id} alert={a} onDismiss={() => onDismiss(a.id)} />
+      ))}
+      
       {nearbyDismissed.length > 0 && (
-        <div className="rounded-md bg-slate-900/90 backdrop-blur border border-slate-700 p-2 text-[10px]">
+        <div className="rounded-md bg-slate-900/90 backdrop-blur border border-slate-700 p-2 text-[10px] shrink-0">
           <div className="text-slate-400 uppercase tracking-wider mb-1">Dismissed nearby — tap to restore</div>
           <div className="flex flex-wrap gap-1">
             {nearbyDismissed.map((p) => (
               <button
                 key={p.id}
                 onClick={() => onRestore(p.id)}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white flex items-center gap-1"
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white flex items-center gap-1 cursor-pointer transition"
                 title={p.name}
               >
                 <Plus className="h-2.5 w-2.5" />{p.ident}

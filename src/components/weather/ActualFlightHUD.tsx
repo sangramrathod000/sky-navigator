@@ -1,12 +1,13 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { X, Plane, EyeOff } from "lucide-react";
+import { useEffect, useRef, useState, useMemo } from "react";
+import { X, Plane, EyeOff, AlertTriangle } from "lucide-react";
 import { haversineNm, initialBearing, formatHM, type Pt } from "@/lib/weather/flightMath";
 import { useRouteProgress } from "@/lib/weather/routeProgress";
 import { geolocationErrorMessage } from "@/lib/geolocation";
 import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
 import type { UseFlightPlan } from "@/lib/weather/flightPlan";
 import FlightHudRouteControls from "./FlightHudRouteControls";
+import type { ObstructionResult } from "@/utils/obstructionAnalysis";
 
 interface Props {
   fp: UseFlightPlan;
@@ -27,6 +28,10 @@ interface Props {
   onMarkOnMap?: () => void;
   inFlightDirectToActive?: boolean;
   inFlightMarkActive?: boolean;
+  insideAreaNames?: string[];
+  showObstructions?: boolean;
+  onToggleObstructions?: () => void;
+  highestObstruction?: ObstructionResult | null;
 }
 
 export default function ActualFlightHUD({
@@ -40,6 +45,10 @@ export default function ActualFlightHUD({
   onMarkOnMap,
   inFlightDirectToActive,
   inFlightMarkActive,
+  insideAreaNames = [],
+  showObstructions,
+  onToggleObstructions,
+  highestObstruction = null,
 }: Props) {
   const { legs, waypoints, aircraft: fpAircraft, cruiseAltFt, totals } = fp;
   const { units } = useMeasurementUnits();
@@ -58,6 +67,28 @@ export default function ActualFlightHUD({
       } catch {}
       return fpAircraft;
     })();
+
+  const setupVars = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = localStorage.getItem("skyNav_flightSetupVariables");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const [elapsedSec, setElapsedSec] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const interval = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - start) / 1000));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const initialFuel = setupVars ? setupVars.fuelOnBoardGal : aircraft.fuelCapacityGal;
+  const currentFuel = Math.max(0, initialFuel - (elapsedSec / 3600) * aircraft.fuelBurnGph);
 
   const [pos, setPos] = useState<Pt | null>(null);
   const [hdg, setHdg] = useState<number | null>(null);
@@ -218,6 +249,38 @@ export default function ActualFlightHUD({
         </div>
       )}
 
+      {highestObstruction && hasUsableFix && altFt !== null && altFt < highestObstruction.safeAltitudeFt && (
+        <div className="mb-3 p-2.5 rounded bg-amber-500/10 border border-amber-500/50 text-amber-200 animate-pulse flex items-start gap-2 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+          <div>
+            <div className="font-bold text-[10px] uppercase tracking-wider text-amber-400">Altitude Alert - Below MSA</div>
+            <div className="text-[11px] leading-tight mt-0.5 font-semibold text-white">
+              {altFt !== null ? (
+                <>GPS height (WGS84, not MSL): {Math.round(altFt).toLocaleString()} FT</>
+              ) : (
+                <>GPS height: NO DATA</>
+              )}{" "}
+              <span className="text-amber-400 font-normal">vs MSA:</span> {highestObstruction.safeAltitudeFt.toLocaleString()} FT
+            </div>
+            <div className="text-[9px] text-amber-300/80 leading-normal mt-1">
+              Highest hazard: <span className="font-bold text-white">{highestObstruction.label}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {insideAreaNames && insideAreaNames.length > 0 && (
+        <div className="mb-3 p-2.5 rounded bg-rose-950/60 border border-rose-500/50 text-rose-200 animate-pulse flex items-start gap-2 shadow-[0_0_15px_rgba(239,68,68,0.15)]">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+          <div>
+            <div className="font-bold text-[10px] uppercase tracking-wider text-rose-400">Boundary Warning</div>
+            <div className="text-[11px] leading-tight mt-0.5 font-semibold text-white">
+              Within Area: {insideAreaNames.join(", ")}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="rounded-lg bg-slate-900/70 border border-emerald-500/30 p-3 mb-3">
         <div className="text-[10px] uppercase tracking-wider text-emerald-400/70">Aircraft</div>
         <div className="font-semibold text-sm">{aircraft.name}</div>
@@ -225,6 +288,34 @@ export default function ActualFlightHUD({
           Planned cruise {Math.round(units.height === "m" ? cruiseAltFt * 0.3048 : cruiseAltFt).toLocaleString()}{units.height} · TAS {aircraft.cruiseKts}kt
         </div>
       </div>
+
+      {setupVars && (
+        <div className="rounded-lg bg-slate-900/80 border border-emerald-500/40 p-3 mb-3 space-y-1.5 font-mono text-[10.5px]">
+          <div className="text-[10px] uppercase font-bold text-emerald-400">Preflight safety status</div>
+          <div className="flex justify-between border-b border-emerald-500/10 pb-0.5">
+            <span>Takeoff Weight:</span>
+            <span className={setupVars.weightAndBalance.weightLimitOk ? "text-emerald-300" : "text-red-400 font-bold"}>
+              {Math.round(setupVars.weightAndBalance.takeoffWeightLb)} lbs
+            </span>
+          </div>
+          <div className="flex justify-between border-b border-emerald-500/10 pb-0.5">
+            <span>Center of Gravity:</span>
+            <span className={setupVars.weightAndBalance.takeoffCgOk ? "text-emerald-300" : "text-red-400 font-bold"}>
+              {setupVars.weightAndBalance.takeoffCgIn.toFixed(2)} in
+            </span>
+          </div>
+          <div className="flex justify-between border-b border-emerald-500/10 pb-0.5">
+            <span>Density Altitude:</span>
+            <span className="text-emerald-300">
+              {Math.round(setupVars.environmental.densityAltitudeFt).toLocaleString()} ft
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span>Fuel remaining:</span>
+            <span className="text-emerald-300">{currentFuel.toFixed(1)} gal</span>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-2 mb-3 font-num">
         <Stat label="GS" value={hasUsableFix && gsKts != null ? `${Math.round(gsKts)}` : "NO DATA"} unit={hasUsableFix && gsKts != null ? "kt" : undefined} />
@@ -245,6 +336,8 @@ export default function ActualFlightHUD({
           onMarkOnMap={onMarkOnMap}
           inFlightDirectToActive={inFlightDirectToActive}
           inFlightMarkActive={inFlightMarkActive}
+          showObstructions={showObstructions}
+          onToggleObstructions={onToggleObstructions}
         />
       )}
 
@@ -307,15 +400,23 @@ export default function ActualFlightHUD({
           </div>
         </div>
       </div>
+
+      <button
+        onClick={onExit}
+        className="w-full mt-3 h-9 rounded bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+      >
+        🛑 End Flight & Return to Plan
+      </button>
     </aside>
   );
 }
 
 function Stat({ label, value, unit }: { label: string; value: string; unit?: string }) {
+  const isFail = value === "❌" || value === "NO DATA";
   return (
-    <div className="rounded-md bg-slate-900/70 border border-emerald-500/30 p-2">
-      <div className="text-[10px] uppercase text-emerald-400/70 tracking-wider">{label}</div>
-      <div className="text-lg font-bold leading-tight">
+    <div className={`rounded-md bg-slate-900/70 border p-2 transition ${isFail ? "border-rose-500/40 bg-rose-950/10 shadow-[0_0_10px_rgba(239,68,68,0.05)]" : "border-emerald-500/30"}`}>
+      <div className={`text-[10px] uppercase tracking-wider ${isFail ? "text-rose-400/80 font-bold" : "text-emerald-400/70"}`}>{label}</div>
+      <div className={`text-lg font-bold leading-tight ${isFail ? "text-rose-500" : "text-white"}`}>
         {value}
         <span className="text-[10px] opacity-70 ml-0.5">{unit ?? ""}</span>
       </div>

@@ -1,10 +1,19 @@
 "use client";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, Fragment } from "react";
 import L from "leaflet";
-import { MapContainer, TileLayer, Marker, CircleMarker, Popup, Tooltip, useMapEvents, Polyline } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, CircleMarker, Popup, Tooltip, useMapEvents, Polyline, useMap, Circle, Polygon, ZoomControl } from "react-leaflet";
 import { useServerFn } from "@/lib/clientFn";
-import { getMetar } from "@/lib/weather/aviation.functions";
-import { Info, Navigation, Compass } from "lucide-react";
+import {
+  getMetar,
+  getRealAirports,
+  getRealNavaids,
+  getRealFixes,
+  getRealAirspaces,
+  getRealRunways,
+  getRealSigmets,
+  getGlobalFirs,
+} from "@/lib/weather/aviation.functions";
+import { AlertTriangle, Info, Calendar, Navigation, Compass } from "lucide-react";
 import { MapLibreTileLayer } from "./MapLibreTileLayer";
 import { getOfflineCache } from "@/lib/offline/routeCache";
 import {
@@ -13,6 +22,10 @@ import {
   DEFAULT_MAP_STYLE_ID,
   type ActiveOverlays,
 } from "@/lib/weather/mapStyles";
+import {
+  DEFAULT_AVIATION_PREFS,
+  type AviationMapPrefs,
+} from "@/lib/weather/mapPreferences";
 
 import {
   INDIA_BOUNDS,
@@ -25,16 +38,39 @@ import {
 import { interpolateColor, SCALES, type ScaleKey } from "@/lib/weather/scales";
 import type { Mode } from "@/lib/weather/types";
 import RouteLayer from "./RouteLayer";
+import type { CustomMarker } from "./FlightPlanPanel";
+import ObstructionLayer from "../ObstructionLayer";
+import type { Obstacle } from "@/utils/obstacleService";
+import type { ObstructionResult } from "@/utils/obstructionAnalysis";
+import type { ElevationPoint } from "@/utils/elevationService";
 
 // Fix default marker icons (Vite asset URLs)
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
+import { destinationPoint } from "@/lib/weather/flightMath";
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: markerIcon2x,
   iconUrl: markerIcon,
-  shadowUrl: markerShadow,
+ shadowUrl: markerShadow,
 });
+
+export interface DrawingShape {
+  id: string;
+  name: string;
+  type: "freehand" | "polygon" | "line" | "circle" | "triangle";
+  points: Array<{ lat: number; lon: number }>;
+  center?: { lat: number; lon: number };
+  radius?: number; // in nm
+  color: string;
+  weight: number;
+  isActive: boolean;
+  isFill?: boolean;
+  fillColor?: string;
+  opacity?: number;
+  note?: string;
+  addedAt: number;
+}
 
 interface Props {
   mode: Mode;
@@ -50,9 +86,20 @@ interface Props {
   owmApiKey?: string;
   activeOverlays?: ActiveOverlays;
   onRainViewerReady?: (ready: { radar: boolean; satellite: boolean }) => void;
-  routeWaypoints?: Array<{ id: string; ident: string; name: string; lat: number; lon: number }>;
   onRouteClick?: (info: { lat: number; lon: number; legIdx: number; clientX: number; clientY: number }) => void;
   onRouteWaypointClick?: (info: { id: string; clientX: number; clientY: number }) => void;
+  routeWaypoints?: Array<{ id: string; ident: string; name: string; lat: number; lon: number; markerId?: string }>;
+  customMarkers?: CustomMarker[];
+  drawings?: DrawingShape[];
+  drawingMode?: "freehand" | "polygon" | "circle" | "triangle" | null;
+  activeColor?: string;
+  activeWeight?: number;
+  activeFill?: boolean;
+  circleRadiusNm?: number;
+  activeDrawingPoints?: Array<{ lat: number; lon: number; ident?: string }>;
+  setActiveDrawingPoints?: React.Dispatch<React.SetStateAction<Array<{ lat: number; lon: number; ident?: string }>>>;
+  onDrawingCompleted?: (shape: any) => void;
+  editingShapeId?: string | null;
   livePosition?: { lat: number; lon: number } | null;
   livePositionMode?: "sim" | "actual";
   liveHeading?: number;
@@ -64,6 +111,71 @@ interface Props {
   gibsDate?: string;
   gibsBaseUrl?: string;
   satelliteOpacity?: { vis: number; ir: number; wv: number };
+  activeTrack?: Array<{ lat: number; lon: number; timestamp?: number }> | null;
+  historyTracks?: Array<{
+    id: string;
+    startTime: number;
+    endTime: number;
+    name: string;
+    points: Array<{ lat: number; lon: number }>;
+    distanceNm: number;
+  }>;
+  aviationPrefs?: AviationMapPrefs;
+  showObstructions?: boolean;
+  highestObstruction?: ObstructionResult | null;
+  allObstacles?: Obstacle[];
+  elevationProfile?: ElevationPoint[];
+}
+
+
+function getShapeCenter(d: DrawingShape): { lat: number; lon: number } | null {
+  if (d.type === "circle" && d.center) {
+    return d.center;
+  }
+  if (d.points && d.points.length > 0) {
+    let sumLat = 0;
+    let sumLon = 0;
+    const pts = d.points;
+    const len = pts.length;
+    for (let i = 0; i < len; i++) {
+      sumLat += pts[i].lat;
+      sumLon += pts[i].lon;
+    }
+    return { lat: sumLat / len, lon: sumLon / len };
+  }
+  return null;
+}
+
+function createStickyNoteIcon(text: string) {
+  return L.divIcon({
+    html: `
+      <div class="relative bg-amber-100/95 dark:bg-amber-900/95 text-amber-900 dark:text-amber-100 border border-amber-300 dark:border-amber-700 rounded px-2 py-1 shadow-lg font-sans text-[10px] leading-tight font-semibold flex items-center gap-1 backdrop-blur-sm shadow-black/30 pointer-events-auto max-w-[145px] whitespace-normal text-center min-w-[70px]">
+        <span class="text-amber-500 shrink-0 text-xs">📌</span>
+        <div class="truncate max-w-[110px]" title="${text.replace(/"/g, '&quot;')}">${text}</div>
+      </div>
+    `,
+    className: "custom-sticky-note-div",
+    iconSize: [145, 30],
+    iconAnchor: [72, 15],
+  });
+}
+
+function createSequenceIcon(index: number, name: string, color: string) {
+  const seqNum = index + 1;
+  const displayName = name || `Point ${seqNum}`;
+  return L.divIcon({
+    html: `
+      <div class="flex items-center gap-1 bg-slate-955/95 text-white border border-white/20 rounded-full pl-0.5 pr-2 py-0.5 shadow-lg font-sans text-[9.5px] font-bold backdrop-blur-sm shadow-black/40" style="border-color: ${color}">
+        <span class="flex items-center justify-center w-4 h-4 rounded-full text-slate-950 text-[10px] font-black font-num" style="background-color: ${color}">
+          ${seqNum}
+        </span>
+        <span class="truncate max-w-[85px] text-slate-100 ml-0.5" title="${displayName.replace(/"/g, '&quot;')}">${displayName}</span>
+      </div>
+    `,
+    className: "custom-sequence-marker-div",
+    iconSize: [125, 22],
+    iconAnchor: [12, 11],
+  });
 }
 
 
@@ -79,17 +191,230 @@ function formatDMS(value: number, isLat: boolean): string {
 
 function ClickHandler({
   onSelect,
+  drawingMode,
 }: {
   onSelect: (p: { lat: number; lon: number }, pixelEvent?: { clientX: number; clientY: number }) => void;
+  drawingMode: "freehand" | "polygon" | "circle" | "triangle" | null;
 }) {
   useMapEvents({
     click(e) {
+      if (drawingMode) return;
       onSelect(
         { lat: e.latlng.lat, lon: e.latlng.lng },
         { clientX: e.originalEvent.clientX, clientY: e.originalEvent.clientY },
       );
     },
   });
+  return null;
+}
+
+function DrawingEventHandler({
+  drawingMode,
+  activeDrawingPoints,
+  setActiveDrawingPoints,
+  onDrawingCompleted,
+  activeColor,
+  activeWeight,
+  activeFill,
+  circleRadiusNm,
+}: {
+  drawingMode: "freehand" | "polygon" | "circle" | "triangle" | null;
+  activeDrawingPoints: Array<{ lat: number; lon: number; ident?: string }>;
+  setActiveDrawingPoints: React.Dispatch<React.SetStateAction<Array<{ lat: number; lon: number; ident?: string }>>>;
+  onDrawingCompleted: (shape: any) => void;
+  activeColor: string;
+  activeWeight: number;
+  activeFill: boolean;
+  circleRadiusNm: number;
+}) {
+  const map = useMap();
+  const [isDrawingFreehand, setIsDrawingFreehand] = useState(false);
+
+  // Disable dragging when drawing mode is active
+  useEffect(() => {
+    if (drawingMode) {
+      map.dragging.disable();
+    } else {
+      map.dragging.enable();
+    }
+  }, [drawingMode, map]);
+
+  useMapEvents({
+    mousedown(e) {
+      if (drawingMode === "freehand") {
+        setIsDrawingFreehand(true);
+        setActiveDrawingPoints([{ lat: e.latlng.lat, lon: e.latlng.lng }]);
+      }
+    },
+    mousemove(e) {
+      if (drawingMode === "freehand" && isDrawingFreehand) {
+        setActiveDrawingPoints((prev) => [...prev, { lat: e.latlng.lat, lon: e.latlng.lng }]);
+      }
+    },
+    mouseup() {
+      if (drawingMode === "freehand" && isDrawingFreehand) {
+        setIsDrawingFreehand(false);
+        if (activeDrawingPoints.length > 1) {
+          onDrawingCompleted({
+            type: "freehand",
+            points: activeDrawingPoints,
+          });
+        }
+        setActiveDrawingPoints([]);
+      }
+    },
+    click(e) {
+      if (drawingMode === "polygon") {
+        setActiveDrawingPoints((prev) => [...prev, { lat: e.latlng.lat, lon: e.latlng.lng, ident: `Map Click ${prev.length + 1}` }]);
+      } else if (drawingMode === "triangle") {
+        const newPts = [...activeDrawingPoints, { lat: e.latlng.lat, lon: e.latlng.lng, ident: `Map Click ${activeDrawingPoints.length + 1}` }];
+        if (newPts.length === 3) {
+          onDrawingCompleted({
+            type: "triangle",
+            points: newPts,
+          });
+          setActiveDrawingPoints([]);
+        } else {
+          setActiveDrawingPoints(newPts);
+        }
+      } else if (drawingMode === "circle") {
+        onDrawingCompleted({
+          type: "circle",
+          center: { lat: e.latlng.lat, lon: e.latlng.lng },
+          radius: circleRadiusNm,
+          points: [],
+        });
+      }
+    },
+  });
+
+  return null;
+}
+
+function MapController({ selected }: { selected: { lat: number; lon: number } | null }) {
+  const map = useMap();
+  const lastSelectedRef = useRef<{ lat: number; lon: number } | null>(null);
+  const isFirstRenderRef = useRef(true);
+
+  useEffect(() => {
+    const handleFitBounds = (e: any) => {
+      const points = e.detail;
+      if (!points || points.length === 0) return;
+      const bounds = points.map((p: any) => [p.lat, p.lon] as [number, number]);
+      map.fitBounds(bounds, { padding: [50, 50] });
+    };
+
+    window.addEventListener("skyNav.map.fitBounds" as any, handleFitBounds);
+    return () => {
+      window.removeEventListener("skyNav.map.fitBounds" as any, handleFitBounds);
+    };
+  }, [map]);
+
+  useEffect(() => {
+    if (!selected) return;
+
+    const hasSavedCenter = typeof window !== "undefined" && !!localStorage.getItem("skyNavigator_mapCenter");
+    const isNewSelection = !lastSelectedRef.current || 
+      lastSelectedRef.current.lat !== selected.lat || 
+      lastSelectedRef.current.lon !== selected.lon;
+
+    if (isNewSelection) {
+      const shouldCenter = !isFirstRenderRef.current || !hasSavedCenter;
+      if (shouldCenter) {
+        map.setView([selected.lat, selected.lon], Math.max(map.getZoom(), 8));
+      }
+      lastSelectedRef.current = selected;
+    }
+    
+    isFirstRenderRef.current = false;
+  }, [selected, map]);
+
+  return null;
+}
+
+function MapViewWatcher() {
+  const map = useMap();
+  useMapEvents({
+    moveend() {
+      const center = map.getCenter();
+      try {
+        localStorage.setItem("skyNavigator_mapCenter", JSON.stringify([center.lat, center.lng]));
+      } catch (e) {
+        console.error("Failed to save map center to localStorage:", e);
+      }
+    },
+    zoomend() {
+      const zoom = map.getZoom();
+      try {
+        localStorage.setItem("skyNavigator_mapZoom", zoom.toString());
+      } catch (e) {
+        console.error("Failed to save map zoom to localStorage:", e);
+      }
+    }
+  });
+  return null;
+}
+
+function CenteringController({
+  followMode,
+  livePosition,
+  autoRecenter
+}: {
+  followMode: string;
+  livePosition: { lat: number; lon: number } | null;
+  autoRecenter: string;
+}) {
+  const map = useMap();
+  const lastCenterTimeRef = useRef<number>(Date.now());
+  const userInteractedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!livePosition) return;
+    if (followMode === "lock_center") {
+      map.setView([livePosition.lat, livePosition.lon]);
+    } else if (followMode === "follow") {
+      if (!userInteractedRef.current) {
+        map.setView([livePosition.lat, livePosition.lon]);
+      }
+    }
+  }, [livePosition, followMode, map]);
+
+  useEffect(() => {
+    if (followMode !== "follow" || autoRecenter === "off") {
+      userInteractedRef.current = false;
+      return;
+    }
+
+    const intervalSec = parseInt(autoRecenter, 10);
+    if (isNaN(intervalSec)) return;
+
+    const onInteraction = () => {
+      userInteractedRef.current = true;
+      lastCenterTimeRef.current = Date.now();
+    };
+
+    map.on("dragstart", onInteraction);
+    map.on("zoomstart", onInteraction);
+
+    const timer = setInterval(() => {
+      if (userInteractedRef.current) {
+        const elapsed = (Date.now() - lastCenterTimeRef.current) / 1000;
+        if (elapsed >= intervalSec) {
+          userInteractedRef.current = false;
+          if (livePosition) {
+            map.setView([livePosition.lat, livePosition.lon]);
+          }
+        }
+      }
+    }, 1000);
+
+    return () => {
+      map.off("dragstart", onInteraction);
+      map.off("zoomstart", onInteraction);
+      clearInterval(timer);
+    };
+  }, [followMode, autoRecenter, livePosition, map]);
+
   return null;
 }
 
@@ -114,18 +439,170 @@ if (typeof window !== "undefined") {
     popupAnchor: [0, -32],
   });
 }
+function getIcaoHash(icao: string): number {
+  let hash = 0;
+  for (let i = 0; i < icao.length; i++) {
+    hash = (hash << 5) - hash + icao.charCodeAt(i);
+  }
+  return Math.abs(hash);
+}
+
+function generateMockNotams(icao: string, name: string): string[] {
+  const hash = getIcaoHash(icao);
+  
+  const pool = [
+    "RUNWAY WIP (WORK IN PROGRESS) NEAR TAXIWAY CHARLIE. TAXI SPEED RESTRICTED TO 10KTS.",
+    "BIRD CONCENTRATION IN THE VICINITY OF AIRFIELD. INCREASED FLOCK ACTIVITY REPORTED IN RUNWAY CORRIDORS.",
+    "AIRPORT OBSTACLE (MOBILE CRANE) 1.8NM NE OF FIELD. HEIGHT 142FT AGL. NIGHT MARKED.",
+    "NAVIGATION AID (VOR/DME) 'IBB' 115.30 MHZ OPERATING IN STANDBY MODE DUE TO ANCILLARY APU MAINTENANCE.",
+    "RUNWAY APPROACH LIGHTING SYSTEM (ALS) OUT OF SERVICE DUE TO TRANSISTOR ANCILLARY UPGRADES.",
+    "TAXIWAY FOXTROT WIDTH REDUCED TO 15 METERS. WIDEBODY AIRCRAFT EXERCISE TRANSIT CAUTION.",
+    "GPS AND GNSS SATELLITE NAVIGATION ADVISORY: EXPECT MINOR SIGNAL DEGRADATION DUE TO SOLAR IONOSPHERIC ACTIVITY.",
+    "FUEL REFUELING DELAYS OF UP TO 30 MINUTES EXPECTED DUE TO HYDRANT PUMP VALVE MAINTENANCE.",
+    "CAT-II ILS RWY 28 LOCALIZER CALIBRATION IN PROGRESS. EXPECT MINOR INTERCEPTER VECTORING DELAYS.",
+    "DISPLACED THRESHOLD RUNWAY 27 BY 150 METERS DUE TO RUNWAY SURFACE RECONSTRUCTION WORKS.",
+    "WIND SHEAR ADVISORY: SPEED FLUCTUATIONS AND ROTATING VORTICES DETECTED ON APPROACH TO RUNWAY 09.",
+    "OBSTACLE (RADIO TOWER) 2.4NM WEST OF AERODROME. OBSTACLE ELEVATION 320FT AMSL. RED NIGHT FLASHING LIGHT OPERATIVE."
+  ];
+
+  // Pick 2 completely unique NOTAMs based on the station's ICAO hash
+  const idx1 = hash % pool.length;
+  const idx2 = (hash + 3) % pool.length;
+  
+  return [
+    `${icao}: ${pool[idx1]}`,
+    `${icao}: ${pool[idx2]}`
+  ];
+}
+
+function generateMockWarnings(category: string, metarObs: any): string[] {
+  const warnings: string[] = [];
+
+  if (metarObs?.windSpeed && metarObs.windSpeed > 15) {
+    warnings.push(`STRONG WIND WARNING: Surface wind is ${Math.round(metarObs.windSpeed)}kt from ${Math.round(metarObs.windDirection)}°. Expect low-level wind shear on final.`);
+  } else if (category === "IFR" || category === "LIFR") {
+    warnings.push("IFR CONDITIONS ADVISORY: Ceiling/visibility below VFR minima. Instrument flight rules strictly in force.");
+  }
+
+  if (metarObs?.weatherCode && metarObs.weatherCode >= 95) {
+    warnings.push("SEVERE CONVECTIVE WARNING: Convective cells / heavy thunderstorms active in terminal control area. Wind shear alert active.");
+  }
+
+  return warnings;
+}
+
+function getAirportSvg(type: string, color: string) {
+  const lowercaseType = (type || "").toLowerCase();
+  if (lowercaseType.includes("heliport") || lowercaseType.includes("helipad")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.35"/>
+        <path d="M7 6V14M13 6V14M7 10H13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    `;
+  } else if (lowercaseType.includes("seaplane") || lowercaseType.includes("seaport")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.2"/>
+        <path d="M10 4V13M7 10H13M10 13C8.5 13 7 11.5 7 10M10 13C11.5 13 13 11.5 13 10M10 4C10.8 4 11.5 4.7 11.5 5.5C11.5 6.3 10.8 7 10 7C9.2 7 8.5 6.3 8.5 5.5C8.5 4.7 9.2 4 10 4Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    `;
+  } else {
+    // Standard airport
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <line x1="10" y1="1" x2="10" y2="4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <line x1="10" y1="16" x2="10" y2="19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <line x1="1" y1="10" x2="4" y2="10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <line x1="16" y1="10" x2="19" y2="10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="10" cy="10" r="5" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.35"/>
+      </svg>
+    `;
+  }
+}
+
+function getNavaidSvg(type: string, color: string) {
+  const t = (type || "").toUpperCase();
+  if (t === "VOR/DME" || t === "VOR-DME" || t === "VOR_DME") {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <rect x="3.5" y="3.5" width="13" height="13" rx="1" stroke="currentColor" stroke-width="1.8" fill="none"/>
+        <polygon points="10,5 14.5,7.5 14.5,12.5 10,15 5.5,12.5 5.5,7.5" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity="0.25"/>
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+      </svg>
+    `;
+  } else if (t.includes("VORTAC")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <polygon points="10,4 15.2,7 15.2,13 10,16 4.8,13 4.8,7" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity="0.25"/>
+        <polygon points="10,2 12,5 8,5" fill="currentColor"/>
+        <polygon points="16,14.5 13,12.5 15,11" fill="currentColor"/>
+        <polygon points="4,14.5 5,11 7,12.5" fill="currentColor"/>
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+      </svg>
+    `;
+  } else if (t.includes("VOR")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <polygon points="10,3 16.06,6.5 16.06,13.5 10,17 3.94,13.5 3.94,6.5" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.25"/>
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+      </svg>
+    `;
+  } else if (t.includes("DME")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <rect x="3.5" y="3.5" width="13" height="13" rx="1.5" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.25"/>
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+      </svg>
+    `;
+  } else if (t.includes("NDB")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+        <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3, 2.5" fill="none"/>
+      </svg>
+    `;
+  } else if (t.includes("TACAN")) {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="2" fill="currentColor"/>
+        <polygon points="10,4 16,14.5 4,14.5" stroke="currentColor" stroke-width="1.8" fill="none"/>
+        <polygon points="10,2 12.5,5.5 7.5,5.5" fill="currentColor"/>
+        <polygon points="17.5,15.5 14.5,12 17,12" fill="currentColor"/>
+        <polygon points="2.5,15.5 3,12 5.5,12" fill="currentColor"/>
+      </svg>
+    `;
+  } else {
+    return `
+      <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+        <circle cx="10" cy="10" r="5" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.6"/>
+      </svg>
+    `;
+  }
+}
+
+function getFixSvg(color: string = "#64748b") {
+  return `
+    <svg width="12" height="12" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg" style="color: ${color}">
+      <polygon points="6,2 11,10.5 1,10.5" stroke="currentColor" stroke-width="1.5" fill="currentColor" fill-opacity="0.1"/>
+    </svg>
+  `;
+}
+
 function AirportMarker({
   a,
   refData,
   onSelect,
   onPoiClick,
   onSelectAirport,
+  showFlightRules = true,
 }: {
   a: any;
   refData: any;
   onSelect: any;
   onPoiClick: any;
   onSelectAirport?: (icao: string) => void;
+  showFlightRules?: boolean;
 }) {
   const [hovered, setHovered] = useState(false);
   const [metar, setMetar] = useState<string | null>(null);
@@ -171,18 +648,17 @@ function AirportMarker({
     };
   }, [hovered, a.icao, a.category, refData?.name]);
 
-  const catColor = CATEGORY_COLORS[a.category] ?? "#64748b";
+  const catColor = showFlightRules ? (CATEGORY_COLORS[a.category] ?? "#64748b") : "#94a3b8";
 
   return (
-    <CircleMarker
-      center={[a.lat, a.lon]}
-      radius={9}
-      pathOptions={{
-        color: catColor,
-        fillColor: catColor,
-        fillOpacity: 0.9,
-        weight: 2,
-      }}
+    <Marker
+      position={[a.lat, a.lon]}
+      icon={L.divIcon({
+        html: `<div class="flex items-center justify-center">${getAirportSvg(a.type || refData?.type || "airport", catColor)}</div>`,
+        className: "custom-airport-icon",
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+      })}
       eventHandlers={{
         click: () => {
           onPoiClick?.(`apt:${a.icao}`);
@@ -195,6 +671,13 @@ function AirportMarker({
         },
       }}
     >
+      {!hovered && (
+        <Tooltip sticky>
+          <span className="font-sans text-[10.5px] font-semibold">
+            {a.icao} ({refData?.name || a.name || "Airport"})
+          </span>
+        </Tooltip>
+      )}
       {hovered && (
         <Tooltip
           permanent={true}
@@ -327,7 +810,7 @@ function AirportMarker({
         </div>
       </Tooltip>
       )}
-    </CircleMarker>
+    </Marker>
   );
 }
 
@@ -346,6 +829,104 @@ const BEAUFORT_COLORS = [
   "#a855f7",
   "#a855f7",
 ];
+
+function getGeoJsonCoordinates(f: any): any {
+  if (!f || !f.geometry) return [];
+  const { type, coordinates } = f.geometry;
+  if (type === "Polygon") {
+    return coordinates.map((ring: any[]) => ring.map((coord) => [coord[1], coord[0]] as [number, number]));
+  }
+  if (type === "MultiPolygon") {
+    return coordinates.map((poly: any[]) => poly.map((ring: any[]) => ring.map((coord) => [coord[1], coord[0]] as [number, number])));
+  }
+  return [];
+}
+
+function ViewportFeaturesFetcher({
+  aviationPrefs,
+  fetchRealAirports,
+  fetchRealNavaids,
+  fetchRealFixes,
+  fetchRealAirspaces,
+  fetchRealRunways,
+  onAirportsFetched,
+  onNavaidsFetched,
+  onFixesFetched,
+  onAirspacesFetched,
+  onRunwaysFetched
+}: {
+  aviationPrefs: AviationMapPrefs;
+  fetchRealAirports: any;
+  fetchRealNavaids: any;
+  fetchRealFixes: any;
+  fetchRealAirspaces: any;
+  fetchRealRunways: any;
+  onAirportsFetched: (data: any[]) => void;
+  onNavaidsFetched: (data: any[]) => void;
+  onFixesFetched: (data: any[]) => void;
+  onAirspacesFetched: (data: any) => void;
+  onRunwaysFetched: (data: any) => void;
+}) {
+  const map = useMap();
+
+  const performFetch = async () => {
+    try {
+      const bounds = map.getBounds();
+      const minLat = bounds.getSouth();
+      const minLon = bounds.getWest();
+      const maxLat = bounds.getNorth();
+      const maxLon = bounds.getEast();
+      const bbox = { minLat, minLon, maxLat, maxLon };
+
+      if (aviationPrefs.showAirports) {
+        fetchRealAirports({ data: bbox }).then(onAirportsFetched).catch(console.error);
+      }
+      const hasNavaidToggles = aviationPrefs.showVor || aviationPrefs.showDme || aviationPrefs.showNdb || aviationPrefs.showTacan;
+      if (hasNavaidToggles) {
+        fetchRealNavaids({ data: bbox }).then(onNavaidsFetched).catch(console.error);
+      }
+      const hasFixToggles = aviationPrefs.showWaypoints || aviationPrefs.showIntersections || aviationPrefs.showRnavFixes;
+      if (hasFixToggles) {
+        fetchRealFixes({ data: bbox }).then(onFixesFetched).catch(console.error);
+      }
+      const hasAirspaceToggles = aviationPrefs.showClassA || aviationPrefs.showClassB || 
+        aviationPrefs.showClassC || aviationPrefs.showClassD || 
+        aviationPrefs.showRestricted || aviationPrefs.showDanger || 
+        aviationPrefs.showProhibited || aviationPrefs.showMilitary;
+      if (hasAirspaceToggles) {
+        fetchRealAirspaces({ data: bbox }).then(onAirspacesFetched).catch(console.error);
+      }
+      if (aviationPrefs.showRunways && map.getZoom() >= 11) {
+        fetchRealRunways({ data: bbox }).then(onRunwaysFetched).catch(console.error);
+      }
+    } catch (e) {
+      console.error("Error performing viewport features fetch", e);
+    }
+  };
+
+  useMapEvents({
+    moveend() {
+      performFetch();
+    },
+    zoomend() {
+      performFetch();
+    }
+  });
+
+  useEffect(() => {
+    performFetch();
+  }, [
+    aviationPrefs.showAirports,
+    aviationPrefs.showVor, aviationPrefs.showDme, aviationPrefs.showNdb, aviationPrefs.showTacan,
+    aviationPrefs.showWaypoints, aviationPrefs.showIntersections, aviationPrefs.showRnavFixes,
+    aviationPrefs.showClassA, aviationPrefs.showClassB, aviationPrefs.showClassC, aviationPrefs.showClassD,
+    aviationPrefs.showRestricted, aviationPrefs.showDanger, aviationPrefs.showProhibited, aviationPrefs.showMilitary,
+    aviationPrefs.showRunways,
+    map
+  ]);
+
+  return null;
+}
 
 function getWeatherEmoji(code: number): string {
   if (code === 0) return "☀️";
@@ -377,6 +958,17 @@ export default function MapShell({
   routeWaypoints,
   onRouteClick,
   onRouteWaypointClick,
+  customMarkers = [],
+  drawings = [],
+  drawingMode = null,
+  activeColor = "#ec4899",
+  activeWeight = 3,
+  activeFill = false,
+  circleRadiusNm = 5,
+  activeDrawingPoints = [],
+  setActiveDrawingPoints,
+  onDrawingCompleted,
+  editingShapeId,
   livePosition,
   livePositionMode,
   liveHeading,
@@ -387,8 +979,145 @@ export default function MapShell({
   gibsDate,
   gibsBaseUrl,
   satelliteOpacity,
+  activeTrack,
+  historyTracks = [],
+  aviationPrefs = DEFAULT_AVIATION_PREFS,
+  showObstructions = false,
+  highestObstruction = null,
+  allObstacles = [],
+  elevationProfile = [],
 }: Props) {
-  const styleDef = getMapStyleById(mapStyleId);
+  const DEFAULT_CENTER: [number, number] = [INDIA_BOUNDS.centerLat, INDIA_BOUNDS.centerLon];
+  const DEFAULT_ZOOM = 5;
+
+  const [initialCenter] = useState<[number, number]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("skyNavigator_mapCenter");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === "number" && typeof parsed[1] === "number") {
+            return parsed as [number, number];
+          }
+        }
+      } catch (e) {
+        console.error("Failed to load map center from localStorage:", e);
+      }
+    }
+    return DEFAULT_CENTER;
+  });
+
+  const [initialZoom] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("skyNavigator_mapZoom");
+        if (saved) {
+          const parsed = parseInt(saved, 10);
+          if (!isNaN(parsed)) return parsed;
+        }
+      } catch (e) {
+        console.error("Failed to load map zoom from localStorage:", e);
+      }
+    }
+    return DEFAULT_ZOOM;
+  });
+
+  const fetchRealAirports = useServerFn(getRealAirports);
+  const fetchRealNavaids = useServerFn(getRealNavaids);
+  const fetchRealFixes = useServerFn(getRealFixes);
+  const fetchRealAirspaces = useServerFn(getRealAirspaces);
+  const fetchRealRunways = useServerFn(getRealRunways);
+  const fetchRealSigmets = useServerFn(getRealSigmets);
+  const fetchGlobalFirs = useServerFn(getGlobalFirs);
+
+  const [realAirports, setRealAirports] = useState<any[]>([]);
+  const [realNavaids, setRealNavaids] = useState<any[]>([]);
+  const [realFixes, setRealFixes] = useState<any[]>([]);
+  const [realClassAirspaces, setRealClassAirspaces] = useState<any>({ type: "FeatureCollection", features: [] });
+  const [realSpecialAirspaces, setRealSpecialAirspaces] = useState<any>({ type: "FeatureCollection", features: [] });
+  const [realRunways, setRealRunways] = useState<any>({ type: "FeatureCollection", features: [] });
+  const [realSigmets, setRealSigmets] = useState<any>({ isigmet: { type: "FeatureCollection", features: [] }, airsigmet: { type: "FeatureCollection", features: [] } });
+  const [globalFirs, setGlobalFirs] = useState<any>({ type: "FeatureCollection", features: [] });
+
+  useEffect(() => {
+    if (aviationPrefs.showFir) {
+      fetchGlobalFirs({}).then(setGlobalFirs).catch(console.error);
+    }
+  }, [aviationPrefs.showFir]);
+
+  useEffect(() => {
+    const hasSigmetToggles = (aviationPrefs.showSigmets && aviationPrefs.sigmetOpacity > 0) || 
+                             (aviationPrefs.showAirmets && aviationPrefs.airmetOpacity > 0);
+    if (hasSigmetToggles) {
+      fetchRealSigmets({}).then(setRealSigmets).catch(console.error);
+    }
+  }, [aviationPrefs.showSigmets, aviationPrefs.showAirmets, aviationPrefs.sigmetOpacity, aviationPrefs.airmetOpacity]);
+
+  const rotationAngle = (() => {
+    if (mode !== "aviation") return 0;
+    const oMode = aviationPrefs?.orientationMode || "north";
+    if (oMode === "heading" || oMode === "track") {
+      return liveHeading ?? 0;
+    }
+    if (oMode === "course") {
+      if (routeWaypoints && routeWaypoints.length >= 2) {
+        let activeFrom = routeWaypoints[0];
+        let activeTo = routeWaypoints[1];
+        if (livePosition && routeWaypoints.length >= 2) {
+          let minD = Infinity;
+          for (let i = 0; i < routeWaypoints.length - 1; i++) {
+            const legFrom = routeWaypoints[i];
+            const dist = Math.hypot(livePosition.lat - legFrom.lat, livePosition.lon - legFrom.lon);
+            if (dist < minD) {
+              minD = dist;
+              activeFrom = routeWaypoints[i];
+              activeTo = routeWaypoints[i+1];
+            }
+          }
+        }
+        if (activeFrom && activeTo) {
+          const dLon = (activeTo.lon - activeFrom.lon) * Math.PI / 180;
+          const lat1 = activeFrom.lat * Math.PI / 180;
+          const lat2 = activeTo.lat * Math.PI / 180;
+          const y = Math.sin(dLon) * Math.cos(lat2);
+          const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+          return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+        }
+      }
+      return liveHeading ?? 0;
+    }
+    return 0;
+  })();
+
+  const isNightActive = (() => {
+    const nMode = aviationPrefs?.nightMode || "auto";
+    if (nMode === "night") return true;
+    if (nMode === "day") return false;
+    if (nMode === "twilight") return true;
+    if (nMode === "auto") {
+      const hr = new Date().getHours();
+      return hr < 6 || hr > 19;
+    }
+    return false;
+  })();
+
+  const showRings = aviationPrefs?.showRangeRings && aviationPrefs.showRangeRings !== "off";
+  const ringsRadiusNm = showRings ? parseInt(aviationPrefs.showRangeRings, 10) : 0;
+  const ringsCenter = livePosition || selected;
+
+  const centerlineDistNm = aviationPrefs?.showCenterline && aviationPrefs.showCenterline !== "off" ? parseFloat(aviationPrefs.showCenterline) : 0;
+  let centerlineCoords: [number, number][] = [];
+  if (livePosition && liveHeading != null && centerlineDistNm > 0) {
+    const dest = destinationPoint(livePosition, liveHeading, centerlineDistNm);
+    centerlineCoords = [
+      [livePosition.lat, livePosition.lon],
+      [dest.lat, dest.lon]
+    ];
+  }
+
+  const finalStyleId = mapStyleId;
+
+  const styleDef = getMapStyleById(finalStyleId);
   const styleUrl = resolveMapStyleUrl(styleDef, { googleMapsApiKey, maplibreStyleUrl });
   const fallbackStyle = getMapStyleById(DEFAULT_MAP_STYLE_ID);
   const fallbackUrl = resolveMapStyleUrl(fallbackStyle, { googleMapsApiKey, maplibreStyleUrl })!;
@@ -507,21 +1236,57 @@ export default function MapShell({
   }, [onRainViewerReady]);
   const rvHost = "https://tilecache.rainviewer.com";
 
+  const isRotated = rotationAngle !== 0;
+  const mapContainerStyle = isRotated 
+    ? { height: "142%", width: "142%", margin: "-21% 0 0 -21%" } 
+    : { height: "100%", width: "100%" };
+
+  const brightnessOpacity = 1 - (aviationPrefs?.brightness ?? 100) / 100;
+
   return (
     <>
+      <div className={`w-full h-full overflow-hidden relative ${isNightActive ? "aviation-night-tiles" : ""}`}>
+      {isRotated && (
+        <style>{`
+          .leaflet-map-pane {
+            transform: rotate(${-rotationAngle}deg);
+            transform-origin: center;
+          }
+          .leaflet-marker-icon, .leaflet-popup, .leaflet-tooltip, .custom-city-marker-div, .custom-tooltip, .custom-sequence-marker-div, .custom-sticky-note-div {
+            transform: rotate(${rotationAngle}deg) !important;
+          }
+          .leaflet-aircraft-marker > div {
+            transform: rotate(${(liveHeading ?? 0) - rotationAngle}deg) !important;
+          }
+        `}</style>
+      )}
+      <style>{`
+        .aviation-night-tiles .leaflet-tile-pane {
+          filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(1.1);
+        }
+        /* Prevent weather and satellite images from being inverted */
+        .aviation-night-tiles .leaflet-tile-pane .leaflet-layer:not(:first-child) {
+          filter: none !important;
+        }
+      `}</style>
+
+      {brightnessOpacity > 0 && (
+        <div 
+          className="absolute inset-0 bg-black pointer-events-none z-[499]"
+          style={{ opacity: brightnessOpacity }}
+        />
+      )}
+
       <MapContainer
-        center={[INDIA_BOUNDS.centerLat, INDIA_BOUNDS.centerLon]}
-        zoom={5}
-        minZoom={4}
-        maxZoom={12}
-        maxBounds={[
-          [INDIA_BOUNDS.latMin - 5, INDIA_BOUNDS.lonMin - 5],
-          [INDIA_BOUNDS.latMax + 5, INDIA_BOUNDS.lonMax + 5],
-        ]}
-        style={{ height: "100%", width: "100%" }}
-        zoomControl={true}
+        center={initialCenter}
+        zoom={initialZoom}
+        minZoom={2}
+        maxZoom={18}
+        style={mapContainerStyle}
+        zoomControl={false}
         attributionControl={true}
       >
+        <ZoomControl position="bottomright" />
         {activeStyle.kind === "vector" ? (
           <MapLibreTileLayer key={activeStyle.id} url={activeUrl} style={activeUrl} attribution={activeStyle.attribution} mode={mode} />
         ) : (
@@ -530,6 +1295,16 @@ export default function MapShell({
             url={activeUrl}
             attribution={activeStyle.attribution}
             {...(activeStyle.subdomains ? { subdomains: activeStyle.subdomains } : {})}
+          />
+        )}
+
+        {mode === "aviation" && aviationPrefs?.terrainIntensity != null && aviationPrefs.terrainIntensity > 0 && (
+          <TileLayer
+            key="hillshade"
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}"
+            opacity={aviationPrefs.terrainIntensity / 100}
+            zIndex={2}
+            attribution="&copy; ESRI Hillshade"
           />
         )}
 
@@ -637,6 +1412,147 @@ export default function MapShell({
 
 
         <ClickHandler onSelect={onSelect} />
+        {owmApiKey && activeOverlays.wind && (
+          <TileLayer url={owm("wind_new")} opacity={0.6} zIndex={402} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.temp && (
+          <TileLayer url={owm("temp_new")} opacity={0.6} zIndex={403} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.clouds && (
+          <TileLayer url={owm("clouds_new")} opacity={0.6} zIndex={404} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.precip && (
+          <TileLayer url={owm("precipitation_new")} opacity={0.7} zIndex={405} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.pressure && (
+          <TileLayer url={owm("pressure_new")} opacity={0.5} zIndex={406} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.humidity && (
+          <TileLayer url={owm("humidity_new")} opacity={0.55} zIndex={407} attribution="&copy; OpenWeatherMap" />
+        )}
+        {owmApiKey && activeOverlays.snow && (
+          <TileLayer url={owm("snow")} opacity={0.6} zIndex={408} attribution="&copy; OpenWeatherMap" />
+        )}
+
+        <ClickHandler onSelect={onSelect} drawingMode={drawingMode} />
+        <MapController selected={selected} />
+        <MapViewWatcher />
+        {mode === "aviation" && (
+          <CenteringController
+            followMode={aviationPrefs.followMode || "free"}
+            livePosition={livePosition ?? null}
+            autoRecenter={aviationPrefs.autoRecenter || "off"}
+          />
+        )}
+        {mode === "aviation" && (
+          <ViewportFeaturesFetcher
+            aviationPrefs={aviationPrefs}
+            fetchRealAirports={fetchRealAirports}
+            fetchRealNavaids={fetchRealNavaids}
+            fetchRealFixes={fetchRealFixes}
+            fetchRealAirspaces={fetchRealAirspaces}
+            fetchRealRunways={fetchRealRunways}
+            onAirportsFetched={setRealAirports}
+            onNavaidsFetched={setRealNavaids}
+            onFixesFetched={setRealFixes}
+            onAirspacesFetched={(data) => {
+              setRealClassAirspaces(data.classAirspace ?? { type: "FeatureCollection", features: [] });
+              setRealSpecialAirspaces(data.specialUseAirspace ?? { type: "FeatureCollection", features: [] });
+            }}
+            onRunwaysFetched={setRealRunways}
+          />
+        )}
+
+        {showRings && ringsCenter && (
+          <>
+            {[1, 2, 3].map((mult) => {
+              const radiusMeters = ringsRadiusNm * mult * 1852;
+              return (
+                <Circle
+                  key={`range-ring-${mult}`}
+                  center={[ringsCenter.lat, ringsCenter.lon]}
+                  radius={radiusMeters}
+                  pathOptions={{
+                    color: "#06b6d4",
+                    weight: 1.2,
+                    dashArray: "4, 4",
+                    fillColor: "#06b6d4",
+                    fillOpacity: 0.015,
+                  }}
+                />
+              );
+            })}
+          </>
+        )}
+
+        {centerlineCoords.length > 0 && (
+          <Polyline
+            positions={centerlineCoords}
+            pathOptions={{
+              color: "#fb7185",
+              weight: 2,
+              dashArray: "10, 5",
+            }}
+          />
+        )}
+
+        {drawingMode && setActiveDrawingPoints && onDrawingCompleted && (
+          <DrawingEventHandler
+            drawingMode={drawingMode}
+            activeDrawingPoints={activeDrawingPoints}
+            setActiveDrawingPoints={setActiveDrawingPoints}
+            onDrawingCompleted={onDrawingCompleted}
+            activeColor={activeColor}
+            activeWeight={activeWeight}
+            activeFill={activeFill}
+            circleRadiusNm={circleRadiusNm}
+          />
+        )}
+
+        {/* Render active in-progress drawing */}
+        {drawingMode && activeDrawingPoints && activeDrawingPoints.length > 0 && (
+          <>
+            {drawingMode === "freehand" && (
+              <Polyline
+                positions={activeDrawingPoints.map((p) => [p.lat, p.lon] as [number, number])}
+                pathOptions={{ color: activeColor, weight: activeWeight, dashArray: "4, 6" }}
+              />
+            )}
+            {(drawingMode === "polygon" || drawingMode === "triangle") && (
+              <>
+                {activeDrawingPoints.length >= 3 ? (
+                  <Polygon
+                    positions={activeDrawingPoints.map((p) => [p.lat, p.lon] as [number, number])}
+                    pathOptions={{
+                      color: activeColor,
+                      weight: activeWeight,
+                      fillColor: activeColor,
+                      fillOpacity: activeFill ? 0.25 : 0.08,
+                    }}
+                  />
+                ) : activeDrawingPoints.length === 2 ? (
+                  <Polyline
+                    positions={activeDrawingPoints.map((p) => [p.lat, p.lon] as [number, number])}
+                    pathOptions={{ color: activeColor, weight: activeWeight }}
+                  />
+                ) : null}
+                {activeDrawingPoints.map((pt, idx) => (
+                  <Fragment key={`active-vertex-frag-${idx}`}>
+                    <CircleMarker
+                      center={[pt.lat, pt.lon]}
+                      radius={4}
+                      pathOptions={{ color: activeColor, fillColor: "#fff", fillOpacity: 1, weight: 2 }}
+                    />
+                    <Marker
+                      position={[pt.lat, pt.lon]}
+                      icon={createSequenceIcon(idx, pt.ident ?? "", activeColor)}
+                    />
+                  </Fragment>
+                ))}
+              </>
+            )}
+          </>
+        )}
 
         {mode === "ground" &&
           cityData?.map((c) => {
@@ -677,34 +1593,157 @@ export default function MapShell({
             );
           })}
 
-        {mode === "aviation" &&
-          (airportData ?? AVIATION_STATIONS.map((a) => ({ ...a, category: null }))).map((a: any) => {
-            const ref = AVIATION_STATIONS.find((s) => s.icao === a.icao);
+        {/* Render Airports */}
+        {mode === "aviation" && aviationPrefs?.showAirports && (() => {
+          const rendered = new Set<string>();
+          const list: any[] = [];
+          
+          realAirports.forEach((a) => {
+            if (!a.icao) return;
+            rendered.add(a.icao);
+            list.push(a);
+          });
+          
+          (airportData ?? []).forEach((a) => {
+            if (!a.icao || rendered.has(a.icao)) return;
+            rendered.add(a.icao);
+            list.push(a);
+          });
+
+          return list.map((a: any) => {
+            const ref = AVIATION_STATIONS.find((s) => s.icao === a.icao) || {
+              icao: a.icao,
+              name: a.name || a.icao,
+              lat: a.lat,
+              lon: a.lon,
+              elevation: a.elev ?? 0,
+              runways: [],
+              terminals: [],
+              city: a.state || a.country || "",
+            };
+            const matchedLive = (airportData ?? []).find((ad: any) => ad.icao === a.icao);
+            const category = matchedLive?.category ?? a.category ?? null;
             return (
               <AirportMarker
-                key={a.icao}
-                a={a}
+                key={`apt-marker-${a.icao}`}
+                a={{ ...a, category }}
                 refData={ref}
                 onSelect={onSelect}
                 onPoiClick={onPoiClick}
                 onSelectAirport={onSelectAirport}
+                showFlightRules={aviationPrefs?.showFlightRules}
               />
             );
-          })}
+          });
+        })()}
 
-        {mode === "aviation" &&
-          INDIA_WAYPOINTS.map((w) => (
-            <CircleMarker
-              key={`wp-${w.ident}`}
-              center={[w.lat, w.lon]}
-              radius={5}
-              pathOptions={{
-                color: w.type === "VOR" ? "#a78bfa" : "#64748b",
-                fillColor: w.type === "VOR" ? "#a78bfa" : "transparent",
-                fillOpacity: 0.6,
-                weight: 2,
-                dashArray: w.type === "FIX" ? "2,2" : undefined,
-              }}
+        {/* Render Navaids */}
+        {mode === "aviation" && (() => {
+          const renderedKeys = new Set<string>();
+          const list: any[] = [];
+          
+          realNavaids.forEach((w) => {
+            const key = `${w.ident}-${w.lat.toFixed(3)}-${w.lon.toFixed(3)}`;
+            renderedKeys.add(key);
+            list.push(w);
+          });
+
+          INDIA_WAYPOINTS.forEach((w) => {
+            if (w.type === "VOR") {
+              const key = `${w.ident}-${w.lat.toFixed(3)}-${w.lon.toFixed(3)}`;
+              if (renderedKeys.has(key)) return;
+              renderedKeys.add(key);
+              list.push(w);
+            }
+          });
+
+          return list.map((w: any) => {
+            const type = (w.type || "VOR").toUpperCase();
+            let shouldShow = false;
+            let color = "#a78bfa";
+            
+            if (type.includes("VOR") && aviationPrefs.showVor) {
+              shouldShow = true;
+              color = "#a78bfa";
+            } else if (type.includes("DME") && aviationPrefs.showDme) {
+              shouldShow = true;
+              color = "#38bdf8";
+            } else if (type.includes("NDB") && aviationPrefs.showNdb) {
+              shouldShow = true;
+              color = "#f43f5e";
+            } else if (type.includes("TACAN") && aviationPrefs.showTacan) {
+              shouldShow = true;
+              color = "#eab308";
+            }
+
+            if (!shouldShow) return null;
+
+            return (
+              <Marker
+                key={`navaid-${w.ident}-${w.lat}-${w.lon}`}
+                position={[w.lat, w.lon]}
+                icon={L.divIcon({
+                  html: `<div class="flex items-center justify-center">${getNavaidSvg(w.type, color)}</div>`,
+                  className: "custom-navaid-icon",
+                  iconSize: [20, 20],
+                  iconAnchor: [10, 10],
+                })}
+                eventHandlers={{
+                  click: () => {
+                    onPoiClick?.(`wp:${w.ident}`);
+                    onSelect({ lat: w.lat, lon: w.lon });
+                  },
+                }}
+              >
+                <Tooltip sticky>
+                  <span className="font-sans text-[10.5px] font-semibold">
+                    {w.ident} ({w.name || w.type})
+                  </span>
+                </Tooltip>
+                <Popup>
+                  <div className="font-display text-xs">
+                    <div className="font-semibold">
+                      {w.ident} <span className="opacity-60">({w.type})</span>
+                    </div>
+                    <div className="opacity-70">{w.name}</div>
+                    {w.freq && <div className="text-[10px] text-muted-foreground font-mono">Freq: {w.freq}</div>}
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          });
+        })()}
+
+        {/* Render Fixes / Intersections */}
+        {mode === "aviation" && (aviationPrefs.showWaypoints || aviationPrefs.showRnavFixes || aviationPrefs.showIntersections) && (() => {
+          const renderedKeys = new Set<string>();
+          const list: any[] = [];
+          
+          realFixes.forEach((w) => {
+            const key = `${w.ident}-${w.lat.toFixed(3)}-${w.lon.toFixed(3)}`;
+            renderedKeys.add(key);
+            list.push(w);
+          });
+
+          INDIA_WAYPOINTS.forEach((w) => {
+            if (w.type === "FIX") {
+              const key = `${w.ident}-${w.lat.toFixed(3)}-${w.lon.toFixed(3)}`;
+              if (renderedKeys.has(key)) return;
+              renderedKeys.add(key);
+              list.push(w);
+            }
+          });
+
+          return list.map((w: any) => (
+            <Marker
+              key={`fix-${w.ident}-${w.lat}-${w.lon}`}
+              position={[w.lat, w.lon]}
+              icon={L.divIcon({
+                html: `<div class="flex items-center justify-center">${getFixSvg("#64748b")}</div>`,
+                className: "custom-fix-icon",
+                iconSize: [12, 12],
+                iconAnchor: [6, 6],
+              })}
               eventHandlers={{
                 click: () => {
                   onPoiClick?.(`wp:${w.ident}`);
@@ -712,29 +1751,272 @@ export default function MapShell({
                 },
               }}
             >
+              <Tooltip sticky>
+                <span className="font-sans text-[10.5px] font-semibold">
+                  {w.ident} (FIX)
+                </span>
+              </Tooltip>
               <Popup>
                 <div className="font-display text-xs">
                   <div className="font-semibold">
-                    {w.ident} <span className="opacity-60">({w.type})</span>
+                    {w.ident} <span className="opacity-60">({w.type || "FIX"})</span>
                   </div>
-                  <div className="opacity-70">{w.name}</div>
+                  <div className="text-[10px] text-muted-foreground font-num">{w.lat.toFixed(4)}N, {w.lon.toFixed(4)}E</div>
                 </div>
               </Popup>
-            </CircleMarker>
-          ))}
+            </Marker>
+          ));
+        })()}
 
-        {mode === "aviation" &&
-          INDIA_HELIPADS.map((h) => (
-            <CircleMarker
-              key={`hp-${h.name}`}
-              center={[h.lat, h.lon]}
-              radius={6}
+        {/* Render Class Airspaces */}
+        {mode === "aviation" && realClassAirspaces?.features?.map((f: any, idx: number) => {
+          const airspaceClass = f.properties?.CLASS || f.properties?.class || "";
+          let shouldShow = false;
+          let color = "#3b82f6";
+          let dashArray: string | undefined = undefined;
+
+          if (airspaceClass === "B" && aviationPrefs.showClassB) {
+            shouldShow = true;
+            color = "#1d4ed8";
+          } else if (airspaceClass === "C" && aviationPrefs.showClassC) {
+            shouldShow = true;
+            color = "#be185d";
+          } else if (airspaceClass === "D" && aviationPrefs.showClassD) {
+            shouldShow = true;
+            color = "#2563eb";
+            dashArray = "5, 5";
+          } else if (airspaceClass === "A" && aviationPrefs.showClassA) {
+            shouldShow = true;
+            color = "#4338ca";
+          }
+
+          if (!shouldShow) return null;
+          const coords = getGeoJsonCoordinates(f);
+          if (!coords || coords.length === 0) return null;
+
+          return (
+            <Polygon
+              key={`class-airspace-${idx}`}
+              positions={f.geometry.type === "MultiPolygon" ? coords[0] : coords}
               pathOptions={{
-                color: "#06b6d4",
-                fillColor: "#0e7490",
-                fillOpacity: 0.85,
-                weight: 2,
+                color,
+                weight: 1.5,
+                dashArray,
+                fillColor: color,
+                fillOpacity: 0.05,
               }}
+            >
+              <Popup>
+                <div className="font-sans text-xs">
+                  <div className="font-bold">Class {airspaceClass} Airspace</div>
+                  <div className="opacity-70">Name: {f.properties?.NAME || f.properties?.name || "Unknown"}</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    Altitudes: {f.properties?.LOCAL_LOW_ALT || "SFC"} to {f.properties?.LOCAL_HIGH_ALT || "10,000ft"}
+                  </div>
+                </div>
+              </Popup>
+            </Polygon>
+          );
+        })}
+
+        {/* Render Special Use Airspaces */}
+        {mode === "aviation" && realSpecialAirspaces?.features?.map((f: any, idx: number) => {
+          const type = (f.properties?.TYPE || f.properties?.type || "").toUpperCase();
+          let shouldShow = false;
+          let color = "#ef4444";
+          
+          if ((type.includes("RESTRICTED") || type.includes("R-")) && aviationPrefs.showRestricted) {
+            shouldShow = true;
+            color = "#dc2626";
+          } else if ((type.includes("PROHIBITED") || type.includes("P-")) && aviationPrefs.showProhibited) {
+            shouldShow = true;
+            color = "#991b1b";
+          } else if ((type.includes("DANGER") || type.includes("WARNING") || type.includes("W-") || type.includes("D-")) && aviationPrefs.showDanger) {
+            shouldShow = true;
+            color = "#ea580c";
+          } else if ((type.includes("MILITARY") || type.includes("MOA") || type.includes("ALERT")) && aviationPrefs.showMilitary) {
+            shouldShow = true;
+            color = "#78716c";
+          }
+
+          if (!shouldShow) return null;
+          const coords = getGeoJsonCoordinates(f);
+          if (!coords || coords.length === 0) return null;
+
+          return (
+            <Polygon
+              key={`special-airspace-${idx}`}
+              positions={f.geometry.type === "MultiPolygon" ? coords[0] : coords}
+              pathOptions={{
+                color,
+                weight: 1.5,
+                fillColor: color,
+                fillOpacity: 0.06,
+              }}
+            >
+              <Popup>
+                <div className="font-sans text-xs">
+                  <div className="font-bold text-red-500">{type} AIRSPACE</div>
+                  <div className="opacity-70">Ident: {f.properties?.IDENT || f.properties?.ident || "—"}</div>
+                  <div className="opacity-70">Name: {f.properties?.NAME || f.properties?.name || "—"}</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    Altitudes: {f.properties?.LOCAL_LOW_ALT || "SFC"} to {f.properties?.LOCAL_HIGH_ALT || "Unlimited"}
+                  </div>
+                </div>
+              </Popup>
+            </Polygon>
+          );
+        })}
+
+        {/* Render FIR Boundaries */}
+        {mode === "aviation" && aviationPrefs.showFir && globalFirs?.features?.map((f: any, idx: number) => {
+          const coords = getGeoJsonCoordinates(f);
+          if (!coords || coords.length === 0) return null;
+          const isMulti = f.geometry.type === "MultiPolygon";
+          return (
+            <Fragment key={`fir-${idx}`}>
+              {isMulti ? (
+                coords.map((poly: any, pIdx: number) => (
+                  <Polygon
+                    key={`fir-${idx}-${pIdx}`}
+                    positions={poly}
+                    pathOptions={{
+                      color: "#38bdf8",
+                      weight: 1.5,
+                      opacity: 0.4,
+                      fillColor: "#38bdf8",
+                      fillOpacity: 0.01,
+                    }}
+                  >
+                    <Popup>
+                      <div className="font-sans text-xs">
+                        <div className="font-bold">FIR: {f.properties?.name || f.properties?.title || "Unknown"}</div>
+                        <div className="opacity-70">ICAO: {f.properties?.icao || "—"}</div>
+                      </div>
+                    </Popup>
+                  </Polygon>
+                ))
+              ) : (
+                <Polygon
+                  positions={coords}
+                  pathOptions={{
+                    color: "#38bdf8",
+                    weight: 1.5,
+                    opacity: 0.4,
+                    fillColor: "#38bdf8",
+                    fillOpacity: 0.01,
+                  }}
+                >
+                  <Popup>
+                    <div className="font-sans text-xs">
+                      <div className="font-bold">FIR: {f.properties?.name || f.properties?.title || "Unknown"}</div>
+                      <div className="opacity-70">ICAO: {f.properties?.icao || "—"}</div>
+                    </div>
+                  </Popup>
+                </Polygon>
+              )}
+            </Fragment>
+          );
+        })}
+
+        {/* Render Runways */}
+        {mode === "aviation" && aviationPrefs.showRunways && realRunways?.features?.map((f: any, idx: number) => {
+          const coords = getGeoJsonCoordinates(f);
+          if (!coords || coords.length === 0) return null;
+          return (
+            <Polygon
+              key={`runway-${idx}`}
+              positions={f.geometry.type === "MultiPolygon" ? coords[0] : coords}
+              pathOptions={{
+                color: "#475569",
+                weight: 1,
+                fillColor: "#334155",
+                fillOpacity: 0.8,
+              }}
+            >
+              <Popup>
+                <div className="font-sans text-xs">
+                  <div className="font-bold">Runway {f.properties?.DESIGNATOR || f.properties?.designator || "—"}</div>
+                  <div className="opacity-70">Length: {f.properties?.LENGTH || "—"} ft · Width: {f.properties?.WIDTH || "—"} ft</div>
+                  <div className="text-[10px] text-muted-foreground">Surface: {f.properties?.SURFACE_TYPE || "Asphalt/Concrete"}</div>
+                </div>
+              </Popup>
+            </Polygon>
+          );
+        })}
+
+        {/* Render active SIGMETs & AIRMETs */}
+        {mode === "aviation" && (() => {
+          const sigmetOp = (aviationPrefs.sigmetOpacity ?? 70) / 100;
+          const airmetOp = (aviationPrefs.airmetOpacity ?? 60) / 100;
+          return (
+            <>
+              {aviationPrefs.showSigmets && sigmetOp > 0 && realSigmets?.isigmet?.features?.map((f: any, idx: number) => {
+                const coords = getGeoJsonCoordinates(f);
+                if (!coords || coords.length === 0) return null;
+                return (
+                  <Polygon
+                    key={`isigmet-${idx}`}
+                    positions={f.geometry.type === "MultiPolygon" ? coords[0] : coords}
+                    pathOptions={{
+                      color: "#ef4444",
+                      weight: 2,
+                      opacity: sigmetOp,
+                      fillColor: "#ef4444",
+                      fillOpacity: sigmetOp * 0.35,
+                    }}
+                  >
+                    <Popup>
+                      <div className="font-sans text-xs max-w-xs space-y-1">
+                        <div className="font-bold text-red-500">🔴 SIGMET / HAZARD WARNING</div>
+                        <div className="font-semibold">{f.properties?.hazard || "Severe Weather"}</div>
+                        <div className="text-[10px] bg-secondary/50 p-1 rounded font-mono break-words">{f.properties?.rawSigmet || f.properties?.rawOb || "No raw text"}</div>
+                        <div className="text-[10px] text-muted-foreground">Valid: {f.properties?.validFrom || "—"} to {f.properties?.validTo || "—"}</div>
+                      </div>
+                    </Popup>
+                  </Polygon>
+                );
+              })}
+              {aviationPrefs.showAirmets && airmetOp > 0 && realSigmets?.airsigmet?.features?.map((f: any, idx: number) => {
+                const coords = getGeoJsonCoordinates(f);
+                if (!coords || coords.length === 0) return null;
+                return (
+                  <Polygon
+                    key={`airsigmet-${idx}`}
+                    positions={f.geometry.type === "MultiPolygon" ? coords[0] : coords}
+                    pathOptions={{
+                      color: "#f59e0b",
+                      weight: 1.5,
+                      opacity: airmetOp,
+                      fillColor: "#f59e0b",
+                      fillOpacity: airmetOp * 0.25,
+                    }}
+                  >
+                    <Popup>
+                      <div className="font-sans text-xs max-w-xs space-y-1">
+                        <div className="font-bold text-amber-500">⚠️ AIRMET ADVISORY</div>
+                        <div className="font-semibold">{f.properties?.hazard || "Weather Advisory"}</div>
+                        <div className="text-[10px] bg-secondary/50 p-1 rounded font-mono break-words">{f.properties?.rawSigmet || f.properties?.rawOb || "No raw text"}</div>
+                      </div>
+                    </Popup>
+                  </Polygon>
+                );
+              })}
+            </>
+          );
+        })()}
+
+        {mode === "aviation" && aviationPrefs?.showHeliports &&
+          INDIA_HELIPADS.map((h) => (
+            <Marker
+              key={`hp-${h.name}`}
+              position={[h.lat, h.lon]}
+              icon={L.divIcon({
+                html: `<div class="flex items-center justify-center">${getAirportSvg("heliport", "#06b6d4")}</div>`,
+                className: "custom-heliport-icon",
+                iconSize: [20, 20],
+                iconAnchor: [10, 10],
+              })}
               eventHandlers={{
                 click: () => {
                   onPoiClick?.(`hp:${h.name}`);
@@ -742,13 +2024,18 @@ export default function MapShell({
                 },
               }}
             >
+              <Tooltip sticky>
+                <span className="font-sans text-[10.5px] font-semibold">
+                  🚁 {h.name} ({h.city})
+                </span>
+              </Tooltip>
               <Popup>
                 <div className="font-display text-xs">
                   <div className="font-semibold">🚁 {h.name}</div>
                   <div className="opacity-70">{h.city}</div>
                 </div>
               </Popup>
-            </CircleMarker>
+            </Marker>
           ))}
 
         {mode === "marine" &&
@@ -805,9 +2092,216 @@ export default function MapShell({
             positionMode={livePositionMode}
             onRouteClick={onRouteClick}
             onWaypointClick={onRouteWaypointClick}
+            routeWidth={aviationPrefs?.routeWidth}
+            routeColor={aviationPrefs?.routeColor}
+            routeOpacity={aviationPrefs?.routeOpacity}
+            aircraftSize={aviationPrefs?.aircraftSize}
           />
         )}
+
+        {mode === "aviation" && (
+          <ObstructionLayer
+            showObstructions={showObstructions}
+            highestObstruction={highestObstruction}
+            allObstacles={allObstacles}
+            elevationProfile={elevationProfile}
+          />
+        )}
+
+        {/* Render custom user markers */}
+        {customMarkers && customMarkers.map((m) => {
+          // Check if this custom marker is already in the route to avoid overlapping markers
+          const inRoute = routeWaypoints?.some((rw) => rw.markerId === m.id || (rw.lat === m.lat && rw.lon === m.lon));
+          if (inRoute) return null;
+
+          const color = m.kind === "helipad" ? "#10b981" : 
+                        m.kind === "airport" ? "#3b82f6" : 
+                        m.kind === "fix" ? "#f59e0b" : 
+                        m.kind === "obstacle" ? "#ef4444" : "#ec4899";
+
+          return (
+            <CircleMarker
+              key={`custom-marker-${m.id}`}
+              center={[m.lat, m.lon]}
+              radius={8}
+              pathOptions={{
+                color: color,
+                fillColor: "#0f172a",
+                fillOpacity: 0.95,
+                weight: 2.5,
+              }}
+              eventHandlers={{
+                click: () => {
+                  onSelect({ lat: m.lat, lon: m.lon });
+                }
+              }}
+            >
+              <Tooltip sticky>
+                <div className="font-sans text-[10px] p-0.5 leading-normal">
+                  <div className="font-bold flex items-center gap-1">
+                    <span style={{ color }}>★</span> {m.ident || "USER"}
+                    <span className="opacity-60 text-[8px] uppercase">({m.kind})</span>
+                  </div>
+                  <div className="font-semibold text-foreground mt-0.5">{m.name}</div>
+                  {m.elevFt != null && (
+                    <div className="text-muted-foreground mt-0.5">Elev: {m.elevFt} ft AMSL</div>
+                  )}
+                  {m.pilotNotes && (
+                    <div className="text-[9.5px] text-amber-400 italic max-w-[180px] mt-0.5 border-t border-border/20 pt-0.5">
+                      "{m.pilotNotes}"
+                    </div>
+                  )}
+                </div>
+              </Tooltip>
+            </CircleMarker>
+          );
+        })}
+
+        {/* Render saved drawing shapes */}
+        {drawings && drawings.map((d) => {
+          if (!d.isActive) return null;
+          if (editingShapeId && d.id === editingShapeId) return null;
+
+          const pathOptions = {
+            color: d.color,
+            weight: d.weight,
+            fillColor: d.isFill ? (d.fillColor || d.color) : "transparent",
+            fillOpacity: d.isFill ? (d.opacity ?? 0.3) : 0,
+          };
+
+          const center = getShapeCenter(d);
+
+          const renderShape = () => {
+            if (d.type === "circle" && d.center) {
+              const radiusMeters = (d.radius ?? 5) * 1852;
+              return (
+                <Circle
+                  center={[d.center.lat, d.center.lon]}
+                  radius={radiusMeters}
+                  pathOptions={pathOptions}
+                >
+                  <Tooltip sticky>
+                    <div className="font-sans text-[10px] p-0.5 leading-normal">
+                      <div className="font-bold flex items-center gap-1">
+                        <span style={{ color: d.color }}>●</span> {d.name}
+                      </div>
+                      <div className="text-muted-foreground mt-0.5">Circle Area · Radius: {d.radius} nm</div>
+                    </div>
+                  </Tooltip>
+                </Circle>
+              );
+            }
+
+            if (d.type === "polygon" || d.type === "triangle") {
+              return (
+                <Polygon
+                  positions={d.points.map((p) => [p.lat, p.lon] as [number, number])}
+                  pathOptions={pathOptions}
+                >
+                  <Tooltip sticky>
+                    <div className="font-sans text-[10px] p-0.5 leading-normal">
+                      <div className="font-bold flex items-center gap-1">
+                        <span style={{ color: d.color }}>■</span> {d.name}
+                      </div>
+                      <div className="text-muted-foreground mt-0.5">
+                        {d.type === "polygon" ? "Polygon Area" : "Triangle Area"}
+                      </div>
+                    </div>
+                  </Tooltip>
+                </Polygon>
+              );
+            }
+
+            // Otherwise freehand or range-bearing line
+            return (
+              <Polyline
+                positions={d.points.map((p) => [p.lat, p.lon] as [number, number])}
+                pathOptions={pathOptions}
+              >
+                <Tooltip sticky>
+                  <div className="font-sans text-[10px] p-0.5 leading-normal">
+                    <div className="font-bold flex items-center gap-1">
+                      <span style={{ color: d.color }}>✏️</span> {d.name}
+                    </div>
+                    <div className="text-muted-foreground mt-0.5">
+                      {d.type === "freehand" ? "Freehand Path" : "Line Segment"}
+                    </div>
+                  </div>
+                </Tooltip>
+              </Polyline>
+            );
+          };
+
+          return (
+            <Fragment key={d.id}>
+              {renderShape()}
+              {center && d.note && d.note.trim() && (
+                <Marker
+                  position={[center.lat, center.lon]}
+                  icon={createStickyNoteIcon(d.note)}
+                >
+                  <Popup>
+                    <div className="p-1 font-sans text-xs max-w-[200px]">
+                      <div className="font-bold flex items-center gap-1 text-amber-500 dark:text-amber-400">
+                        <span>📌 Sticky Note:</span> {d.name}
+                      </div>
+                      <div className="mt-1 text-muted-foreground bg-secondary/30 p-1.5 rounded italic whitespace-pre-wrap leading-normal">
+                        "{d.note}"
+                      </div>
+                    </div>
+                  </Popup>
+                </Marker>
+              )}
+            </Fragment>
+          );
+        })}
+
+        {/* Render active tracking breadcrumbs */}
+        {mode === "aviation" && activeTrack && activeTrack.length >= 2 && (() => {
+          const trailLen = aviationPrefs?.aircraftTrailLength || "5m";
+          let limitMs = 5 * 60 * 1000;
+          if (trailLen === "30s") limitMs = 30 * 1000;
+          else if (trailLen === "1m") limitMs = 60 * 1000;
+          else if (trailLen === "5m") limitMs = 5 * 60 * 1000;
+          else if (trailLen === "10m") limitMs = 10 * 60 * 1000;
+          else if (trailLen === "30m") limitMs = 30 * 60 * 1000;
+          
+          const now = Date.now();
+          const filteredTrack = activeTrack.filter(p => !p.timestamp || (now - p.timestamp) < limitMs);
+          if (filteredTrack.length < 2) return null;
+
+          return (
+            <Polyline
+              positions={filteredTrack.map((p) => [p.lat, p.lon] as [number, number])}
+              color="#f97316"
+              weight={3.5}
+              opacity={0.85}
+              dashArray="4, 6"
+            />
+          );
+        })()}
+
+        {/* Render historical tracks */}
+        {mode === "aviation" && historyTracks && historyTracks.map((track) => (
+          <Polyline
+            key={track.id}
+            positions={track.points.map((p) => [p.lat, p.lon] as [number, number])}
+            color="#8b5cf6"
+            weight={2.5}
+            opacity={0.6}
+          >
+            <Tooltip sticky>
+              <div className="font-sans text-[10px] p-0.5">
+                <div className="font-semibold text-foreground">{track.name}</div>
+                <div className="text-muted-foreground font-mono mt-0.5">
+                  Distance: {track.distanceNm.toFixed(1)} nm
+                </div>
+              </div>
+            </Tooltip>
+          </Polyline>
+        ))}
       </MapContainer>
+    </div>
 
       {/* Off-screen SVG filters for processing GIBS satellite layers */}
       <svg style={{ position: "absolute", width: 0, height: 0, pointerEvents: "none" }}>

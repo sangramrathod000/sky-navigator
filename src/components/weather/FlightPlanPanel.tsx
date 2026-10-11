@@ -1,5 +1,6 @@
 "use client";
 import { useState, useRef, useEffect, useCallback } from "react";
+import type { ObstructionResult } from "@/utils/obstructionAnalysis";
 import { createPortal } from "react-dom";
 import {
   Plane,
@@ -31,7 +32,7 @@ import {
 } from "lucide-react";
 import { AIRCRAFT, type Aircraft } from "@/lib/weather/aircraft";
 import { AVIATION_STATIONS, INDIA_WAYPOINTS, INDIA_HELIPADS } from "@/lib/weather/config";
-import { formatHM } from "@/lib/weather/flightMath";
+import { formatHM, destinationPoint } from "@/lib/weather/flightMath";
 import type { FpWaypoint, UseFlightPlan } from "@/lib/weather/flightPlan";
 import { AttachmentManager } from "./AttachmentManager";
 import { attachmentKeys } from "@/lib/weather/attachments";
@@ -61,6 +62,13 @@ interface Props {
   gpsError?: string | null;
   gpsApproximate?: boolean;
   onRequestGps?: () => void;
+  customMarkers: CustomMarker[];
+  onCustomMarkersChange: (list: CustomMarker[]) => void;
+  autoOpenSettings?: boolean;
+  onSettingsClosed?: () => void;
+  showObstructions?: boolean;
+  onToggleObstructions?: () => void;
+  highestObstruction?: ObstructionResult | null;
 }
 
 interface WindEdit {
@@ -515,6 +523,13 @@ export default function FlightPlanPanel({
   gpsError = null,
   gpsApproximate = false,
   onRequestGps,
+  customMarkers,
+  onCustomMarkersChange,
+  autoOpenSettings,
+  onSettingsClosed,
+  showObstructions = false,
+  onToggleObstructions,
+  highestObstruction = null,
 }: Props) {
   const [search, setSearch] = useState("");
   const [expandedLegs, setExpandedLegs] = useState<Record<number, boolean>>({});
@@ -530,9 +545,15 @@ export default function FlightPlanPanel({
   const [isAddingNew, setIsAddingNew] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (autoOpenSettings) {
+      openSettings();
+      onSettingsClosed?.();
+    }
+  }, [autoOpenSettings, onSettingsClosed]);
+
   // Custom marker modal
   const [markerModalOpen, setMarkerModalOpen] = useState(false);
-  const [customMarkers, setCustomMarkers] = useState<CustomMarker[]>(() => loadCustomMarkers());
   const [editMarker, setEditMarker] = useState<CustomMarker | null>(null);
   const [markerElevLoading, setMarkerElevLoading] = useState(false);
   const [markerWeatherLoading, setMarkerWeatherLoading] = useState(false);
@@ -544,6 +565,27 @@ export default function FlightPlanPanel({
   const [renameValue, setRenameValue] = useState("");
   // Per-waypoint attachment panel expansion
   const [attachmentsOpenId, setAttachmentsOpenId] = useState<string | null>(null);
+
+  // Custom marker reference waypoint mode states
+  const [refMode, setRefMode] = useState<"direct" | "reference">("direct");
+  const [refSource, setRefSource] = useState<"search" | "route" | "custom">("search");
+  const [refSearch, setRefSearch] = useState("");
+  const [selectedRefPoint, setSelectedRefPoint] = useState<{ ident: string; name: string; lat: number; lon: number } | null>(null);
+  const [customRefLat, setCustomRefLat] = useState("");
+  const [customRefLon, setCustomRefLon] = useState("");
+  const [refBearing, setRefBearing] = useState("");
+  const [refDistance, setRefDistance] = useState("");
+
+  const resetReferenceStates = useCallback(() => {
+    setRefMode("direct");
+    setRefSource("search");
+    setRefSearch("");
+    setSelectedRefPoint(null);
+    setCustomRefLat("");
+    setCustomRefLon("");
+    setRefBearing("");
+    setRefDistance("");
+  }, []);
 
   const builtInParams = AIRCRAFT.map(toParams);
   const allAircraft = [...builtInParams, ...customList];
@@ -619,6 +661,7 @@ export default function FlightPlanPanel({
   // ── Auto-open marker modal when map-click coords arrive from WeatherApp ──
   useEffect(() => {
     if (!pendingMarkerCoords) return;
+    resetReferenceStates();
     const m = blankMarker();
     m.lat = parseFloat(pendingMarkerCoords.lat.toFixed(6));
     m.lon = parseFloat(pendingMarkerCoords.lon.toFixed(6));
@@ -628,7 +671,7 @@ export default function FlightPlanPanel({
     setLinkWaypointIdOnSave(null);
     setMarkerModalOpen(true);
     onPendingMarkerConsumed?.();
-  }, [pendingMarkerCoords]);
+  }, [pendingMarkerCoords, resetReferenceStates]);
 
   // Auto-fetch elevation when opening a new marker with coordinates
   useEffect(() => {
@@ -647,6 +690,46 @@ export default function FlightPlanPanel({
       cancelled = true;
     };
   }, [markerModalOpen, markerIsEditing, editMarker?.lat, editMarker?.lon]);
+
+  // Auto-calculate coordinates when range & bearing reference parameters change
+  useEffect(() => {
+    if (refMode !== "reference" || !editMarker) return;
+
+    let baseLat = 0;
+    let baseLon = 0;
+    let baseValid = false;
+
+    if (refSource === "custom") {
+      const latVal = parseFloat(customRefLat);
+      const lonVal = parseFloat(customRefLon);
+      if (!isNaN(latVal) && !isNaN(lonVal)) {
+        baseLat = latVal;
+        baseLon = lonVal;
+        baseValid = true;
+      }
+    } else if (selectedRefPoint) {
+      baseLat = selectedRefPoint.lat;
+      baseLon = selectedRefPoint.lon;
+      baseValid = true;
+    }
+
+    const bearingVal = parseFloat(refBearing);
+    const distanceVal = parseFloat(refDistance);
+
+    if (baseValid && !isNaN(bearingVal) && !isNaN(distanceVal) && distanceVal >= 0) {
+      try {
+        const dest = destinationPoint({ lat: baseLat, lon: baseLon }, bearingVal, distanceVal);
+        const targetLat = parseFloat(dest.lat.toFixed(6));
+        const targetLon = parseFloat(dest.lon.toFixed(6));
+
+        if (targetLat !== editMarker.lat || targetLon !== editMarker.lon) {
+          setEditMarker((prev) => (prev ? { ...prev, lat: targetLat, lon: targetLon } : null));
+        }
+      } catch (err) {
+        console.error("Geodesic destinationPoint calculation failed:", err);
+      }
+    }
+  }, [refMode, refSource, selectedRefPoint, customRefLat, customRefLon, refBearing, refDistance, editMarker?.lat, editMarker?.lon]);
 
   // ── Waypoint search ───────────────────────────────────────────────────────
   const q = search.trim().toUpperCase();
@@ -814,6 +897,7 @@ export default function FlightPlanPanel({
   // ── Custom Marker helpers ─────────────────────────────────────────────────
 
   const openAddMarker = () => {
+    resetReferenceStates();
     const m = blankMarker();
     if (currentPosition) {
       m.lat = parseFloat(currentPosition.lat.toFixed(6));
@@ -827,6 +911,7 @@ export default function FlightPlanPanel({
   };
 
   const openEditMarker = (m: CustomMarker) => {
+    resetReferenceStates();
     setEditMarker({ ...m });
     setMarkerIsEditing(true);
     setAddToRouteOnSave(false);
@@ -835,6 +920,7 @@ export default function FlightPlanPanel({
   };
 
   const openEditUserWaypoint = (w: FpWaypoint) => {
+    resetReferenceStates();
     const existing = w.markerId ? customMarkers.find((cm) => cm.id === w.markerId) : undefined;
     if (existing) {
       setEditMarker({ ...existing });
@@ -898,7 +984,7 @@ export default function FlightPlanPanel({
     } else {
       updated = [...customMarkers, toSave];
     }
-    setCustomMarkers(updated);
+    onCustomMarkersChange(updated);
     saveCustomMarkers(updated);
 
     if (addToRouteOnSave) {
@@ -922,7 +1008,7 @@ export default function FlightPlanPanel({
 
   const deleteMarker = (id: string) => {
     const updated = customMarkers.filter((m) => m.id !== id);
-    setCustomMarkers(updated);
+    onCustomMarkersChange(updated);
     saveCustomMarkers(updated);
   };
 
@@ -1174,33 +1260,273 @@ export default function FlightPlanPanel({
 
                 {/* Coordinates */}
                 <div>
-                  <div className="text-[9px] uppercase tracking-widest text-muted-foreground mb-1.5 border-b border-border pb-0.5">
-                    Coordinates
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <div className="text-[10px] text-muted-foreground mb-0.5">Latitude *</div>
-                      <input
-                        type="number"
-                        step="0.000001"
-                        value={editMarker.lat || ""}
-                        onChange={(e) => setMarkerField("lat", parseFloat(e.target.value) || 0)}
-                        placeholder="28.614540"
-                        className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
-                      />
+                                    <div className="flex items-center justify-between mb-1.5 border-b border-border pb-0.5">
+                    <span className="text-[9px] uppercase tracking-widest text-muted-foreground">
+                      Coordinates Mode
+                    </span>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setRefMode("direct")}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition ${
+                          refMode === "direct"
+                            ? "bg-pink-500/10 border-pink-500/35 text-pink-400"
+                            : "bg-secondary border-border text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        Direct Coords
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRefMode("reference")}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition ${
+                          refMode === "reference"
+                            ? "bg-pink-500/10 border-pink-500/35 text-pink-400"
+                            : "bg-secondary border-border text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        Range & Bearing
+                      </button>
                     </div>
-                    <div>
-                      <div className="text-[10px] text-muted-foreground mb-0.5">Longitude *</div>
-                      <input
-                        type="number"
-                        step="0.000001"
-                        value={editMarker.lon || ""}
-                        onChange={(e) => setMarkerField("lon", parseFloat(e.target.value) || 0)}
-                        placeholder="77.202900"
-                        className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
-                      />
-                    </div>
                   </div>
+
+                  {refMode === "direct" ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <div className="text-[10px] text-muted-foreground mb-0.5">Latitude *</div>
+                        <input
+                          type="number"
+                          step="0.000001"
+                          value={editMarker.lat || ""}
+                          onChange={(e) => setMarkerField("lat", parseFloat(e.target.value) || 0)}
+                          placeholder="28.614540"
+                          className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
+                        />
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-muted-foreground mb-0.5">Longitude *</div>
+                        <input
+                          type="number"
+                          step="0.000001"
+                          value={editMarker.lon || ""}
+                          onChange={(e) => setMarkerField("lon", parseFloat(e.target.value) || 0)}
+                          placeholder="77.202900"
+                          className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:border-pink-400/60 focus:outline-none transition"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 bg-secondary/15 p-2.5 rounded-lg border border-border/60">
+                      {/* Reference Source Toggles */}
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+                          Reference Base
+                        </span>
+                        <div className="flex gap-1">
+                          {(["search", "route", "custom"] as const).map((src) => (
+                            <button
+                              key={src}
+                              type="button"
+                              onClick={() => {
+                                setRefSource(src);
+                                setSelectedRefPoint(null);
+                                setRefSearch("");
+                              }}
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase transition ${
+                                refSource === src
+                                  ? "bg-pink-500 text-white"
+                                  : "bg-secondary text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {src === "search" ? "Db Search" : src === "route" ? "Flight Plan" : "Custom Base"}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Source details input */}
+                      {refSource === "search" && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] text-muted-foreground mb-0.5">Search Reference Airport/Waypoint</div>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              value={refSearch}
+                              onChange={(e) => setRefSearch(e.target.value)}
+                              placeholder="Type ident e.g. VIDP, VIJP, GUR..."
+                              className="w-full h-7 rounded bg-input border border-border px-2 text-xs focus:outline-none focus:ring-1 focus:ring-pink-500"
+                            />
+                            {selectedRefPoint && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedRefPoint(null)}
+                                className="absolute right-2 top-1.5 text-xs text-destructive hover:underline font-semibold"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Reference matches dropdown list */}
+                          {!selectedRefPoint && refSearch.trim() && (() => {
+                            const sq = refSearch.trim().toUpperCase();
+                            const dbMatches = [
+                              ...AVIATION_STATIONS.filter(
+                                (a) => a.icao.includes(sq) || a.name.toUpperCase().includes(sq)
+                              ).map((a) => ({ ident: a.icao, name: a.name, lat: a.lat, lon: a.lon, type: "Airport" })),
+                              ...INDIA_WAYPOINTS.filter(
+                                (w) => w.ident.includes(sq) || w.name.toUpperCase().includes(sq)
+                              ).map((w) => ({ ident: w.ident, name: w.name, lat: w.lat, lon: w.lon, type: w.type })),
+                            ].slice(0, 5);
+
+                            if (dbMatches.length === 0) {
+                              return <div className="text-[10px] text-muted-foreground italic mt-1">No stations found</div>;
+                            }
+
+                            return (
+                              <div className="rounded border border-border bg-popover text-popover-foreground shadow-md max-h-36 overflow-y-auto mt-1 p-1 space-y-0.5">
+                                {dbMatches.map((m) => (
+                                  <button
+                                    key={`Target-${m.ident}-${m.lat}`}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedRefPoint(m);
+                                      setRefSearch(m.ident);
+                                    }}
+                                    className="w-full text-left px-2 py-1 hover:bg-accent rounded text-[10px] flex items-center justify-between"
+                                  >
+                                    <span className="font-semibold">{m.ident} <span className="opacity-65">({m.type})</span></span>
+                                    <span className="text-muted-foreground truncate max-w-[180px]">{m.name}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
+
+                          {selectedRefPoint && (
+                            <div className="text-[10.5px] bg-card border border-border/80 p-1.5 rounded flex items-center justify-between text-muted-foreground">
+                              <div>
+                                <span className="font-semibold text-foreground">{selectedRefPoint.ident}</span> · {selectedRefPoint.name}
+                                <div className="text-[9px] font-mono mt-0.5">Base: {selectedRefPoint.lat.toFixed(4)}, {selectedRefPoint.lon.toFixed(4)}</div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {refSource === "route" && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] text-muted-foreground mb-0.5">Select Route Waypoint</div>
+                          {fp.waypoints.length === 0 ? (
+                            <div className="text-[10.5px] text-muted-foreground italic border p-2 text-center rounded">
+                              No waypoints in your current flight plan
+                            </div>
+                          ) : (
+                            <select
+                              value={selectedRefPoint ? `${selectedRefPoint.ident}-${selectedRefPoint.lat}` : ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (!val) {
+                                  setSelectedRefPoint(null);
+                                  return;
+                                }
+                                const found = fp.waypoints.find(
+                                  (w) => `${w.ident}-${w.lat}` === val
+                                );
+                                if (found) {
+                                  setSelectedRefPoint({
+                                    ident: found.ident,
+                                    name: found.name,
+                                    lat: found.lat,
+                                    lon: found.lon,
+                                  });
+                                }
+                              }}
+                              className="w-full h-7 rounded bg-input border border-border px-2 text-xs focus:outline-none transition"
+                            >
+                              <option value="">-- Choose Route Waypoint --</option>
+                              {fp.waypoints.map((w, idx) => (
+                                <option key={`${w.ident}-${w.lat}-${idx}`} value={`${w.ident}-${w.lat}`}>
+                                  {idx + 1}. {w.ident} ({w.name})
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          {selectedRefPoint && (
+                            <div className="text-[9.5px] font-mono text-muted-foreground mt-0.5">
+                              Base: {selectedRefPoint.lat.toFixed(4)}, {selectedRefPoint.lon.toFixed(4)}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {refSource === "custom" && (
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] text-muted-foreground font-semibold">Custom Baseline Coordinates</div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <div className="text-[10px] text-muted-foreground mb-0.5">Base Lat</div>
+                              <input
+                                type="number"
+                                step="0.000001"
+                                value={customRefLat}
+                                onChange={(e) => setCustomRefLat(e.target.value)}
+                                placeholder="e.g. 28.5687"
+                                className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:outline-none focus:ring-1 focus:ring-pink-500"
+                              />
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-muted-foreground mb-0.5">Base Lon</div>
+                              <input
+                                type="number"
+                                step="0.000001"
+                                value={customRefLon}
+                                onChange={(e) => setCustomRefLon(e.target.value)}
+                                placeholder="e.g. 77.1006"
+                                className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:outline-none focus:ring-1 focus:ring-pink-500"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Bearing and distance input */}
+                      <div className="grid grid-cols-2 gap-2 border-t border-border/30 pt-2">
+                        <div>
+                          <div className="text-[10px] text-muted-foreground mb-0.5">Bearing (° True)</div>
+                          <input
+                            type="number"
+                            min="0"
+                            max="360"
+                            value={refBearing}
+                            onChange={(e) => setRefBearing(e.target.value)}
+                            placeholder="e.g. 090 (East)"
+                            className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:outline-none focus:ring-1 focus:ring-pink-500"
+                          />
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-muted-foreground mb-0.5">Distance (nm Range)</div>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            value={refDistance}
+                            onChange={(e) => setRefDistance(e.target.value)}
+                            placeholder="e.g. 15 nm"
+                            className="w-full h-7 rounded bg-input border border-border px-2 font-num text-xs focus:outline-none focus:ring-1 focus:ring-pink-500"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Auto-calculated coordinates display */}
+                      {editMarker.lat && editMarker.lon ? (
+                        <div className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 p-1.5 rounded text-center">
+                          🎯 Calculated Coords: Lat: {editMarker.lat.toFixed(6)}, Lon: {editMarker.lon.toFixed(6)}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+
 
                   {/* Elevation row */}
                   <div className="mt-2 flex items-end gap-2">
@@ -1539,17 +1865,111 @@ export default function FlightPlanPanel({
             <span className="font-num font-semibold text-foreground">{cruiseAltFt.toLocaleString()} ft</span>
           </label>
           <div className="flex flex-wrap gap-1">
-            {cruiseLevels.map((ft) => (
-              <button
-                key={ft}
-                onClick={() => fp.setCruiseAlt(ft)}
-                className={`px-2 py-1 rounded text-[10px] font-num transition ${ft === cruiseAltFt ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
-              >
-                {ft >= 1000 ? `${ft / 1000}k` : ft}
-              </button>
-            ))}
+            {cruiseLevels.map((ft) => {
+              const isSelected = ft === cruiseAltFt;
+              const isBelowMsa = highestObstruction ? ft < highestObstruction.safeAltitudeFt : false;
+              
+              let btnClass = "";
+              if (highestObstruction) {
+                if (isSelected) {
+                  btnClass = isBelowMsa
+                    ? "bg-rose-600 text-white border border-rose-500 hover:bg-rose-700 shadow-[0_0_8px_rgba(239,68,68,0.4)] font-bold"
+                    : "bg-emerald-600 text-white border border-emerald-500 hover:bg-emerald-700 shadow-[0_0_8px_rgba(16,185,129,0.4)] font-bold";
+                } else {
+                  btnClass = isBelowMsa
+                    ? "bg-rose-950/20 border border-rose-900/40 text-rose-400 hover:bg-rose-900/30 hover:text-rose-200"
+                    : "bg-emerald-950/20 border border-emerald-900/40 text-emerald-400 hover:bg-emerald-900/30 hover:text-emerald-200";
+                }
+              } else {
+                btnClass = isSelected
+                  ? "bg-primary text-primary-foreground font-bold"
+                  : "bg-secondary text-muted-foreground hover:text-foreground";
+              }
+
+              return (
+                <button
+                  key={ft}
+                  onClick={() => fp.setCruiseAlt(ft)}
+                  className={`px-2 py-1 rounded text-[10px] font-num transition ${btnClass}`}
+                  title={isBelowMsa ? `Below Minimum Safe Altitude (${highestObstruction?.safeAltitudeFt.toLocaleString()} ft)` : undefined}
+                >
+                  {ft >= 1000 ? `${ft / 1000}k` : ft}
+                  {isBelowMsa && <span className="ml-1 text-[9px] text-rose-400">⚠️</span>}
+                </button>
+              );
+            })}
           </div>
         </div>
+
+        {/* ── Obstruction layer toggle ────────────────────────────────────────── */}
+        {onToggleObstructions && (
+          <div className="mb-3">
+            <label className="flex items-center gap-1.5 cursor-pointer text-[10px] uppercase tracking-wider text-muted-foreground select-none">
+              <input
+                type="checkbox"
+                checked={showObstructions}
+                onChange={onToggleObstructions}
+                className="rounded bg-secondary border-border text-primary focus:ring-ring h-3 w-3"
+              />
+              <span>Enable Obstruction Layer (OpenAIP)</span>
+            </label>
+          </div>
+        )}
+
+        {/* ── Route Safety Altitude Analysis ────────────────────────────────── */}
+        {highestObstruction && (
+          (() => {
+            const isUnsafe = cruiseAltFt < highestObstruction.safeAltitudeFt;
+            return (
+              <div className={`mb-3 rounded-lg border p-3 font-display animate-in fade-in slide-in-from-top-2 duration-200 ${
+                isUnsafe 
+                  ? "border-rose-500/30 bg-rose-500/5 shadow-[0_0_15px_rgba(239,68,68,0.05)]" 
+                  : "border-emerald-500/30 bg-emerald-500/5 shadow-[0_0_15px_rgba(16,185,129,0.05)]"
+              }`}>
+                <div className={`flex items-center gap-1.5 font-bold text-xs uppercase tracking-wider mb-1.5 ${
+                  isUnsafe ? "text-rose-400" : "text-emerald-400"
+                }`}>
+                  <span>{isUnsafe ? "⚠️" : "🛡️"}</span>
+                  <span>{isUnsafe ? "Route Safety Alert" : "Route Safety Clearance"}</span>
+                </div>
+                
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex justify-between border-b border-border/10 pb-1.5">
+                    <span className="text-muted-foreground">Highest Obstruction:</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {Math.round(highestObstruction.elevationMSLFt).toLocaleString()} FT MSL
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-b border-border/10 pb-1.5">
+                    <span className="text-muted-foreground font-semibold">Minimum Safe Altitude (MSA):</span>
+                    <span className={`font-mono font-bold ${isUnsafe ? "text-rose-300" : "text-emerald-300"}`}>
+                      {highestObstruction.safeAltitudeFt.toLocaleString()} FT MSL
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-muted-foreground leading-normal mt-1.5">
+                    Threat: <span className="text-foreground font-medium">{highestObstruction.label}</span> ({highestObstruction.detail})
+                  </div>
+                </div>
+
+                {isUnsafe ? (
+                  <div className="mt-2.5 rounded bg-rose-950/40 border border-rose-500/30 p-2 text-[10px] text-rose-300 leading-normal flex items-start gap-1.5 animate-pulse">
+                    <span className="text-xs mt-0.5">⚠️</span>
+                    <div>
+                      <span className="font-bold text-rose-200">Altitude Warning!</span> Cruise altitude of <span className="font-mono font-bold text-white">{cruiseAltFt.toLocaleString()} FT</span> is below the MSA of <span className="font-mono font-bold text-rose-200">{highestObstruction.safeAltitudeFt.toLocaleString()} FT</span>. Plan a climb to at least <span className="font-mono font-bold text-white">{highestObstruction.safeAltitudeFt.toLocaleString()} FT</span>.
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-2.5 rounded bg-emerald-950/20 border border-emerald-500/30 p-2 text-[10px] text-emerald-400 leading-normal flex items-start gap-1.5">
+                    <span className="text-xs mt-0.5">✅</span>
+                    <div>
+                      <span className="font-bold text-emerald-300">Altitude Safe.</span> Cruise altitude of <span className="font-mono font-bold text-white">{cruiseAltFt.toLocaleString()} FT</span> provides safe clearance above the minimum safe altitude of <span className="font-mono font-bold text-emerald-200">{highestObstruction.safeAltitudeFt.toLocaleString()} FT</span>.
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()
+        )}
 
         {/* ── Waypoint search ──────────────────────────────────────────────── */}
         <div className="mb-3">

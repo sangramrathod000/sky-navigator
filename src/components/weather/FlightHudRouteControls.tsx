@@ -11,6 +11,8 @@ interface Props {
   showSimControls?: boolean;
   inFlightDirectToActive?: boolean;
   inFlightMarkActive?: boolean;
+  showObstructions?: boolean;
+  onToggleObstructions?: () => void;
 }
 
 export default function FlightHudRouteControls({
@@ -22,6 +24,8 @@ export default function FlightHudRouteControls({
   showSimControls,
   inFlightDirectToActive,
   inFlightMarkActive,
+  showObstructions = false,
+  onToggleObstructions,
 }: Props) {
   const { waypoints } = fp;
 
@@ -73,6 +77,20 @@ export default function FlightHudRouteControls({
           <MapPin className="h-3 w-3" />
           {inFlightMarkActive ? "Click map…" : "Mark on map"}
         </button>
+        {onToggleObstructions && (
+          <button
+            onClick={onToggleObstructions}
+            className={`col-span-2 h-8 rounded text-[10px] font-semibold flex items-center justify-center gap-1 transition ${
+              showObstructions
+                ? "bg-amber-500 text-slate-900"
+                : "bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
+            }`}
+            title="Toggle obstruction detection layer"
+          >
+            <span>⚠</span>
+            {showObstructions ? "Hide Obstructions" : "Show Obstructions"}
+          </button>
+        )}
       </div>
       {showSimControls && onResetSim && (
         <button

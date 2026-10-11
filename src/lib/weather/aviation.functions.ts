@@ -502,3 +502,268 @@ export const getAirports = createServerFn({ method: "GET" }).handler(
     });
   },
 );
+
+const bboxSchema = z.object({
+  minLat: z.number(),
+  minLon: z.number(),
+  maxLat: z.number(),
+  maxLon: z.number(),
+});
+
+let globalFirCache: any = null;
+
+export const getGlobalFirs = createServerFn({ method: "GET" })
+  .handler(async () => {
+    if (globalFirCache) return globalFirCache;
+    try {
+      const res = await fetch("https://raw.githubusercontent.com/LC43/fir.geojson/master/fir.geojson");
+      if (!res.ok) throw new Error("Failed to fetch FIR boundaries");
+      const data = await res.json();
+      globalFirCache = data;
+      return data;
+    } catch (e) {
+      console.error("Error fetching global FIRs", e);
+      return { type: "FeatureCollection", features: [] };
+    }
+  });
+
+export const getRealSigmets = createServerFn({ method: "GET" })
+  .handler(async () => {
+    try {
+      const [isigmetRes, airsigmetRes] = await Promise.all([
+        fetch("https://aviationweather.gov/api/data/isigmet?format=geojson"),
+        fetch("https://aviationweather.gov/api/data/airsigmet?format=geojson")
+      ]);
+      const isigmet = isigmetRes.ok ? await isigmetRes.json() : { type: "FeatureCollection", features: [] };
+      const airsigmet = airsigmetRes.ok ? await airsigmetRes.json() : { type: "FeatureCollection", features: [] };
+      return { isigmet, airsigmet };
+    } catch (e) {
+      console.error("Error fetching real SIGMETs/AIRMETs", e);
+      return { isigmet: { type: "FeatureCollection", features: [] }, airsigmet: { type: "FeatureCollection", features: [] } };
+    }
+  });
+
+export const getRealAirports = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const bbox = `${data.minLat},${data.minLon},${data.maxLat},${data.maxLon}`;
+      const url = `https://aviationweather.gov/api/data/station?bbox=${bbox}&format=geojson`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const features = json.features ?? [];
+      return features.map((f: any) => ({
+        icao: f.properties.id || f.properties.icao,
+        name: f.properties.name || f.properties.id,
+        lat: f.geometry.coordinates[1],
+        lon: f.geometry.coordinates[0],
+        elev: f.properties.elev || f.properties.elevation || 0,
+        country: f.properties.country,
+        state: f.properties.state,
+        type: f.properties.type,
+      }));
+    } catch (e) {
+      console.error("Error fetching real airports", e);
+      return [];
+    }
+  });
+
+export const getRealNavaids = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const bbox = `${data.minLat},${data.minLon},${data.maxLat},${data.maxLon}`;
+      const url = `https://aviationweather.gov/api/data/navaid?bbox=${bbox}&format=geojson`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const features = json.features ?? [];
+      return features.map((f: any) => ({
+        ident: f.properties.id || f.properties.ident,
+        name: f.properties.name || f.properties.id,
+        lat: f.geometry.coordinates[1],
+        lon: f.geometry.coordinates[0],
+        type: f.properties.type || "VOR",
+        freq: f.properties.freq,
+      }));
+    } catch (e) {
+      console.error("Error fetching real navaids", e);
+      return [];
+    }
+  });
+
+export const getRealFixes = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const bbox = `${data.minLat},${data.minLon},${data.maxLat},${data.maxLon}`;
+      const url = `https://aviationweather.gov/api/data/fix?bbox=${bbox}&format=geojson`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const features = json.features ?? [];
+      const limitedFeatures = features.slice(0, 300);
+      return limitedFeatures.map((f: any) => ({
+        ident: f.properties.id || f.properties.ident,
+        lat: f.geometry.coordinates[1],
+        lon: f.geometry.coordinates[0],
+        type: f.properties.type || "FIX",
+      }));
+    } catch (e) {
+      console.error("Error fetching real fixes", e);
+      return [];
+    }
+  });
+
+export const getRealAirspaces = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      // 1. Fetch FAA ArcGIS Airspaces (US Only)
+      const queryParams = new URLSearchParams({
+        where: "1=1",
+        geometryType: "esriGeometryEnvelope",
+        geometry: `${data.minLon},${data.minLat},${data.maxLon},${data.maxLat}`,
+        spatialRel: "esriSpatialRelIntersects",
+        outFields: "*",
+        returnGeometry: "true",
+        f: "geojson",
+      });
+
+      const [classRes, specialRes] = await Promise.all([
+        fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Class_Airspace/FeatureServer/0/query?${queryParams.toString()}`).catch(() => null),
+        fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Special_Use_Airspace/FeatureServer/0/query?${queryParams.toString()}`).catch(() => null)
+      ]);
+
+      const classGeo = classRes && classRes.ok ? await classRes.json() : { type: "FeatureCollection", features: [] };
+      const specialGeo = specialRes && specialRes.ok ? await specialRes.json() : { type: "FeatureCollection", features: [] };
+
+      // Ensure features array exists
+      if (!classGeo.features) classGeo.features = [];
+      if (!specialGeo.features) specialGeo.features = [];
+
+      // 2. Fetch OpenAIP Airspaces (Global) if API key is present
+      const openaipKey = process.env.VITE_OPENAIP_KEY;
+      if (openaipKey) {
+        try {
+          const bboxParam = `${data.minLon.toFixed(6)},${data.minLat.toFixed(6)},${data.maxLon.toFixed(6)},${data.maxLat.toFixed(6)}`;
+          const openaipUrl = `https://api.core.openaip.net/api/airspaces?bbox=${bboxParam}&apiKey=${openaipKey}&limit=100`;
+          
+          const openaipRes = await fetch(openaipUrl, {
+            method: "GET",
+            headers: {
+              "Accept": "application/json",
+              "x-openaip-api-key": openaipKey
+            }
+          });
+
+          if (openaipRes.ok) {
+            const openaipData = await openaipRes.json();
+            if (openaipData && Array.isArray(openaipData.items)) {
+              const formatLimit = (limit: any) => {
+                if (!limit) return "SFC";
+                const { value, unit, referenceDatum } = limit;
+                if (value === 0 && referenceDatum === 0) return "SFC";
+                const suffix = referenceDatum === 1 ? " MSL" : referenceDatum === 2 ? " STD" : "";
+                if (unit === 6) return `FL${value}${suffix}`;
+                if (unit === 1) return `${value.toLocaleString()}ft${suffix}`;
+                if (unit === 2) return `${Math.round(value * 3.28084).toLocaleString()}ft${suffix}`;
+                return `${value}${suffix}`;
+              };
+
+              openaipData.items.forEach((item: any) => {
+                const itemClass = item.icaoClass; // number 0-6, 8
+                const itemType = item.type; // number 0-36
+                const className = itemClass === 0 ? "A" : itemClass === 1 ? "B" : itemClass === 2 ? "C" : itemClass === 3 ? "D" : itemClass === 4 ? "E" : itemClass === 5 ? "F" : itemClass === 6 ? "G" : "";
+
+                const feature = {
+                  type: "Feature",
+                  properties: {
+                    name: item.name || "",
+                    ident: item.identifier || "",
+                    class: className,
+                    type: itemType === 1 ? "RESTRICTED" : itemType === 2 ? "DANGER" : itemType === 3 ? "PROHIBITED" : [14, 16, 25, 30, 36].includes(itemType) ? "MILITARY" : itemType === 17 ? "ALERT" : itemType === 18 ? "WARNING" : "OTHER",
+                    local_low_alt: formatLimit(item.lowerLimit),
+                    local_high_alt: formatLimit(item.upperLimit),
+                  },
+                  geometry: item.geometry
+                };
+
+                // Deduplicate if name matches
+                if (className === "A" || className === "B" || className === "C" || className === "D") {
+                  if (!classGeo.features.some((f: any) => f.properties?.name === feature.properties.name)) {
+                    classGeo.features.push(feature);
+                  }
+                } else {
+                  if (!specialGeo.features.some((f: any) => f.properties?.name === feature.properties.name)) {
+                    specialGeo.features.push(feature);
+                  }
+                }
+              });
+            }
+          }
+        } catch (err) {
+          console.error("Error fetching/mapping OpenAIP airspaces:", err);
+        }
+      }
+
+      return { classAirspace: classGeo, specialUseAirspace: specialGeo };
+    } catch (e) {
+      console.error("Error fetching real airspaces", e);
+      return { classAirspace: { type: "FeatureCollection", features: [] }, specialUseAirspace: { type: "FeatureCollection", features: [] } };
+    }
+  });
+
+export const getRealRunways = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => bboxSchema.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const queryParams = new URLSearchParams({
+        where: "1=1",
+        geometryType: "esriGeometryEnvelope",
+        geometry: `${data.minLon},${data.minLat},${data.maxLon},${data.maxLat}`,
+        spatialRel: "esriSpatialRelIntersects",
+        outFields: "*",
+        returnGeometry: "true",
+        f: "geojson",
+      });
+      const res = await fetch(`https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/Runways/FeatureServer/0/query?${queryParams.toString()}`);
+      if (!res.ok) return { type: "FeatureCollection", features: [] };
+      return await res.json();
+    } catch (e) {
+      console.error("Error fetching real runways", e);
+      return { type: "FeatureCollection", features: [] };
+    }
+  });
+
+export const saveOpenAipKeyToServer = createServerFn({ method: "POST" })
+  .inputValidator((key: unknown) => {
+    if (typeof key !== "string") throw new Error("Invalid key format");
+    return key;
+  })
+  .handler(async ({ data: key }) => {
+    try {
+      const fs = await import("fs");
+      const path = await import("path");
+      const envPath = path.resolve(process.cwd(), ".env");
+      let content = "";
+      if (fs.existsSync(envPath)) {
+        content = fs.readFileSync(envPath, "utf-8");
+      }
+      
+      if (content.includes("VITE_OPENAIP_KEY=")) {
+        content = content.replace(/VITE_OPENAIP_KEY=.*(\r?\n|$)/, `VITE_OPENAIP_KEY=${key}\n`);
+      } else {
+        content += `\nVITE_OPENAIP_KEY=${key}\n`;
+      }
+      
+      fs.writeFileSync(envPath, content.trim() + "\n", "utf-8");
+      console.log("Updated VITE_OPENAIP_KEY in .env file successfully!");
+      return { success: true };
+    } catch (e: any) {
+      console.error("Failed to save OpenAIP key to .env:", e);
+      throw new Error(`Failed to write key to .env: ${e.message}`);
+    }
+  });
+

@@ -50,6 +50,10 @@ function totalBytes(store: Store): number {
   return n;
 }
 
+export function listAllAttachments(): Record<string, Attachment[]> {
+  return read();
+}
+
 export function listAttachments(key: string): Attachment[] {
   return read()[key] ?? [];
 }

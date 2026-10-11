@@ -129,14 +129,28 @@ function RootComponent() {
     // Never register the service worker inside the Capacitor APK (assets are already bundled; SW could serve stale data) - SHELL-04/PWA-07
     const isNative = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
     if (typeof window !== "undefined" && !isNative && "serviceWorker" in navigator) {
-      navigator.serviceWorker
-        .register("/sw.js")
-        .then((reg) => {
-          console.log("ServiceWorker registered: ", reg.scope);
-        })
-        .catch((err) => {
-          console.warn("ServiceWorker registration failed: ", err);
+      if (import.meta.env.PROD) {
+        navigator.serviceWorker
+          .register("/sw.js")
+          .then((reg) => {
+            console.log("ServiceWorker registered: ", reg.scope);
+          })
+          .catch((err) => {
+            console.warn("ServiceWorker registration failed: ", err);
+          });
+      } else {
+        // Automatically clean up any existing service worker in development to avoid caching/HMR issues
+        navigator.serviceWorker.getRegistrations().then((registrations) => {
+          for (const registration of registrations) {
+            registration.unregister().then((success) => {
+              if (success) {
+                console.log("Successfully unregistered active ServiceWorker for development mode");
+                window.location.reload(); // Reload the page to clear any intercepted state
+              }
+            });
+          }
         });
+      }
     }
   }, []);
 

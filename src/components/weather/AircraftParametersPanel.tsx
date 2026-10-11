@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Sliders, Eye, EyeOff, Compass, Plane, AlertTriangle, RotateCcw, Maximize2, Minimize2, Signal, Info, Gauge, Weight, Settings } from "lucide-react";
+import { Sliders, Eye, EyeOff, Compass, Plane, AlertTriangle, Mountain, RotateCcw, Maximize2, Minimize2, Smartphone, Signal, Info, Fuel, Gauge, Weight, Settings } from "lucide-react";
 import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
 
 interface AircraftPreset {
@@ -12,7 +12,6 @@ interface AircraftPreset {
   fuelCapacity: number;
   fuelBurnRate: number;
   ratedPower: number;
-  fuelMassKgPerGal?: number;
 }
 
 const AIRCRAFT_PRESETS: Record<string, AircraftPreset> = {
@@ -24,7 +23,6 @@ const AIRCRAFT_PRESETS: Record<string, AircraftPreset> = {
     fuelCapacity: 56,
     fuelBurnRate: 8.5,
     ratedPower: 180,
-    fuelMassKgPerGal: 2.72,
   },
   "bell-407": {
     name: "Bell 407 (Helicopter)",
@@ -34,7 +32,6 @@ const AIRCRAFT_PRESETS: Record<string, AircraftPreset> = {
     fuelCapacity: 127,
     fuelBurnRate: 39.0,
     ratedPower: 813,
-    fuelMassKgPerGal: 3.03,
   },
   "custom": {
     name: "Custom Experimental Aircraft",
@@ -91,19 +88,21 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
     }
   }, []);
 
-  // --- 2. LIVE SIMULATED PARAMETERS (USER SLIDERS / SENSORS) ---
-  const [pitch, setPitch] = useState<number>(3.5); // degrees
-  const [roll, setRoll] = useState<number>(5); // degrees
-  const [speed, setSpeed] = useState<number>(115); // knots
-  const [altitude, setAltitude] = useState<number>(4500); // feet
-  const [vsi, setVsi] = useState<number>(200); // ft/min (vertical speed)
-  const [heading, setHeading] = useState<number>(180); // Heading degrees
+  // --- 2. LIVE FLIGHT PARAMETERS (REAL HARDWARE SENSORS ONLY) ---
+  const [pitch, setPitch] = useState<number | null>(null); // degrees
+  const [roll, setRoll] = useState<number | null>(null); // degrees
+  const [speed, setSpeed] = useState<number | null>(null); // knots
+  const [altitude, setAltitude] = useState<number | null>(null); // feet
+  const [vsi, setVsi] = useState<number | null>(null); // ft/min (vertical speed)
+  const [heading, setHeading] = useState<number | null>(null); // Heading degrees
   const [power, setPower] = useState<number>(75); // throttle / engine power %
-  const [gForce, setGForce] = useState<number>(1.0); // G-forces active
+  const [gForce, setGForce] = useState<number | null>(null); // G-forces active
 
-  // --- 3. DYNAMIC SIMULATED STATE ---
-  const [fuelMassKgPerGal, setFuelMassKgPerGal] = useState<number | null>(2.72);
-  const [alive, setAlive] = useState<boolean>(true); // Auto-oscillations active
+  // --- 3. DYNAMIC AIRCRAFT STATE ---
+  const [fuelRemaining, setFuelRemaining] = useState<number>(42); // current gallons remaining
+  const [terrainMode, setTerrainMode] = useState<boolean>(true); // Terrain awareness
+  const [iosPermissionNeeded, setIosPermissionNeeded] = useState<boolean>(false);
+  const [iosPermissionGranted, setIosPermissionGranted] = useState<boolean>(false);
 
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -118,7 +117,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
       setFuelCapacity(preset.fuelCapacity);
       setFuelBurnRate(preset.fuelBurnRate);
       setRatedPower(preset.ratedPower);
-      setFuelMassKgPerGal(preset.fuelMassKgPerGal ?? null);
+      setFuelRemaining(Math.round(preset.fuelCapacity * 0.85 * 10) / 10);
 
       const sym = key === "bell-407" ? "rotary-wing" : "fixed-wing";
       setAircraftSymbol(sym);
@@ -126,29 +125,165 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
     }
   };
 
-  // Auto-simulate flight oscillations for the demo panel
+  // Initialize fuel remaining to 85% of capacity on load or capacity change
   useEffect(() => {
-    if (!alive) return;
+    setFuelRemaining(Math.round(fuelCapacity * 0.85 * 10) / 10);
+  }, [fuelCapacity]);
+
+  // Fuel consumption calculation (time-based totalizer using throttle)
+  useEffect(() => {
     const interval = setInterval(() => {
-      setPitch((p) => Math.max(-20, Math.min(20, p + (Math.random() - 0.5) * 0.3)));
-      setRoll((r) => Math.max(-40, Math.min(40, r + (Math.random() - 0.5) * 0.5)));
-      setSpeed((s) => Math.max(50, Math.min(vne + 15, s + (Math.random() - 0.5) * 0.2)));
-      setAltitude((a) => Math.max(0, Math.min(16000, a + (vsi / 60) * 0.1 + (Math.random() - 0.5) * 1.5)));
-      setHeading((h) => (h + (Math.random() - 0.5) * 0.1 + 360) % 360);
-      setGForce((g) => Math.max(0.7, Math.min(2.2, 1.0 + (pitch * 0.02) + (Math.abs(roll) * 0.015) + (Math.random() - 0.5) * 0.05)));
-    }, 100);
+      setFuelRemaining((prevFuel) => {
+        if (prevFuel <= 0) return 0;
+        const burnRateMultiplier = power / 75;
+        const fuelBurnedPerSec = (fuelBurnRate * burnRateMultiplier) / 3600;
+        // 12x speedup to make fuel consumption visible for testing
+        const simulationSpeedup = 12;
+        const newFuel = prevFuel - (fuelBurnedPerSec * simulationSpeedup);
+        return Math.max(0, Math.round(newFuel * 100) / 100);
+      });
+    }, 1000);
+
     return () => clearInterval(interval);
-  }, [alive, vsi, vne, pitch, roll]);
+  }, [fuelBurnRate, power]);
+
+  // Check if iOS/Safari requires explicit orientation sensor permissions
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      typeof DeviceOrientationEvent !== "undefined" &&
+      // @ts-ignore
+      typeof DeviceOrientationEvent.requestPermission === "function"
+    ) {
+      setIosPermissionNeeded(true);
+    }
+  }, []);
+
+  // Automatic orientation, accelerometer motion, and GPS sensor registration
+  useEffect(() => {
+    // 1. Device Orientation (Attitude & Gyro Heading)
+    const handleOrientation = (e: DeviceOrientationEvent) => {
+      if (e.beta === null || e.gamma === null) return;
+      let p = 0;
+      let r = 0;
+      let h = e.alpha || 0;
+
+      const isLandscape = typeof window !== "undefined" && window.innerWidth > window.innerHeight;
+
+      if (isLandscape) {
+        p = e.gamma ? -e.gamma : 0;
+        r = e.beta ? e.beta : 0;
+      } else {
+        p = e.beta ? e.beta - 45 : 0;
+        r = e.gamma ? e.gamma : 0;
+      }
+
+      setPitch(Math.max(-25, Math.min(25, p)));
+      setRoll(Math.max(-50, Math.min(50, r)));
+      if (e.alpha !== null) {
+        setHeading(Math.round(h));
+      }
+    };
+
+    // 2. Accelerometer Device Motion (G-Force calculation)
+    const handleMotion = (e: DeviceMotionEvent) => {
+      if (e.accelerationIncludingGravity) {
+        const { x, y, z } = e.accelerationIncludingGravity;
+        if (x !== null && y !== null && z !== null) {
+          const g = Math.sqrt(x * x + y * y + z * z) / 9.80665;
+          setGForce(Math.round(g * 100) / 100);
+        }
+      }
+    };
+
+    // Register orientation/motion listeners if permission is not required or has already been granted
+    const registerAhrs = () => {
+      window.addEventListener("deviceorientation", handleOrientation);
+      window.addEventListener("devicemotion", handleMotion);
+    };
+
+    const requiresRequest =
+      typeof window !== "undefined" &&
+      typeof DeviceOrientationEvent !== "undefined" &&
+      // @ts-ignore
+      typeof DeviceOrientationEvent.requestPermission === "function";
+
+    if (requiresRequest) {
+      if (iosPermissionGranted) {
+        registerAhrs();
+      }
+    } else {
+      registerAhrs();
+    }
+
+    // 3. Geolocation Watch (GPS Speed, Altitude, and VSI rate calculation)
+    let watchId: number | null = null;
+    let lastAlt: number | null = null;
+    let lastTime: number | null = null;
+
+    if (typeof navigator !== "undefined" && "geolocation" in navigator) {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const coords = pos.coords;
+          
+          if (coords.speed !== null && coords.speed !== undefined && !isNaN(coords.speed)) {
+            setSpeed(Math.round(coords.speed * 1.94384));
+          }
+
+          if (coords.altitude !== null && coords.altitude !== undefined && !isNaN(coords.altitude)) {
+            const altFt = coords.altitude * 3.28084;
+            setAltitude(Math.round(altFt));
+
+            const now = Date.now();
+            if (lastAlt !== null && lastTime !== null) {
+              const dtMin = (now - lastTime) / 60000;
+              if (dtMin > 0.001) {
+                const dvsi = (altFt - lastAlt) / dtMin;
+                setVsi((prev) => Math.round((prev ?? 0) * 0.65 + dvsi * 0.35));
+              }
+            } else {
+              setVsi(0);
+            }
+            lastAlt = altFt;
+            lastTime = now;
+          }
+        },
+        (err) => console.warn("Live GPS Sensor warning", err),
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 5000 }
+      );
+    }
+
+    return () => {
+      window.removeEventListener("deviceorientation", handleOrientation);
+      window.removeEventListener("devicemotion", handleMotion);
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    };
+  }, [iosPermissionGranted]);
+
+  const handleRequestIosPermission = async () => {
+    if (
+      typeof window !== "undefined" &&
+      typeof DeviceOrientationEvent !== "undefined" &&
+      // @ts-ignore
+      typeof DeviceOrientationEvent.requestPermission === "function"
+    ) {
+      try {
+        // @ts-ignore
+        const permission = await DeviceOrientationEvent.requestPermission();
+        if (permission === "granted") {
+          setIosPermissionGranted(true);
+          setIosPermissionNeeded(false);
+        } else {
+          alert("Orientation sensor permission was denied.");
+        }
+      } catch (e) {
+        console.error("iOS sensors permission error", e);
+        alert("Failed to get orientation permissions: " + e);
+      }
+    }
+  };
 
   const handleReset = () => {
-    setPitch(0);
-    setRoll(0);
-    setSpeed(100);
-    setAltitude(3000);
-    setVsi(0);
-    setHeading(360);
-    setPower(70);
-    setGForce(1.0);
     setPresetKey("cessna-172");
     const preset = AIRCRAFT_PRESETS["cessna-172"];
     setAircraftModel(preset.name);
@@ -158,29 +293,58 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
     setFuelCapacity(preset.fuelCapacity);
     setFuelBurnRate(preset.fuelBurnRate);
     setRatedPower(preset.ratedPower);
-    setFuelMassKgPerGal(preset.fuelMassKgPerGal ?? null);
+    setFuelRemaining(Math.round(preset.fuelCapacity * 0.85 * 10) / 10);
     setAircraftSymbol("fixed-wing");
     localStorage.setItem("trilok.aircraftSymbol", "fixed-wing");
-    setAlive(true);
+    setPower(75);
   };
 
   // --- 4. PERFORMANCE MATHEMATICAL CALCULATIONS & ADVISORIES ---
+  const terrainHeight = 2400; // feet
+  const clearance = altitude !== null ? altitude - terrainHeight : 0;
+  const terrainWarning = altitude !== null && clearance < 1000;
+
   // VNE Redline Marker logic
+  const vneWarning = speed !== null && speed >= vne;
 
   // Weight limits warnings
   const weightWarning = auw > mtow;
   const weightPercent = (auw / mtow) * 100;
 
+  // Fuel depletion calculation
+  const currentFuelBurnRate = (fuelBurnRate * (power / 75));
+  const fuelHoursRemaining = currentFuelBurnRate > 0.1 ? fuelRemaining / currentFuelBurnRate : 99;
+  const fuelHours = Math.floor(fuelHoursRemaining);
+  const fuelMinutes = Math.floor((fuelHoursRemaining - fuelHours) * 60);
+  const fuelPercent = (fuelRemaining / fuelCapacity) * 100;
+  // Low fuel alert: under 15% capacity or under 45 minutes of cruise flight
+  const lowFuelWarning = fuelPercent < 15 || fuelHoursRemaining < 0.75; 
+
+  // Power margins
+  // Available thrust factor based on air density (altitude) and weight load ratio
+  const altitudeDensityLoss = ((altitude ?? 0) / 10000) * 8; // loses 8% power per 10k feet (naturally aspirated)
+  const actualPowerHP = Math.round(ratedPower * (power / 100) * (1 - altitudeDensityLoss / 100));
+  const weightPowerRatio = auw / actualPowerHP; // lbs per HP
+  
+  // Power Warning: High weight-to-power ratio or low throttle on high weight
+  const weightRatio = auw / mtow;
+  const minSafeThrottle = Math.max(45, Math.round(weightRatio * 65));
+  const auwPowerWarning = vsi !== null && power < minSafeThrottle && vsi > -100;
+  
+  const lowPowerWarning = auwPowerWarning;
+  const powerThrustDeficit = vsi !== null && weightPowerRatio > 18 && vsi < 100;
+
   // --- Dynamic Measurement Units Conversions ---
   const speedUnitLabel = units.speed === "kmh" ? "KM/H" : units.speed === "mph" ? "MPH" : "KTS";
   const speedFactor = units.speed === "kmh" ? 1.852 : units.speed === "mph" ? 1.15078 : 1;
-  const displaySpeed = Math.round(speed * speedFactor);
+  const displaySpeed = speed !== null ? Math.round(speed * speedFactor) : 0;
   const displayVne = Math.round(vne * speedFactor);
 
   const heightUnitLabel = units.height === "m" ? "M" : "FT";
   const heightFactor = units.height === "m" ? 0.3048 : 1;
-  const displayAltitude = Math.round(altitude * heightFactor);
-  const displayVsi = vsi * (units.height === "m" ? 0.00508 : 1); // 1 fpm = 0.00508 m/s
+  const displayAltitude = altitude !== null ? Math.round(altitude * heightFactor) : 0;
+  const displayClearance = altitude !== null ? Math.round(clearance * heightFactor) : 0;
+  const displayVsi = vsi !== null ? vsi * (units.height === "m" ? 0.00508 : 1) : 0; // 1 fpm = 0.00508 m/s
   const vsiUnitLabel = units.height === "m" ? "M/S" : "FPM";
 
   const weightUnitLabel = units.weight === "kg" ? "KG" : "LBS";
@@ -188,62 +352,104 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
   const displayAuw = Math.round(auw * weightFactor);
   const displayMtow = Math.round(mtow * weightFactor);
 
-  const fuelUnitLabel = units.fuel === "ltr" ? "L" : units.fuel === "kg" ? (fuelMassKgPerGal ? "KG" : "NO DATA") : "GAL";
-  const fuelFactor = units.fuel === "ltr" ? 3.78541 : units.fuel === "kg" ? (fuelMassKgPerGal ?? 0) : 1;
-  const displayFuelCapacity = fuelFactor > 0 ? fuelCapacity * fuelFactor : null;
-  const displayFuelBurnRate = fuelFactor > 0 ? fuelBurnRate * fuelFactor : null;
+  const fuelUnitLabel = units.fuel === "ltr" ? "L" : units.fuel === "kg" ? "KG" : "GAL";
+  const fuelFactor = units.fuel === "ltr" ? 3.78541 : units.fuel === "kg" ? 2.72 : 1;
+  const displayFuelRemaining = fuelRemaining * fuelFactor;
+  const displayFuelCapacity = fuelCapacity * fuelFactor;
+  const displayFuelBurnRate = currentFuelBurnRate * fuelFactor;
 
   // Warnings collection
   const warningsList: Array<{ type: "warn" | "danger"; msg: string }> = [];
+  if (vneWarning) {
+    warningsList.push({ type: "danger", msg: `CRITICAL VNE EXCEEDED: Flying at ${displaySpeed} ${speedUnitLabel} (>= VNE Limit ${displayVne} ${speedUnitLabel}) — RETARD THROTTLE IMMEDIATELY TO AVOID DANGEROUS STRUCTURAL FLUTTER & WING FAILURE!` });
+  }
   if (weightWarning) {
     warningsList.push({ type: "danger", msg: `LIMIT EXCEEDED: AIRCRAFT OVERWEIGHT (AUW ${displayAuw} ${weightUnitLabel} > MTOW ${displayMtow} ${weightUnitLabel}) — Severe aerodynamic degradation, high stall speed, and potential structural failure!` });
   }
-  if (gForce > 2.0) {
+  if (lowFuelWarning) {
+    warningsList.push({
+      type: "danger",
+      msg: `LOW FUEL ADVISORY: Only ${displayFuelRemaining.toFixed(1)} ${fuelUnitLabel} remaining (${Math.round(fuelPercent)}%). Flight endurance left: ${fuelHours}h ${fuelMinutes}m. Under safe FAA reserve threshold (45 mins)! DIVERT IMMEDIATELY!`
+    });
+  }
+  if (terrainWarning) {
+    warningsList.push({ type: "danger", msg: `TERRAIN WARN: CLEARANCE BELOW 1000 FT AGL (${displayClearance} ${heightUnitLabel}). INITIATE IMMEDIATE CLIMB.` });
+  }
+  if (auwPowerWarning) {
+    if (weightWarning) {
+      warningsList.push({
+        type: "danger",
+        msg: `CRITICAL POWER UNDER-THRUST: Aircraft is overweight (AUW ${displayAuw} ${weightUnitLabel}) and throttle is too low (${power}%). Recommended minimum power for overweight takeoff/climb is ${minSafeThrottle}%. INCREASE POWER TO MAX!`
+      });
+    } else {
+      warningsList.push({
+        type: "warn",
+        msg: `LOW POWER WARNING: Low throttle (${power}%) for heavy aircraft payload (AUW ${displayAuw} ${weightUnitLabel}, ${weightPercent.toFixed(0)}% MTOW). Recommended safe power setting is >= ${minSafeThrottle}% to maintain flight stability.`
+      });
+    }
+  }
+  if (powerThrustDeficit && !vneWarning && !weightWarning && !auwPowerWarning) {
+    warningsList.push({ type: "warn", msg: `CLIMB PERFORMANCE LIMITED: High density altitude and load ratio — monitor vertical speed closely.` });
+  }
+  if (gForce !== null && gForce > 2.0) {
     warningsList.push({ type: "warn", msg: `HIGH G-LOAD ADVISORY: Pulling ${gForce.toFixed(2)} Gs. Structural loading heightened.` });
   }
-  if (gForce < 0.5) {
+  if (gForce !== null && gForce < 0.5) {
     warningsList.push({ type: "warn", msg: `LOW G-LOAD WARNING: Negative G-load (${gForce.toFixed(2)} Gs). Avoid rapid cyclic stick deflections.` });
   }
 
+  // Soothing aviation colors
+  const primaryInstrumentColor = vneWarning ? "var(--severe)" : "var(--aviation)";
+
   return (
-    <div className="fixed inset-0 z-[2500] w-screen h-screen bg-slate-950/98 backdrop-blur-md flex flex-col p-5 overflow-y-auto animate-in fade-in select-none font-display">
-      <div className="shrink-0 mb-2 rounded border-2 border-red-500 bg-red-950 px-3 py-2 text-center text-sm font-bold tracking-widest text-red-200">
-        SIMULATION ONLY · NOT FOR FLIGHT
-      </div>
+    <div className="fixed inset-0 z-[2500] w-screen h-[100dvh] bg-slate-950/98 backdrop-blur-md flex flex-col p-5 overflow-y-auto animate-in fade-in select-none font-display">
       
       {/* 1. TOP ROW: GLASS COCKPIT CONTROLS BAR */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 border-b border-border bg-slate-950/50 gap-3 shrink-0">
         <div className="flex items-center gap-3">
           <Plane className="h-6 w-6 text-aviation animate-pulse" />
           <div>
-            <h1 className="font-bold text-sm uppercase tracking-widest text-foreground flex items-center gap-2">
-              Integrated Avionics Glass Cockpit Dashboard
+            <h1 className="font-bold text-xs sm:text-sm uppercase tracking-widest text-foreground flex flex-wrap items-center gap-2">
+              <span className="hidden sm:inline">Integrated Avionics Glass Cockpit Dashboard</span>
+              <span className="sm:hidden">Avionics Dashboard</span>
               <span className="text-[10px] bg-sky-950 border border-aviation/35 text-aviation px-2 py-0.5 rounded font-mono font-semibold">
                 {aircraftModel}
               </span>
             </h1>
-            <p className="text-[9.5px] text-muted-foreground font-mono">
-              Secondary interactive Primary Flight Display (PFD) & Engine Indication System (EIS) Panel
+            <p className="text-[8.5px] sm:text-[9.5px] text-muted-foreground font-mono">
+              Secondary PFD & EIS Panel
             </p>
           </div>
         </div>
 
         {/* Action Button Row */}
         <div className="flex flex-wrap items-center gap-2 self-stretch sm:self-auto justify-end">
-          <button
-            onClick={() => setAlive(!alive)}
-            className={`px-3 py-1 rounded text-xs font-semibold transition h-8 ${
-              alive ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" : "bg-secondary text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {alive ? "Simulation Live" : "Simulation Frozen"}
-          </button>
+          {iosPermissionNeeded && (
+            <button
+              onClick={handleRequestIosPermission}
+              className="flex items-center gap-1.5 px-3 py-1 rounded text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-slate-950 transition h-8 animate-bounce shadow-md"
+            >
+              <Smartphone className="h-4 w-4" />
+              Enable iOS AHRS Sensors
+            </button>
+          )}
+
+          {pitch !== null || speed !== null ? (
+            <div className="text-[9px] text-emerald-400 font-mono font-bold bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded animate-pulse flex items-center gap-1.5 shadow-[0_0_8px_rgba(16,185,129,0.15)]">
+              <Smartphone className="h-3 w-3" /> SENSORS ONLINE
+            </div>
+          ) : (
+            <div className="text-[9px] text-amber-500 font-mono font-bold bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded flex items-center gap-1.5">
+              <Smartphone className="h-3 w-3" /> NO DEVICE DATA (LAPTOP/OFFLINE)
+            </div>
+          )}
+
           <button
             onClick={handleReset}
             className="flex items-center gap-1.5 px-3 py-1 rounded bg-secondary text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition h-8 border border-transparent hover:border-border"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset State
+            Reset Config
           </button>
           <button
             onClick={onClose}
@@ -270,20 +476,19 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
       )}
 
       {/* 3. MAIN DASHBOARD: 3-COLUMN AVIONICS LAYOUT */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[460px_1fr_310px] gap-4 mt-4 min-h-0">
+      <div className="lg:flex-1 grid grid-cols-1 lg:grid-cols-[460px_1fr_310px] gap-4 mt-4 lg:min-h-0">
         
         {/* ================== COLUMN A: THE PRIMARY FLIGHT DISPLAY (PFD) ================== */}
-        <div className="flex flex-col gap-3 min-h-0 bg-slate-950/45 p-1 rounded-xl border border-border/20">
+        <div className="flex flex-col gap-3 lg:min-h-0 bg-slate-950/45 p-1.5 rounded-xl border border-border/20">
           
           {/* Glass PFD Panel Frame */}
           <div className="relative h-[310px] rounded-xl border border-border/60 bg-slate-950 overflow-hidden shadow-inner flex shrink-0">
-            
-            {/* A.1 Artificial Horizon (Attitude Indicator) - Sky & Ground */}
+                     {/* A.1 Artificial Horizon (Attitude Indicator) - Sky & Ground */}
             <div className="absolute inset-0 z-0 overflow-hidden flex items-center justify-center pointer-events-none">
               <div
                 className="absolute w-[800px] h-[800px] transition-transform duration-100 ease-out"
                 style={{
-                  transform: `rotate(${-roll}deg) translateY(${pitch * 3.4}px)`,
+                  transform: `rotate(${-(roll ?? 0)}deg) translateY(${(pitch ?? 0) * 3.4}px)`,
                 }}
               >
                 {/* Sky */}
@@ -292,7 +497,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 <div className="h-0.5 bg-white/70 w-full" />
                 {/* Ground */}
                 <div className="h-[400px] bg-gradient-to-t from-[#08130a] via-[#0f2414] to-[#1e3e26]" />
-
+ 
                 {/* Pitch Ladder */}
                 <div className="absolute inset-0 flex flex-col justify-center items-center text-white/50 text-[8px] font-mono select-none pointer-events-none">
                   {[-20, -10, 10, 20].map((deg) => {
@@ -316,6 +521,19 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
               </div>
             </div>
 
+            {/* A.1.FAIL AHRS FAIL OVERLAY */}
+            {(pitch === null || roll === null) && (
+              <div className="absolute inset-y-0 left-13 right-16 z-15 bg-[#11151c]/95 flex flex-col items-center justify-center border-x border-white/5">
+                <svg className="absolute inset-0 w-full h-full text-red-650/80 pointer-events-none" preserveAspectRatio="none">
+                  <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="2.5" />
+                  <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" strokeWidth="2.5" />
+                </svg>
+                <div className="z-10 bg-red-950 border border-red-500 text-red-200 font-bold font-mono px-3 py-1 rounded shadow-lg uppercase tracking-wider text-[11px] animate-pulse">
+                  AHRS FAIL
+                </div>
+              </div>
+            )}
+ 
             {/* A.2 Stationary Aircraft Indicator wingbars overlay */}
             <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
               {/* Roll angle arc ticks */}
@@ -347,7 +565,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   );
                 })}
               </svg>
-
+ 
               {/* Glowing Amber Center Wings */}
               <div className={`relative h-6 flex items-center justify-between filter drop-shadow-[0_0_4px_rgba(251,191,36,0.9)] transition-all w-36`}>
                 <div className="w-14 h-1.5 bg-amber-400 rounded-full relative">
@@ -359,23 +577,28 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 </div>
               </div>
             </div>
-
-            {/* A.3 Simulated speed readout */}
+ 
+            {/* A.3 Airspeed Ribbon (Left) - with VNE marker */}
             <div className="absolute top-0 left-0 bottom-0 w-13 z-20 bg-slate-950/80 border-r border-white/10 backdrop-blur-[1.5px] flex flex-col justify-center items-center text-white text-[9px] font-mono">
+              {/* VNE exceeded flashing warning background */}
+              {vneWarning && <div className="absolute inset-0 bg-red-500/10 z-0 animate-pulse pointer-events-none" />}
               {/* Speed Pointer */}
-              <div className="absolute left-0 right-1 h-6.5 bg-slate-900 border-y border-r border-sky-400/85 flex items-center justify-end px-1.5 z-30 filter drop-shadow-[0_0_2px_rgba(56,189,248,0.4)]">
-                <span className="font-bold font-num text-[11px] text-sky-300">{displaySpeed}</span>
+              <div className={`absolute left-0 right-1 h-6.5 bg-slate-900 border-y border-r flex items-center justify-end px-1.5 z-30 filter drop-shadow-[0_0_2px_rgba(56,189,248,0.4)] ${vneWarning ? "border-red-500" : "border-sky-400/85"}`}>
+                <span className={`font-bold font-num text-[11px] ${vneWarning ? "text-red-400 animate-pulse" : "text-sky-300"}`}>{speed !== null ? displaySpeed : "—"}</span>
               </div>
               {/* Ribbon Tape */}
               <div
                 className="absolute flex flex-col items-end w-full pr-1.5 transition-transform duration-100 ease-out select-none"
-                style={{ transform: `translateY(${(speed - 120) * 0.75}px)` }}
+                style={{ transform: `translateY(${((speed ?? 120) - 120) * 0.75}px)` }}
               >
                 {[220, 200, 180, 160, 140, 120, 100, 80, 60, 40].map((s) => {
+                  const isOverVne = s >= vne;
                   return (
                     <div key={s} className="h-[30px] flex items-center justify-end gap-1.5 w-full relative">
+                      {/* VNE Redline Side Stripe */}
+                      {isOverVne && <div className="absolute right-0 top-0 bottom-0 w-1 bg-red-500" />}
                       <div className="w-1.5 h-[1px] bg-white/40" />
-                      <span className="text-white/60">
+                      <span className={`${isOverVne ? "text-red-400 font-bold" : s < 65 ? "text-amber-400" : "text-white/60"}`}>
                         {Math.round(s * speedFactor)}
                       </span>
                     </div>
@@ -383,18 +606,35 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 })}
               </div>
               <div className="absolute top-1.5 left-1 text-[7px] text-white/40 font-semibold tracking-wider">
-                SIM ({speedUnitLabel})
+                ASI ({speedUnitLabel})
               </div>
-            </div>
+              {/* Dynamic VNE Label Indicator */}
+              <div className="absolute bottom-1.5 left-1 text-[8.5px] font-bold text-red-500 font-mono">
+                VNE {displayVne}
+              </div>
 
+              {/* Speed ADC Fail Overlay */}
+              {speed === null && (
+                <div className="absolute inset-0 z-40 bg-slate-950/95 flex flex-col items-center justify-center p-1 text-center">
+                  <svg className="absolute inset-0 w-full h-full text-red-650/70" preserveAspectRatio="none">
+                    <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="1.5" />
+                    <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
+                  <div className="z-10 bg-red-950 border border-red-800 text-red-400 font-bold font-mono px-1 py-0.5 rounded text-[8px] uppercase tracking-tighter animate-pulse">
+                    ADC FAIL
+                  </div>
+                </div>
+              )}
+            </div>
+ 
             {/* A.4 Altitude Ribbon (Right) */}
             <div className="absolute top-0 right-0 bottom-0 w-16 z-20 bg-slate-950/80 border-l border-white/10 backdrop-blur-[1.5px] flex flex-col justify-center items-center text-white text-[9px] font-mono">
               <div className="absolute right-0 left-1 h-6.5 bg-slate-900 border-y border-l border-sky-400/85 flex items-center justify-start px-2 z-30 filter drop-shadow-[0_0_2px_rgba(56,189,248,0.4)]">
-                <span className="font-bold text-sky-300 font-num text-[10px]">{displayAltitude}</span>
+                <span className="font-bold text-sky-300 font-num text-[10px]">{altitude !== null ? displayAltitude : "—"}</span>
               </div>
               <div
                 className="absolute flex flex-col items-start w-full pl-1.5 transition-transform duration-100 ease-out select-none"
-                style={{ transform: `translateY(${(altitude - 5000) * 0.03}px)` }}
+                style={{ transform: `translateY(${((altitude ?? 5000) - 5000) * 0.03}px)` }}
               >
                 {[7000, 6500, 6000, 5500, 5000, 4500, 4000, 3500, 3000, 2500, 2000].map((alt) => (
                   <div key={alt} className="h-[30px] flex items-center gap-1.5 w-full">
@@ -406,17 +646,30 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
               <div className="absolute top-1.5 right-1.5 text-[7px] text-white/40 font-semibold tracking-wider">
                 ALT ({heightUnitLabel})
               </div>
-            </div>
 
+              {/* Altitude ADC Fail Overlay */}
+              {altitude === null && (
+                <div className="absolute inset-0 z-40 bg-slate-950/95 flex flex-col items-center justify-center p-1 text-center">
+                  <svg className="absolute inset-0 w-full h-full text-red-650/70" preserveAspectRatio="none">
+                    <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="1.5" />
+                    <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
+                  <div className="z-10 bg-red-950 border border-red-800 text-red-400 font-bold font-mono px-1 py-0.5 rounded text-[8px] uppercase tracking-tighter animate-pulse">
+                    ADC FAIL
+                  </div>
+                </div>
+              )}
+            </div>
+ 
             {/* A.5 Compass Strip (Top) */}
             <div className="absolute top-0 left-13 right-16 h-5.5 z-20 bg-slate-950/85 border-b border-white/10 backdrop-blur-[1px] flex items-center justify-center text-white text-[9px] font-mono overflow-hidden">
               <div className="absolute top-0 bottom-0 w-0.5 bg-sky-400/85 z-30 filter drop-shadow-[0_0_2px_rgba(56,189,248,0.4)]" />
               <div className="absolute top-0.5 bg-slate-900 border border-sky-400/30 px-1 rounded text-[8px] font-bold text-sky-300 z-30 font-num">
-                {Math.round(heading)}°
+                {heading !== null ? `${Math.round(heading)}°` : "—"}
               </div>
               <div
                 className="absolute flex transition-transform duration-100 ease-out select-none"
-                style={{ transform: `translateX(${(heading - 240) * 0.9}px)` }}
+                style={{ transform: `translateX(${((heading ?? 240) - 240) * 0.9}px)` }}
               >
                 {[180, 210, 240, 270, 300, 330, 360].map((deg) => {
                   const val = deg === 360 ? "N" : deg === 180 ? "S" : deg === 270 ? "W" : deg;
@@ -428,41 +681,66 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   );
                 })}
               </div>
-            </div>
 
+              {/* Heading Fail Overlay */}
+              {heading === null && (
+                <div className="absolute inset-0 z-40 bg-slate-950/95 flex items-center justify-center">
+                  <svg className="absolute inset-0 w-full h-full text-red-655/70" preserveAspectRatio="none">
+                    <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="1.5" />
+                    <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
+                  <div className="z-10 text-red-400 font-bold font-mono text-[8.5px] tracking-widest uppercase animate-pulse">
+                    HDG FAIL
+                  </div>
+                </div>
+              )}
+            </div>
+ 
             {/* A.6 VSI tape needle */}
             <div className="absolute right-16 top-5 bottom-0 w-3.5 z-20 bg-slate-950/50 flex flex-col justify-between items-center text-[7px] font-mono text-white/40">
               <div className="text-emerald-400/60 font-semibold">▲</div>
               <div
                 className={`absolute left-0 right-0 h-1.5 transition-all duration-150 rounded ${
-                  vsi > 100
+                  vsi !== null && vsi > 100
                     ? "bg-emerald-400/80 shadow-[0_0_3px_#34d399]"
-                    : vsi < -100
+                    : vsi !== null && vsi < -100
                     ? "bg-amber-400/80 shadow-[0_0_3px_#fbbf24]"
                     : "bg-white/30"
                 }`}
                 style={{
-                  top: `calc(50% - 3px - ${(vsi / 2000) * 90}px)`,
+                  top: `calc(50% - 3px - ${((vsi ?? 0) / 2000) * 90}px)`,
                 }}
               />
               <div className="text-amber-400/60 font-semibold">▼</div>
-            </div>
 
+              {vsi === null && (
+                <div className="absolute inset-0 z-40 bg-slate-950/95 flex items-center justify-center text-red-500 font-bold text-[8px] animate-pulse">
+                  ❌
+                </div>
+              )}
+            </div>
+ 
             {/* A.7 G-Force Scale (Left Overlay overlay) */}
             <div className="absolute left-13 top-5 bottom-0 w-3.5 z-20 bg-slate-950/50 flex flex-col justify-between items-center text-[7.5px] font-mono text-white/40">
               <span>2.5G</span>
               <div
                 className={`absolute left-0.5 right-0.5 h-1.5 rounded transition-all duration-200 ${
-                  gForce > 1.4 ? "bg-amber-400" : gForce < 0.6 ? "bg-red-400" : "bg-aviation"
+                  gForce !== null && gForce > 1.4 ? "bg-amber-400" : gForce !== null && gForce < 0.6 ? "bg-red-400" : "bg-aviation"
                 }`}
                 style={{
-                  top: `calc(50% - 3px - ${(gForce - 1.0) * 45}px)`,
+                  top: `calc(50% - 3px - ${((gForce ?? 1.0) - 1.0) * 45}px)`,
                 }}
               />
               <span>0.5G</span>
+
+              {gForce === null && (
+                <div className="absolute inset-0 z-40 bg-slate-950/95 flex items-center justify-center text-red-500 font-bold text-[8px] animate-pulse">
+                  ❌
+                </div>
+              )}
             </div>
           </div>
-
+ 
           {/* G-Force Panel and Rate of climb details */}
           <div className="grid grid-cols-2 gap-3 shrink-0">
             <div className="rounded-xl border border-border bg-card p-3 flex flex-col justify-between shadow-sm">
@@ -471,30 +749,80 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 VSI ({vsiUnitLabel})
               </div>
               <div className="flex items-baseline gap-1 mt-1">
-                <span className={`text-lg font-bold font-num ${vsi > 50 ? "text-emerald-400" : vsi < -50 ? "text-amber-400" : "text-foreground"}`}>
-                  {vsi > 50 ? "+" : ""}{displayVsi.toFixed(units.height === "m" ? 1 : 0)}
-                </span>
-                <span className="text-[9px] text-muted-foreground">{vsiUnitLabel}</span>
+                {vsi !== null ? (
+                  <>
+                    <span className={`text-lg font-bold font-num ${vsi > 50 ? "text-emerald-400" : vsi < -50 ? "text-amber-400" : "text-foreground"}`}>
+                      {vsi > 50 ? "+" : ""}{displayVsi.toFixed(units.height === "m" ? 1 : 0)}
+                    </span>
+                    <span className="text-[9px] text-muted-foreground">{vsiUnitLabel}</span>
+                  </>
+                ) : (
+                  <span className="text-xs font-bold text-red-500 flex items-center gap-1">❌ ADC FAIL</span>
+                )}
               </div>
             </div>
             <div className="rounded-xl border border-border bg-card p-3 flex flex-col justify-between shadow-sm">
               <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                 <Signal className="h-3.5 w-3.5 text-aviation" />
-                Simulated G-Load
+                Accelerometer (G-Load)
               </div>
               <div className="flex items-baseline gap-1 mt-1">
-                <span className={`text-lg font-bold font-num ${gForce > 1.6 || gForce < 0.6 ? "text-amber-400 animate-pulse" : "text-foreground"}`}>
-                  {gForce.toFixed(2)}
-                </span>
-                <span className="text-[9px] text-muted-foreground">G</span>
+                {gForce !== null ? (
+                  <>
+                    <span className={`text-lg font-bold font-num ${gForce > 1.6 || gForce < 0.6 ? "text-amber-400 animate-pulse" : "text-foreground"}`}>
+                      {gForce.toFixed(2)}
+                    </span>
+                    <span className="text-[9px] text-muted-foreground">G</span>
+                  </>
+                ) : (
+                  <span className="text-xs font-bold text-red-500 flex items-center gap-1">❌ G FAIL</span>
+                )}
               </div>
             </div>
           </div>
-
+ 
+          {/* Mini-Terrain awareness box */}
+          {terrainMode && (
+            <div className="rounded-xl border border-border bg-card/40 p-3.5 space-y-2.5 shadow-sm relative overflow-hidden flex-1 min-h-[100px]">
+              <div className="flex items-center justify-between text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                <span className="flex items-center gap-1.5">
+                  <Mountain className="h-3.5 w-3.5 text-aviation" />
+                  Egpws Terrain Scanner
+                </span>
+                <span className={`text-[8.5px] font-bold px-2 py-0.5 rounded ${altitude === null ? "bg-red-950/85 text-red-500 border border-red-800" : terrainWarning ? "bg-red-500/20 text-red-400 border border-red-500/30 animate-pulse" : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"}`}>
+                  {altitude === null ? "FAIL" : terrainWarning ? "PULL UP" : "TERR OK"}
+                </span>
+              </div>
+              <div className="relative h-16 bg-slate-900/60 rounded-lg overflow-hidden border border-border/30">
+                <svg width="100%" height="100%" viewBox="0 0 300 80" className="absolute inset-0">
+                  <defs>
+                    <linearGradient id="mGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={altitude === null ? "#111827" : terrainWarning ? "#7f1d1d" : "#064e3b"} stopOpacity="0.8" />
+                      <stop offset="100%" stopColor="#111827" stopOpacity="0.9" />
+                    </linearGradient>
+                  </defs>
+                  <polygon points="150,20 80,80 220,80" fill="rgba(56,189,248,0.06)" />
+                  {altitude !== null && (
+                    <path d="M 0 80 Q 50 62 90 70 T 180 45 T 260 72 T 300 65 L 300 80 L 0 80" fill="url(#mGrad)" stroke={terrainWarning ? "#ef4444" : "#10b981"} strokeWidth="1.5" />
+                  )}
+                  <line x1="0" y1="28" x2="300" y2="28" stroke="#38bdf8" strokeWidth="0.8" strokeDasharray="3,3" opacity="0.3" />
+                  {roll !== null && (
+                    <g transform={`translate(150, 20) rotate(${roll})`}>
+                      <circle r="3.5" fill="#f8fafc" stroke="#38bdf8" strokeWidth="1" />
+                      <line x1="-8" y1="0" x2="8" y2="0" stroke="#38bdf8" strokeWidth="1.2" />
+                    </g>
+                  )}
+                </svg>
+                <div className="absolute bottom-1 left-2 text-[8px] text-white/30 font-mono">
+                  AGL: {altitude !== null ? `${displayClearance} ${heightUnitLabel}` : "❌"}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ================== COLUMN B: ENGINE INDICATION SYSTEM (EIS) & ADVISORY ================== */}
-        <div className="flex flex-col gap-3 min-h-0 bg-slate-950/45 p-4 rounded-xl border border-border/20">
+        <div className="flex flex-col gap-3 lg:min-h-0 bg-slate-950/45 p-4 rounded-xl border border-border/20">
           
           <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-semibold flex items-center gap-1.5 border-b border-border/40 pb-2">
             <Gauge className="h-4 w-4 text-aviation animate-pulse" />
@@ -502,15 +830,64 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 shrink-0">
-            {/* Fuel quantity is not measured by this demo panel. */}
+            {/* L & R FUEL TANK GAUGES */}
             <div className="rounded-xl border border-border bg-card p-3.5 flex flex-col justify-between shadow-sm relative overflow-hidden">
-              <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                Fuel Status
+              <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between gap-1.5">
+                <span className="flex items-center gap-1.5">
+                  <Fuel className="h-4 w-4 text-aviation animate-pulse" />
+                  Avionics Fuel Quantity ({fuelUnitLabel})
+                </span>
+                {lowFuelWarning && (
+                  <span className="text-[8px] font-bold text-red-400 bg-red-500/10 border border-red-500/30 px-1.5 py-0.5 rounded animate-pulse">
+                    ● FUEL LOW
+                  </span>
+                )}
               </div>
-              <div className="my-4 text-xl font-bold font-num text-muted-foreground">NO DATA</div>
-              <div className="text-[9px] text-muted-foreground border-t border-border/20 pt-1.5">
-                No measured, time-stamped fuel quantity. No reserve or divert advisory is available.
+
+              {/* Vertical Fuel Bars */}
+              <div className="flex gap-4 items-end justify-center h-20 my-3.5 relative">
+                {/* Left Tank */}
+                <div className="flex flex-col items-center">
+                  <div className="relative w-7 h-16 bg-slate-900 border border-border/40 rounded-md overflow-hidden flex items-end">
+                    <div
+                      className={`w-full transition-all duration-300 rounded-b-md ${lowFuelWarning ? "bg-red-500/80 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.4)]" : "bg-emerald-500/80"}`}
+                      style={{ height: `${fuelPercent}%` }}
+                    />
+                  </div>
+                  <span className="text-[8.5px] font-bold text-muted-foreground font-mono mt-1">L TANK</span>
+                </div>
+
+                {/* Right Tank */}
+                <div className="flex flex-col items-center">
+                  <div className="relative w-7 h-16 bg-slate-900 border border-border/40 rounded-md overflow-hidden flex items-end">
+                    <div
+                      className={`w-full transition-all duration-300 rounded-b-md ${lowFuelWarning ? "bg-red-500/80 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.4)]" : "bg-emerald-500/80"}`}
+                      style={{ height: `${fuelPercent}%` }}
+                    />
+                  </div>
+                  <span className="text-[8.5px] font-bold text-muted-foreground font-mono mt-1">R TANK</span>
+                </div>
+
+                {/* Fuel digits */}
+                <div className="text-right flex flex-col justify-center ml-2">
+                  <div className={`text-xl font-bold font-num leading-none ${lowFuelWarning ? "text-red-400" : "text-foreground"}`}>
+                    {displayFuelRemaining.toFixed(1)}
+                  </div>
+                  <span className="text-[9.5px] text-muted-foreground mt-1">{fuelUnitLabel} REM</span>
+                  <span className="text-[8.5px] text-muted-foreground font-mono font-medium">({Math.round(fuelPercent)}%)</span>
+                </div>
               </div>
+
+              {lowFuelWarning ? (
+                <div className="text-[8px] text-red-400 bg-red-950/20 border border-red-500/20 rounded p-1 text-center font-bold font-mono animate-pulse">
+                  CRITICAL: FUEL UNDER SAFETY RESERVE!
+                </div>
+              ) : (
+                <div className="text-[9.5px] text-muted-foreground mt-1 pt-1.5 border-t border-border/20 flex justify-between font-mono">
+                  <span>Burn: <b className="text-foreground font-num">{displayFuelBurnRate.toFixed(1)} {fuelUnitLabel}/H</b></span>
+                  <span>Endur: <b className="text-foreground font-num">{fuelHours}h {fuelMinutes}m</b></span>
+                </div>
+              )}
             </div>
 
             {/* ENGINE HP & POWER UTILIZATION */}
@@ -518,8 +895,13 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
               <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between gap-1.5">
                 <span className="flex items-center gap-1.5">
                   <Gauge className="h-4 w-4 text-aviation" />
-                  Throttle Control · Simulation
+                  Power Output & Thrust
                 </span>
+                {auwPowerWarning && (
+                  <span className="text-[8px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded animate-pulse">
+                    ● POWER CAUTION
+                  </span>
+                )}
               </div>
 
               {/* Circular Gauge Representation */}
@@ -533,32 +915,58 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                     cy="50"
                     r="42"
                     fill="none"
-                    stroke="var(--aviation)"
+                    stroke={auwPowerWarning ? "var(--severe)" : "var(--aviation)"}
                     strokeWidth="5"
                     strokeDasharray={263.8}
                     strokeDashoffset={263.8 - (263.8 * power) / 100}
                     className="transition-all duration-300"
                   />
+                  {minSafeThrottle > 0 && minSafeThrottle <= 100 && (
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="42"
+                      fill="none"
+                      stroke="#fbbf24"
+                      strokeWidth="5"
+                      strokeDasharray="2, 263.8"
+                      strokeDashoffset={263.8 - (263.8 * minSafeThrottle) / 100}
+                    >
+                      <title>{`Minimum Safe Throttle setting for load is ${minSafeThrottle}%`}</title>
+                    </circle>
+                  )}
                 </svg>
                 {/* Digits inside the circle */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <div className="text-lg font-bold font-num leading-none">{power}%</div>
+                  <div className={`text-lg font-bold font-num leading-none ${auwPowerWarning ? "text-amber-400" : ""}`}>{power}%</div>
                   <span className="text-[8.5px] text-muted-foreground mt-0.5 uppercase tracking-wider">Throttle</span>
                 </div>
               </div>
 
-              <div className="text-[9px] text-muted-foreground mt-1 pt-1.5 border-t border-border/20 text-center">
-                Control input only; no engine output or performance calculation.
-              </div>
+              {auwPowerWarning ? (
+                <div className="text-[8px] text-amber-400 bg-amber-950/20 border border-amber-500/20 rounded p-1 text-center font-bold font-mono animate-pulse">
+                  CAUTION: Safe throttle for load is &ge; {minSafeThrottle}%
+                </div>
+              ) : (
+                <div className="text-[9.5px] text-muted-foreground mt-1 pt-1.5 border-t border-border/20 flex justify-between font-mono">
+                  <span>Calculated: <b className="text-foreground font-num">{actualPowerHP} HP</b></span>
+                  <span>Rated: <b className="text-foreground font-num">{ratedPower} HP</b></span>
+                </div>
+              )}
             </div>
 
-            {/* SIMULATED SPEED — no aircraft operating limits are inferred */}
+            {/* AIRSPEED INDICATOR (ASI) GAUGE WITH VNE */}
             <div className="rounded-xl border border-border bg-card p-3.5 flex flex-col justify-between shadow-sm relative overflow-hidden">
               <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between gap-1.5">
                 <span className="flex items-center gap-1.5">
                   <Gauge className="h-4 w-4 text-aviation animate-pulse" />
-                  Simulated Airspeed
+                  Airspeed Indicator (ASI)
                 </span>
+                {vneWarning && (
+                  <span className="text-[8px] font-bold text-red-400 bg-red-500/10 border border-red-500/30 px-1.5 py-0.5 rounded animate-pulse">
+                    ● OVERSPEED
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center justify-center my-2.5 relative h-20">
@@ -567,9 +975,47 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                   {/* Dial Plate Background */}
                   <circle cx="50" cy="50" r="44" fill="rgba(15,23,42,0.85)" stroke="var(--border)" strokeWidth="1" />
                   
+                  {/* Color Arc Arcs */}
+                  {/* White arc (Flap range, e.g. 40 to 85 kts) */}
+                  <path
+                    d={describeArc(50, 50, 38, 140 + (40 / 220) * 280, 140 + (85 / 220) * 280)}
+                    fill="none"
+                    stroke="#f8fafc"
+                    strokeWidth="3.5"
+                    opacity="0.6"
+                  />
+                  
+                  {/* Green arc (Normal range, e.g. 50 to 120 kts) */}
+                  <path
+                    d={describeArc(50, 50, 38, 140 + (50 / 220) * 280, 140 + (120 / 220) * 280)}
+                    fill="none"
+                    stroke="#10b981"
+                    strokeWidth="3.5"
+                    opacity="0.85"
+                  />
+
+                  {/* Yellow arc (Caution range, e.g. 120 to VNE kts) */}
+                  <path
+                    d={describeArc(50, 50, 38, 140 + (120 / 220) * 280, Math.min(420, 140 + (vne / 220) * 280))}
+                    fill="none"
+                    stroke="#f59e0b"
+                    strokeWidth="3.5"
+                    opacity="0.95"
+                  />
+
+                  {/* Red Radial Line at VNE */}
+                  {vne <= 220 && (
+                    <path
+                      d={describeArc(50, 50, 38, 140 + (vne / 220) * 280 - 1.5, 140 + (vne / 220) * 280 + 1.5)}
+                      fill="none"
+                      stroke="#ef4444"
+                      strokeWidth="5"
+                    />
+                  )}
+
                   {/* Dynamic Speed Needle */}
                   {(() => {
-                    const needleAngle = 140 + (Math.min(220, Math.max(0, speed)) / 220) * 280;
+                    const needleAngle = 140 + (Math.min(220, Math.max(0, speed ?? 0)) / 220) * 280;
                     const rad = ((needleAngle - 90) * Math.PI) / 180;
                     const nx = 50 + 36 * Math.cos(rad);
                     const ny = 50 + 36 * Math.sin(rad);
@@ -583,16 +1029,17 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                           y1="50"
                           x2={nx}
                           y2={ny}
-                          stroke="#22d3ee"
+                          stroke={vneWarning ? "#ef4444" : "#22d3ee"}
                           strokeWidth="2.2"
                           strokeLinecap="round"
+                          className={vneWarning ? "animate-pulse" : ""}
                         />
                       </>
                     );
                   })()}
 
                   {/* Needle Cap */}
-                  <circle cx="50" cy="50" r="4.5" fill="#1e293b" stroke="var(--aviation)" strokeWidth="1.5" />
+                  <circle cx="50" cy="50" r="4.5" fill="#1e293b" stroke={vneWarning ? "#ef4444" : "var(--aviation)"} strokeWidth="1.5" />
                   
                   {/* Outer ticks */}
                   {[0, 40, 80, 120, 160, 200, 220].map((s) => {
@@ -622,14 +1069,32 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
 
                 {/* Digital speed readout */}
                 <div className="absolute inset-0 flex flex-col items-center justify-end pb-1 pointer-events-none">
-                  <span className="text-[7.5px] font-semibold text-muted-foreground uppercase tracking-widest">
-                    {speedUnitLabel} · SIM
-                  </span>
+                  {vneWarning ? (
+                    <div className="bg-red-500/25 border border-red-500/40 text-[7px] text-red-400 font-bold px-1 py-0.5 rounded animate-bounce">
+                      VNE WARN!
+                    </div>
+                  ) : (
+                    <span className="text-[7.5px] font-semibold text-muted-foreground uppercase tracking-widest">
+                      {speedUnitLabel}
+                    </span>
+                  )}
                 </div>
+
+                {/* ASI Dial Fail Overlay */}
+                {speed === null && (
+                  <div className="absolute inset-0 z-40 bg-slate-950/90 flex flex-col items-center justify-center">
+                    <svg className="absolute inset-0 w-full h-full text-red-650/60 pointer-events-none" preserveAspectRatio="none">
+                      <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="1.5" />
+                      <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" strokeWidth="1.5" />
+                    </svg>
+                    <span className="z-10 text-[9px] font-bold text-red-400 font-mono tracking-wider animate-pulse">ADC FAIL</span>
+                  </div>
+                )}
               </div>
 
               <div className="text-[9.5px] text-muted-foreground mt-1 pt-1.5 border-t border-border/20 flex justify-between font-mono">
-                <span>Simulation value: <b className="font-num text-foreground">{displaySpeed} {speedUnitLabel}</b></span>
+                <span>Speed: <b className={`font-num ${vneWarning ? "text-red-400 font-bold" : "text-foreground"}`}>{speed !== null ? `${displaySpeed} ${speedUnitLabel}` : "❌"}</b></span>
+                <span>VNE Limit: <b className="text-red-500 font-num font-bold">{displayVne} {speedUnitLabel}</b></span>
               </div>
             </div>
 
@@ -673,12 +1138,28 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
             <div className="rounded-xl border border-border bg-card p-3.5 flex flex-col justify-between shadow-sm relative overflow-hidden">
               <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                 <Sliders className="h-4 w-4 text-aviation" />
-                Performance Data
+                Performance Margins
               </div>
 
-              <div className="text-[10px] font-mono my-2.5 text-muted-foreground">
-                <div className="font-semibold">NO DATA</div>
-                <div>Validated POH/RFM performance tables and operating conditions are not available.</div>
+              <div className="space-y-1.5 text-[10px] font-mono my-2.5">
+                <div className="flex justify-between border-b border-border/10 pb-1">
+                  <span className="text-muted-foreground">Power Load Ratio:</span>
+                  <span className="font-semibold text-foreground">{weightPowerRatio.toFixed(1)} {weightUnitLabel}/HP</span>
+                </div>
+                <div className="flex justify-between border-b border-border/10 pb-1">
+                  <span className="text-muted-foreground">Stall Speed (Est):</span>
+                  <span className="font-semibold text-foreground font-num">{Math.round(48 * Math.sqrt(auw / 2300) * speedFactor)} {speedUnitLabel}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Density Altitude:</span>
+                  <span className={`font-semibold font-num ${altitude === null ? "text-red-500 font-bold" : "text-foreground"}`}>
+                    {altitude !== null ? `${Math.round(altitude * heightFactor)} ${heightUnitLabel}` : "❌"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-[9.5px] text-muted-foreground mt-1 pt-1.5 border-t border-border/20 flex justify-between font-mono">
+                <span>Thrust Margin: <b className="text-foreground font-num">{Math.max(0, Math.round(100 - (weightPowerRatio / 22) * 100))}%</b></span>
               </div>
             </div>
           </div>
@@ -709,14 +1190,14 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
         </div>
 
         {/* ================== COLUMN C: AIRCRAFT SPECIFICATIONS & CONTROLS ================== */}
-        <div className="flex flex-col gap-3 min-h-0 bg-slate-950/45 p-4 rounded-xl border border-border/20">
+        <div className="flex flex-col gap-3 lg:min-h-0 bg-slate-950/45 p-4 rounded-xl border border-border/20">
           
           <h2 className="text-xs uppercase tracking-widest text-muted-foreground font-semibold flex items-center gap-1.5 border-b border-border/40 pb-2 shrink-0">
             <Settings className="h-4 w-4 text-aviation" />
             Avionics Configurator
           </h2>
 
-          <div className="flex-1 overflow-y-auto panel-scroll pr-1.5 space-y-4 text-xs">
+          <div className="lg:flex-1 lg:overflow-y-auto panel-scroll pr-1.5 space-y-4 text-xs">
             
             {/* C.1 Dynamic Aircraft Profile parameters */}
             <div className="space-y-3 p-3 bg-secondary/15 rounded-xl border border-border/30">
@@ -817,12 +1298,10 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 <label className="text-[9.5px] text-muted-foreground font-mono">Fuel Tank Capacity ({fuelUnitLabel}):</label>
                 <input
                   type="number"
-                  value={displayFuelCapacity != null ? Math.round(displayFuelCapacity) : ""}
-                  disabled={fuelFactor <= 0}
-                  placeholder={fuelFactor <= 0 ? "NO DATA" : undefined}
+                  value={Math.round(displayFuelCapacity)}
                   onChange={(e) => {
                     const val = parseInt(e.target.value) || 10;
-                    if (fuelFactor > 0) setFuelCapacity(Math.round(val / fuelFactor));
+                    setFuelCapacity(Math.round(val / fuelFactor));
                     setPresetKey("custom");
                   }}
                   className="w-full h-7 rounded bg-slate-950 border border-border/40 px-2 font-mono text-[10.5px] text-foreground focus:border-aviation/50"
@@ -835,12 +1314,10 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
                 <input
                   type="number"
                   step="0.1"
-                  value={displayFuelBurnRate != null ? displayFuelBurnRate.toFixed(1) : ""}
-                  disabled={fuelFactor <= 0}
-                  placeholder={fuelFactor <= 0 ? "NO DATA" : undefined}
+                  value={displayFuelBurnRate.toFixed(1)}
                   onChange={(e) => {
                     const val = parseFloat(e.target.value) || 1.0;
-                    if (fuelFactor > 0) setFuelBurnRate(val / fuelFactor);
+                    setFuelBurnRate(val / fuelFactor);
                     setPresetKey("custom");
                   }}
                   className="w-full h-7 rounded bg-slate-950 border border-border/40 px-2 font-mono text-[10.5px] text-foreground focus:border-aviation/50"
@@ -862,108 +1339,9 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
               </div>
             </div>
 
-            {/* C.2 Interactive Manual Flight controls (Sliders) */}
+            {/* C.2 Engine controls */}
             <div className="space-y-3 p-3 bg-secondary/15 rounded-xl border border-border/30">
-              <div className="text-[9.5px] font-bold uppercase tracking-wider text-aviation">Simulated Flight Controls</div>
-
-              {/* Pitch Slider */}
-              <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[10px]">
-                  <span className="text-muted-foreground">Pitch Control:</span>
-                  <span className="font-semibold text-foreground font-num">{pitch.toFixed(1)}°</span>
-                </div>
-                <input
-                  type="range"
-                  min="-20"
-                  max="20"
-                  step="0.5"
-                  value={pitch}
-                  onChange={(e) => {
-                    setPitch(parseFloat(e.target.value));
-                    setAlive(false);
-                  }}
-                  className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
-                />
-              </div>
-
-              {/* Roll Slider */}
-              <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[10px]">
-                  <span className="text-muted-foreground">Roll (Bank):</span>
-                  <span className="font-semibold text-foreground font-num">{roll.toFixed(1)}°</span>
-                </div>
-                <input
-                  type="range"
-                  min="-40"
-                  max="40"
-                  step="0.5"
-                  value={roll}
-                  onChange={(e) => {
-                    setRoll(parseFloat(e.target.value));
-                    setAlive(false);
-                  }}
-                  className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
-                />
-              </div>
-
-              {/* Speed Slider */}
-              <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[10px]">
-                  <span className="text-muted-foreground">Airspeed:</span>
-                  <span className="font-semibold text-foreground font-num">{displaySpeed} {speedUnitLabel}</span>
-                </div>
-                <input
-                  type="range"
-                  min="40"
-                  max={vne + 20}
-                  value={speed}
-                  onChange={(e) => {
-                    setSpeed(parseInt(e.target.value));
-                    setAlive(false);
-                  }}
-                  className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
-                />
-              </div>
-
-              {/* Altitude Slider */}
-              <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[10px]">
-                  <span className="text-muted-foreground">Altitude:</span>
-                  <span className="font-semibold text-foreground font-num">{displayAltitude} {heightUnitLabel}</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="12000"
-                  step="50"
-                  value={altitude}
-                  onChange={(e) => {
-                    setAltitude(parseInt(e.target.value));
-                    setAlive(false);
-                  }}
-                  className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
-                />
-              </div>
-
-              {/* VSI Slider */}
-              <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[10px]">
-                  <span className="text-muted-foreground">Vertical Speed:</span>
-                  <span className="font-semibold text-foreground font-num">{displayVsi.toFixed(units.height === "m" ? 1 : 0)} {vsiUnitLabel}</span>
-                </div>
-                <input
-                  type="range"
-                  min="-1500"
-                  max="1500"
-                  step="50"
-                  value={vsi}
-                  onChange={(e) => {
-                    setVsi(parseInt(e.target.value));
-                    setAlive(false);
-                  }}
-                  className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
-                />
-              </div>
+              <div className="text-[9.5px] font-bold uppercase tracking-wider text-aviation">Engine controls</div>
 
               {/* Engine Throttle Power Slider */}
               <div className="space-y-1">

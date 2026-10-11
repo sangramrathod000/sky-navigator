@@ -1,98 +1,52 @@
-## Aviation flight-planning module
+## Goal
+Make Trilok build and run as a native Android app (APK/AAB) using the existing Capacitor setup, and lock down the config so `npx cap sync android` + Android Studio produces a shippable binary.
 
-Add a dedicated flight-planning workflow to the existing **Aviation** mode. Users will pick an aircraft, build a route from airports/waypoints, see computed flight metrics, then enter a "live flying" view that follows progress along the route with weather + performance parameters.
+## Current state
+- Capacitor is already wired: `capacitor.config.ts`, `android/` project, SQLite/Geolocation/Notifications plugins, `PermissionGate`, AndroidManifest with location/notifications/storage/foreground-service permissions.
+- Problem: `capacitor.config.ts` points `server.url` at a dev LAN IP (`http://10.93.118.177:8080`) with `cleartext: true`. That makes the installed APK a thin shell over your laptop — it won't work off your network and will be rejected for release.
+- `webDir` is `dist/client`, but TanStack Start's SSR build doesn't emit a plain static SPA there by default — we need a client-only build path for Capacitor.
+- No app icons / splash assets generated, no signing config, no release build type hardening.
 
----
+## Plan
 
-### 1. Aircraft catalog
+### 1. Static client build for Capacitor
+- Add a Capacitor-specific build script (`build:capacitor`) that runs Vite in SPA/client mode and outputs to `dist/client` (no SSR server bundle needed on-device).
+- Add a tiny `index.html` fallback / ensure the router boots purely client-side when `window.Capacitor` is present (no SSR calls, no server functions at first paint — those already require network anyway; guard loaders so offline cold-start renders the shell).
+- Confirm `vite.config.ts` allows a client-only build target without breaking the existing SSR dev flow.
 
-Create `src/lib/weather/aircraft.ts` with a typed catalog of common GA, turboprop, jet and helicopter models used in India:
+### 2. Fix `capacitor.config.ts` for shippable builds
+- Remove `server.url` and `cleartext` for release; keep them behind an env flag so you can still live-reload during dev (`CAP_SERVER_URL`).
+- Add `android.allowMixedContent: false`, `webContentsDebuggingEnabled: false` in release, `backgroundColor` matching splash.
+- Keep `appId: com.skynavigator.app`, rename `appName` to "Trilok" (matches in-app branding) and update `android/app/src/main/res/values/strings.xml`.
 
-```ts
-{ id, name, category: "GA"|"Turboprop"|"Jet"|"Helo",
-  cruiseKts, climbFpm, descentFpm, serviceCeilingFt,
-  fuelBurnGph, fuelCapacityGal, range_nm, vne, vno,
-  maxCrosswindKts, icingCapable, pressurized }
-```
+### 3. Android project hardening
+- `android/app/build.gradle`: bump `versionCode`/`versionName`, enable `minifyEnabled true` + `shrinkResources true` for release with the shipped `proguard-rules.pro` (add Capacitor + SQLite keep rules).
+- Ensure `compileSdk`/`targetSdk` = 34 (Play Store requirement) in `android/variables.gradle`.
+- Add network security config that disallows cleartext in release (`res/xml/network_security_config.xml`) and reference it from the manifest `<application>`.
+- Confirm `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, background-location rationale strings.
 
-Models: C172, PA-28, DA40, C208 Caravan, King Air B200, ATR 72, Q400, A320, B737-800, Bell 407, AW139, helicopters, 
+### 4. App identity + assets
+- Generate launcher icons and splash via `@capacitor/assets` from a single 1024×1024 Trilok logo (I'll add a placeholder in `resources/` and wire the npm script).
+- Configure `@capacitor/splash-screen` (already implied by permissions) with dark background matching the ops-center theme; auto-hide after first paint.
 
-### 2. Flight-plan store
+### 5. Runtime guards for on-device
+- Wrap every `createServerFn` caller in a "requires network" check; when `navigator.onLine === false` fall back to cached data from the SQLite repo (`weather_cache`, `attachments`, `flight_plans`) — infrastructure already exists, this just plugs it in for the cold-start path.
+- Ensure `openDb()` is awaited before `PermissionGate` decides visibility (already close — verify no race).
+- Force `StatusBar` style dark and lock orientation to portrait+landscape sensor.
 
-`src/lib/weather/flightPlan.ts` — small zustand/Context store holding:
+### 6. Build + run instructions (documented in `README-android.md`)
+- `bun run build:capacitor`
+- `npx cap sync android`
+- `npx cap open android` → Android Studio → Run (debug) or Build > Generate Signed Bundle (release).
+- Signing: create `android/keystore.properties` (git-ignored) with keystore path/alias/passwords; `build.gradle` reads it for the `release` signingConfig. I'll add the gradle wiring and the `.gitignore` entry, but you generate the keystore locally with `keytool`.
 
-- selected `aircraftId`
-- `waypoints[]` — array of `{ id, ident, name, lat, lon, type: "airport"|"vor"|"fix"|"user", altitudeFt? }`
-- derived `legs[]` — distance (nm, great-circle), magnetic bearing, ETE at cruise, fuel burn, cumulative time & fuel
-- `totals` — distance, ETE, fuel required + 45-min reserve check
+## Technical details
+- Files to add: `resources/icon.png` (placeholder), `resources/splash.png`, `android/app/src/main/res/xml/network_security_config.xml`, `README-android.md`, gradle keystore block.
+- Files to edit: `capacitor.config.ts`, `package.json` (scripts + `@capacitor/assets` devDep), `android/app/build.gradle`, `android/app/src/main/AndroidManifest.xml`, `android/variables.gradle`, `android/app/src/main/res/values/strings.xml`, `vite.config.ts` (client-only mode flag), `src/components/weather/WeatherApp.tsx` (offline cold-start guard).
+- New npm deps: `@capacitor/assets` (dev), `@capacitor/splash-screen`, `@capacitor/status-bar`, `@capacitor/app` (runtime).
+- No changes to server functions or business logic.
 
-Pure functions for: haversine distance, initial bearing, magnetic variation approximation (IGRF lookup table for India bbox or simple constant), wind-corrected groundspeed (using closest winds-aloft sample).
-
-### 3. Server function — winds-along-route
-
-`getRouteWinds(waypoints, altitudeFt)` — for each leg midpoint, fetch winds at the chosen cruise altitude (reuse Open-Meteo pressure-level call from `getWindsAloft`). Returns headwind/tailwind component and crosswind per leg.
-
-### 4. UI: Flight Plan panel
-
-New collapsible right-hand panel (aviation mode only), opens via a "✈ Flight Plan" floating button on the map:
-
-- **Aircraft picker** — dropdown of catalog with key specs preview
-- **Cruise altitude** — slider 500–10000 ft snapped to the 7 levels we already fetch
-- **Waypoint list** — add by clicking map / searching airport ICAO / picking VOR. Reorder, delete. Drag-to-reorder.
-- **Leg table** — From → To, distance, true course, mag course, wind, GS, ETE, fuel
-- **Totals card** — total distance, total ETE, fuel required, reserve OK indicator, max altitude vs ceiling
-- **Warnings** — crosswind > aircraft limit, alt > service ceiling, fuel > capacity-reserve, icing risk if freezing level < cruise alt
-
-### 5. Map integration
-
-- Draw `Polyline` connecting waypoints (great-circle approximated by 32 segments per leg)
-- Numbered waypoint markers
-- Map-click in "add waypoint" mode appends a user waypoint
-- Clicking an airport/VOR marker offers "Add to flight plan"
-
-### 6. Live-flying view
-
-"▶ Start flight" button switches the right panel into a live HUD:
-
-- Simulated progress along the route at `cruiseKts` (×N speed multiplier slider) — purely client-side timer
-- Position marker glides along the polyline
-- HUD shows: current waypoint, next waypoint, distance to next, time to next, ETA destination, current altitude, GS (cruise ± wind component at current leg), heading, fuel remaining, fuel flow, OAT (from winds-aloft temperature at altitude), wind, crosswind component vs nearest runway
-- Auto-pans map to follow position
-- "Pause / Reset" controls
-
-### 7. Persistence
-
-Save current flight plan + selected aircraft to `localStorage` under `trilok.flightPlan.v1` so a reload restores it.
-
----
-
-### Technical notes
-
-- All math is pure TS in `src/lib/weather/flightMath.ts` (haversine, bearing, wind triangle solving for ground speed/heading).
-- The live HUD uses `requestAnimationFrame` + a `useRef` start-time, not setInterval, to stay smooth.
-- Reuse existing `getWindsAloft` server fn — no new external API needed.
-- Aircraft catalog is static (no backend). Future: let users add custom aircraft.
-- Polyline uses `react-leaflet` `Polyline` already shipped with the leaflet bundle.
-
-### Files added
-
-- `src/lib/weather/aircraft.ts`
-- `src/lib/weather/flightMath.ts`
-- `src/lib/weather/flightPlan.ts` (store + hook)
-- `src/components/weather/FlightPlanPanel.tsx`
-- `src/components/weather/LiveFlightHUD.tsx`
-- `src/components/weather/RouteLayer.tsx` (Polyline + numbered markers)
-
-### Files edited
-
-- `src/lib/weather/aviation.functions.ts` — add `getRouteWinds`
-- `src/components/weather/WeatherApp.tsx` — mount FlightPlanPanel / LiveFlightHUD when `mode === "aviation"`, add floating "✈ Flight Plan" button
-- `src/components/weather/MapShell.tsx` — render `<RouteLayer />` and support add-waypoint click mode
-
-### Out of scope (can come later)
-
-- Real NOTAM / TFR overlays
-- Filing a flight plan with AAI
-- Multi-aircraft fleet management
-- Weight & balance calculator
-- Vertical profile chart
+## Out of scope
+- Publishing to Play Store (account, listing, screenshots).
+- Actually generating the signing keystore (must be done on your machine so the private key never leaves it).
+- iOS build.

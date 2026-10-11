@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Layers, Map, Info, Settings, X, EyeOff } from "lucide-react";
+import { usePersistedState } from "@/lib/weather/usePersistedState";
 import { DraggablePanel } from "@/components/ui/DraggablePanel";
 import {
   MAP_STYLES,
@@ -28,6 +29,13 @@ interface Props {
   mode?: "ground" | "aviation" | "marine";
   /** Extra px offset from the bottom (e.g. when a flight strip is visible) */
   bottomOffsetPx?: number;
+  /** Extra px offset from the left (kept for API compatibility, use 0 for vertical stacking) */
+  leftOffsetPx?: number;
+  /** Controlled collapsed state (persisted by parent) */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  /** Fires with the panel's outer size whenever it mounts or resizes. */
+  onSizeChange?: (size: { width: number; height: number }) => void;
 }
 
 
@@ -145,11 +153,25 @@ export default function WeatherLayerPanel({
   onUpdateSatelliteOpacity,
   mode = "aviation",
   bottomOffsetPx = 0,
+  leftOffsetPx = 0,
+  collapsed: collapsedProp,
+  onToggleCollapsed,
+  onSizeChange,
 }: Props) {
-  const [tab, setTab] = useState<"map" | "wx">("map");
-  const [collapsed, setCollapsed] = useState(false);
+  const [tab, setTab] = usePersistedState<"map" | "wx">("trilok.layers.tab", "map");
+  const [collapsedInternal, setCollapsedInternal] = useState(false);
+  const collapsed = collapsedProp ?? collapsedInternal;
+  const toggleCollapsed = () => {
+    if (onToggleCollapsed) onToggleCollapsed();
+    else setCollapsedInternal((v) => !v);
+  };
+  const setCollapsed = (v: boolean) => {
+    if (onToggleCollapsed) {
+      if (v !== collapsed) onToggleCollapsed();
+    } else setCollapsedInternal(v);
+  };
   const [settingsOpen, setSettings] = useState(false);
-  const [tooltip, setTooltip] = useState<string | null>(null);
+  const [tooltip, setTooltip] = usePersistedState<string | null>("trilok.layers.tooltip", null);
 
   const hasCustom = Boolean(maplibreStyleUrl.trim());
   const activeWxCt = Object.values(activeOverlays).filter(Boolean).length;
@@ -164,10 +186,10 @@ export default function WeatherLayerPanel({
     return (
       <button
         onClick={() => setCollapsed(false)}
-        className="absolute left-3 z-[1000] flex items-center gap-1.5 px-3 h-9 rounded-xl
+        className="absolute z-[1000] flex items-center gap-1.5 px-3 h-9 rounded-xl
                    bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold
                    text-muted-foreground hover:text-foreground transition"
-        style={{ pointerEvents: "all", bottom: bottomOffsetPx }}
+        style={{ pointerEvents: "all", bottom: bottomOffsetPx, left: 12 + leftOffsetPx }}
       >
         <Layers className="h-3.5 w-3.5 text-aviation" />
         Layers
@@ -197,8 +219,9 @@ export default function WeatherLayerPanel({
         maxWidth={350}
         minHeight={250}
         maxHeight={550}
-        className="absolute left-3 z-[1000] rounded-xl border border-border bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
-        style={{ bottom: bottomOffsetPx + 40 }}
+        onSizeChange={onSizeChange}
+        className="absolute z-[1000] rounded-xl border border-border bg-panel/97 backdrop-blur-md shadow-2xl text-xs overflow-hidden"
+        style={{ bottom: bottomOffsetPx + 36 + 12, left: 12 + leftOffsetPx }}
       >
         <div className="flex items-center justify-between px-3 py-2 border-b border-border">
           <div className="flex items-center gap-1.5">
@@ -457,6 +480,31 @@ export default function WeatherLayerPanel({
             </div>
 
             <div className="p-1.5 space-y-0.5">
+
+              {mode === "aviation" && (
+                <div key="history" className="mb-1.5 border-b border-border/30 pb-1.5">
+                  <button
+                    onClick={() => onToggleOverlay("history")}
+                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg transition text-left
+                      ${activeOverlays["history"] ? "bg-card border border-aviation/30" : "hover:bg-secondary/40 border border-transparent"}`}
+                  >
+                    <div
+                      className={`shrink-0 w-2.5 h-2.5 rounded-full border-2 transition-all
+                      ${activeOverlays["history"] ? "border-transparent scale-110" : "border-muted-foreground/40"}`}
+                      style={activeOverlays["history"] ? { backgroundColor: "#8b5cf6", boxShadow: "0 0 5px #8b5cf688" } : {}}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span>🗺️</span>
+                        <span className={`font-semibold text-[11px] ${activeOverlays["history"] ? "text-foreground" : "text-muted-foreground"}`}>
+                          Flight History Tracks
+                        </span>
+                      </div>
+                      <div className="text-[9px] text-muted-foreground truncate">Show breadcrumbs of previous flights</div>
+                    </div>
+                  </button>
+                </div>
+              )}
 
               {availableOverlays.map((lyr) => {
                 const disabled =

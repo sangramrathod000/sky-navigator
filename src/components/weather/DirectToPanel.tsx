@@ -1,4 +1,5 @@
 "use client";
+import { useState, useEffect } from "react";
 import { AlertTriangle, Cloud, Loader2, Mountain, Plane, MapPin, X, Wind } from "lucide-react";
 import type { DirectToBriefing } from "@/lib/weather/aviation.functions";
 import { formatHM } from "@/lib/weather/flightMath";
@@ -15,7 +16,8 @@ interface Props {
   error: string | null;
   cruiseAltFt: number;
   onActivate: () => void;
-  onMarkPoint: () => void;
+  onMarkPointOnly: () => void;
+  onMarkAndAddRoute: () => void;
   onClose: () => void;
   onRequestGps?: () => void;
 }
@@ -43,22 +45,49 @@ export default function DirectToPanel({
   error,
   cruiseAltFt,
   onActivate,
-  onMarkPoint,
+  onMarkPointOnly,
+  onMarkAndAddRoute,
   onClose,
   onRequestGps,
 }: Props) {
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const checkMobile = () => setIsMobile(window.innerWidth < 768);
+    checkMobile();
+    window.addEventListener("resize", checkMobile);
+    return () => window.removeEventListener("resize", checkMobile);
+  }, []);
+
   return (
-    <div
-      data-map-popup="true"
-      className="absolute z-[650]"
-      style={{
-        left: px,
-        top: py,
-        transform: "translate(-50%, calc(-100% - 12px))",
-      }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div className="rounded-lg bg-panel/98 backdrop-blur-md border border-border shadow-2xl w-[min(320px,calc(100vw-2rem))] max-h-[min(70vh,520px)] overflow-hidden flex flex-col text-xs">
+    <>
+      {isMobile && (
+        <div 
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] z-[640]"
+          onClick={onClose}
+        />
+      )}
+      <div
+        data-map-popup="true"
+        className={isMobile ? "fixed z-[650] drop-shadow-2xl font-sans" : "absolute z-[650] animate-in fade-in zoom-in-95 duration-100"}
+        style={
+          isMobile
+            ? {
+                left: "50%",
+                top: "50%",
+                transform: "translate(-50%, -50%)",
+                width: "calc(100vw - 2rem)",
+                maxWidth: "320px",
+              }
+            : {
+                left: px,
+                top: py,
+                transform: "translate(-50%, calc(-100% - 12px))",
+              }
+        }
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="rounded-lg bg-panel/98 backdrop-blur-md border border-border shadow-2xl w-full max-h-[min(70vh,520px)] overflow-hidden flex flex-col text-xs">
         <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-card/80 shrink-0">
           <div className="flex items-center gap-1.5">
             <Plane className="h-3.5 w-3.5 text-aviation" />
@@ -194,25 +223,39 @@ export default function DirectToPanel({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 p-3 border-t border-border shrink-0">
+        <div className="flex flex-col gap-1.5 p-3 border-t border-border shrink-0 bg-card/40">
           <button
             onClick={onActivate}
             disabled={!originLabel || loading}
-            className="h-8 rounded bg-aviation text-slate-900 font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90 disabled:opacity-40"
+            className="h-8 w-full rounded bg-aviation text-slate-900 font-bold text-[11.5px] flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-40 shadow transition cursor-pointer"
           >
-            <Plane className="h-3 w-3" />
-            Activate Route
+            <Plane className="h-3.5 w-3.5" />
+            Direct To / Activate Route
           </button>
-          <button
-            onClick={onMarkPoint}
-            className="h-8 rounded bg-pink-500 text-white font-semibold text-[11px] flex items-center justify-center gap-1 hover:opacity-90"
-          >
-            <MapPin className="h-3 w-3" />
-            Mark Point
-          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              onClick={onMarkPointOnly}
+              className="h-8 rounded bg-secondary hover:bg-accent border border-border/80 text-foreground font-semibold text-[10px] flex items-center justify-center gap-1 transition cursor-pointer"
+              title="Save custom waypoint marker only"
+            >
+              <MapPin className="h-3 w-3 text-pink-400" />
+              Just Mark Point
+            </button>
+            <button
+              onClick={onMarkAndAddRoute}
+              className="h-8 rounded bg-pink-600 hover:bg-pink-700 text-white font-semibold text-[10px] flex items-center justify-center gap-1 transition shadow shadow-pink-500/10 cursor-pointer"
+              title="Save custom waypoint and add to active flight route"
+            >
+              <MapPin className="h-3 w-3" />
+              Mark & Add Route
+            </button>
+          </div>
         </div>
       </div>
-      <div className="mx-auto w-0 h-0 border-l-[7px] border-r-[7px] border-t-[7px] border-l-transparent border-r-transparent border-t-border/80" />
+      {!isMobile && (
+        <div className="mx-auto w-0 h-0 border-l-[7px] border-r-[7px] border-t-[7px] border-l-transparent border-r-transparent border-t-border/80" />
+      )}
     </div>
+  </>
   );
 }
