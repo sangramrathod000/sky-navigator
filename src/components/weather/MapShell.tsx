@@ -463,9 +463,18 @@ function MapController({ selected }: { selected: { lat: number; lon: number } | 
       map.fitBounds(bounds, { padding: [50, 50] });
     };
 
+    const handlePanTo = (e: any) => {
+      const { lat, lon, zoom } = e.detail || {};
+      if (typeof lat === "number" && typeof lon === "number") {
+        map.setView([lat, lon], zoom ?? Math.max(map.getZoom(), 11), { animate: true });
+      }
+    };
+
     window.addEventListener("skyNav.map.fitBounds" as any, handleFitBounds);
+    window.addEventListener("skyNav.map.panTo" as any, handlePanTo);
     return () => {
       window.removeEventListener("skyNav.map.fitBounds" as any, handleFitBounds);
+      window.removeEventListener("skyNav.map.panTo" as any, handlePanTo);
     };
   }, [map]);
 

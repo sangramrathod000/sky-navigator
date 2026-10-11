@@ -66,7 +66,8 @@ import {
   BookOpen,
   History,
   Palette,
-  Radio,
+    Radio,
+  BookmarkCheck,
 } from "lucide-react";
 
 const MapShell = lazy(() => import("./MapShell"));
@@ -81,6 +82,7 @@ const FlightHistoryPanel = lazy(() => import("./FlightHistoryPanel").then(m => (
 const DrawingsPanel = lazy(() => import("./DrawingsPanel"));
 const MapSettingsPanel = lazy(() => import("./MapSettingsPanel"));
 const SatelliteStatusPanel = lazy(() => import("./SatelliteStatusPanel"));
+const MarkedItemsPanel = lazy(() => import("./MarkedItemsPanel"));
 
 
 import { useFlightPlan } from "@/lib/weather/flightPlan";
@@ -245,6 +247,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [flightHistoryOpen, setFlightHistoryOpen] = useState(false);
   const [mapSettingsOpen, setMapSettingsOpen] = useState(false);
   const [satelliteStatusOpen, setSatelliteStatusOpen] = useState(false);
+  const [markedItemsOpen, setMarkedItemsOpen] = useState(false);
   const [flightSetupOpen, setFlightSetupOpen] = useState(false);
   const [flightSetupMode, setFlightSetupMode] = useState<"sim" | "actual" | null>(null);
   const [autoOpenAircraftSettings, setAutoOpenAircraftSettings] = useState(false);
@@ -408,6 +411,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     setDrawingsOpen(false);
     setMapSettingsOpen(false);
     setSatelliteStatusOpen(false);
+    setMarkedItemsOpen(false);
     setTopMenuOpen(false);
     setModeDropdownOpen(false);
     setMapClickPopup(null);
@@ -1137,7 +1141,17 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
     return (
       <>
-        <button
+                <button
+          onClick={() => {
+            closeAllSecondaryPanels();
+            setMarkedItemsOpen(true);
+          }}
+          className="h-9 px-3 flex items-center gap-2 rounded-md bg-secondary text-foreground text-xs font-semibold hover:bg-accent transition w-full text-left justify-start shrink-0"
+        >
+          <BookmarkCheck className="h-3.5 w-3.5 text-aviation" />
+          <span>Marked Items ({fp.waypoints.length + customMarkers.length + drawings.length})</span>
+        </button>
+<button
           onClick={() => {
             closeAllSecondaryPanels();
             setDrawingsOpen(true);
@@ -1466,7 +1480,22 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             <span className="hidden sm:inline">My Location</span>
           </button>
 
-          <Link
+                    <button
+            onClick={() => {
+              closeAllSecondaryPanels();
+              setMarkedItemsOpen(true);
+            }}
+            className="flex items-center justify-center gap-1.5 px-2 sm:px-2.5 h-9 rounded-md bg-secondary text-foreground hover:bg-accent border border-border/50 text-xs font-semibold transition shrink-0"
+            title="Marked Items (Routes, Waypoints, Areas, Tracks)"
+          >
+            <BookmarkCheck className="h-4 w-4 text-aviation" />
+            <span className="hidden md:inline">Marked</span>
+            <span className="text-[10px] font-mono px-1 rounded bg-aviation/15 text-aviation font-bold">
+              {fp.waypoints.length + customMarkers.length + drawings.length}
+            </span>
+          </button>
+
+<Link
             to="/settings"
             title="API key settings"
             className="flex items-center justify-center h-9 w-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground transition shrink-0"
@@ -2474,7 +2503,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               <FlightHistoryPanel
               onClose={() => setFlightHistoryOpen(false)}
               hiddenTrackIds={hiddenTrackIds}
-              onToggleTrackVisibility={(id) => {
+              onToggleTrackVisibility={(id: string) => {
                 setHiddenTrackIds((prev) => {
                   const next = new Set(prev);
                   if (next.has(id)) {
@@ -2549,6 +2578,37 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               <SatelliteStatusPanel onClose={() => setSatelliteStatusOpen(false)} />
             </Suspense>
           </>
+        )}
+        {markedItemsOpen && (
+          <Suspense fallback={null}>
+            <MarkedItemsPanel
+              onClose={() => setMarkedItemsOpen(false)}
+              customMarkers={customMarkers}
+              onCustomMarkersChange={(updated: CustomMarker[]) => {
+                setCustomMarkers(updated);
+                try {
+                  localStorage.setItem("skyNavigator_customMarkers", JSON.stringify(updated));
+                } catch {}
+              }}
+              fp={fp}
+              drawings={drawings}
+              onDrawingsChange={handleDrawingsChange}
+              historyTracks={historyTracks}
+              hiddenTrackIds={hiddenTrackIds}
+              onToggleTrackVisibility={(id) => {
+                setHiddenTrackIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                });
+              }}
+              onTracksChanged={() => {
+                setHistoryTracks(listTracks());
+              }}
+              userLocation={livePos ?? userLoc}
+            />
+          </Suspense>
         )}
         {mode === "aviation" && flightMode === "sim" && (
           <Suspense fallback={null}>
