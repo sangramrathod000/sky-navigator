@@ -428,6 +428,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       setDrawingsOpen(false);
       setMapSettingsOpen(false);
       setSatelliteStatusOpen(false);
+      setMarkedItemsOpen(false);
       setTopMenuOpen(false);
     }
   }, [paramsOpen]);
@@ -440,6 +441,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       setDrawingsOpen(false);
       setMapSettingsOpen(false);
       setSatelliteStatusOpen(false);
+      setMarkedItemsOpen(false);
       setTopMenuOpen(false);
     }
   }, [fpOpen]);
@@ -452,6 +454,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       setDrawingsOpen(false);
       setMapSettingsOpen(false);
       setSatelliteStatusOpen(false);
+      setMarkedItemsOpen(false);
       setTopMenuOpen(false);
     }
   }, [manualsOpen]);
@@ -464,6 +467,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       setDrawingsOpen(false);
       setMapSettingsOpen(false);
       setSatelliteStatusOpen(false);
+      setMarkedItemsOpen(false);
       setTopMenuOpen(false);
     }
   }, [flightHistoryOpen]);
@@ -476,6 +480,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       setFlightHistoryOpen(false);
       setMapSettingsOpen(false);
       setSatelliteStatusOpen(false);
+      setMarkedItemsOpen(false);
       setTopMenuOpen(false);
     }
   }, [drawingsOpen]);
@@ -488,6 +493,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       setFlightHistoryOpen(false);
       setDrawingsOpen(false);
       setSatelliteStatusOpen(false);
+      setMarkedItemsOpen(false);
       setTopMenuOpen(false);
     }
   }, [mapSettingsOpen]);
@@ -500,11 +506,25 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       setFlightHistoryOpen(false);
       setDrawingsOpen(false);
       setMapSettingsOpen(false);
+      setMarkedItemsOpen(false);
       setTopMenuOpen(false);
     }
   }, [satelliteStatusOpen]);
 
-  // Global Escape key handler to dismiss any active panel, popup or point info
+  useEffect(() => {
+    if (markedItemsOpen) {
+      setFpOpen(false);
+      setParamsOpen(false);
+      setManualsOpen(false);
+      setFlightHistoryOpen(false);
+      setDrawingsOpen(false);
+      setMapSettingsOpen(false);
+      setSatelliteStatusOpen(false);
+      setTopMenuOpen(false);
+    }
+  }, [markedItemsOpen]);
+
+// Global Escape key handler to dismiss any active panel, popup or point info
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -2595,7 +2615,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               onDrawingsChange={handleDrawingsChange}
               historyTracks={historyTracks}
               hiddenTrackIds={hiddenTrackIds}
-              onToggleTrackVisibility={(id) => {
+              onToggleTrackVisibility={(id: string) => {
                 setHiddenTrackIds((prev) => {
                   const next = new Set(prev);
                   if (next.has(id)) next.delete(id);
