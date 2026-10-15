@@ -1,10 +1,27 @@
 {
 	"appId": "com.skynavigator.app",
-	"appName": "Sky Navigator",
+	"appName": "Trilok",
 	"webDir": "dist/client",
+	"android": {
+		"allowMixedContent": false,
+		"webContentsDebuggingEnabled": true,
+		"backgroundColor": "#0b1220"
+	},
 	"plugins": {
 		"CapacitorHttp": {
 			"enabled": true
+		},
+		"SplashScreen": {
+			"launchShowDuration": 800,
+			"backgroundColor": "#0b1220",
+			"androidSplashResourceName": "splash",
+			"androidScaleType": "CENTER_CROP",
+			"showSpinner": false,
+			"splashFullScreen": true,
+			"splashImmersive": true
+		},
+		"CapacitorSQLite": {
+			"androidIsEncryption": false
 		}
 	}
 }

@@ -15,7 +15,7 @@ export interface MapStyle {
   preview: string;
 }
 
-export const DEFAULT_MAP_STYLE_ID = "carto-voyager";
+export const DEFAULT_MAP_STYLE_ID = "esri-topo";
 
 const CARTO_SUBDOMAINS = ["a", "b", "c", "d"];
 const OSM_SUBDOMAINS = ["a", "b", "c"];
@@ -28,8 +28,9 @@ export const MAP_STYLES: MapStyle[] = [
     kind: "raster",
     group: "raster",
     url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OSM &copy; CARTO",
+    attribution: "&copy; OSM &copy; CARTO (Key required)",
     subdomains: CARTO_SUBDOMAINS,
+    needsKey: "custom",
     preview: "linear-gradient(135deg,#e2e8f0,#94a3b8)",
   },
   {
@@ -39,8 +40,9 @@ export const MAP_STYLES: MapStyle[] = [
     kind: "raster",
     group: "raster",
     url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OSM &copy; CARTO",
+    attribution: "&copy; OSM &copy; CARTO (Key required)",
     subdomains: CARTO_SUBDOMAINS,
+    needsKey: "custom",
     preview: "linear-gradient(135deg,#f8fafc,#cbd5e1)",
   },
   {
@@ -102,8 +104,9 @@ export const MAP_STYLES: MapStyle[] = [
     kind: "raster",
     group: "raster",
     url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OSM &copy; CARTO",
+    attribution: "&copy; OSM &copy; CARTO (Key required)",
     subdomains: CARTO_SUBDOMAINS,
+    needsKey: "custom",
     preview: "linear-gradient(135deg,#0f172a,#1e293b)",
   },
   {

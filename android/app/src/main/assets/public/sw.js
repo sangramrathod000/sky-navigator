@@ -1,80 +1,119 @@
-const CACHE_NAME = 'skynav-v2';
-const ASSETS = [
-  '/manifest.json',
-  '/icon-192.png',
-  '/icon-512.png',
-];
+// Sky Navigator service worker (web/PWA only; never registered inside the Capacitor APK).
+// SAFETY RULES (audit PWA-01): never cache API / weather responses and never cache time-varying
+// weather tiles (radar, satellite). A stale cached answer looks identical to a live one.
+const APP_CACHE = 'skynav-v4';
+const TILE_CACHE = 'skynav-tiles-v1';
+const TILE_CACHE_MAX = 400; // ~50MB
 
-// Install Event - Caches essential HTML and Manifest
+const ASSETS = ['/', '/manifest.json'];
+
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS);
-    }).then(() => self.skipWaiting())
+    caches.open(APP_CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
   );
 });
 
-// Activate Event - Clears old caches
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys.map((k) => {
+          // also deletes the old skynav-api-v1 cache that stored API responses
+          if (![APP_CACHE, TILE_CACHE].includes(k)) return caches.delete(k);
         })
-      );
-    }).then(() => self.clients.claim())
+      )
+    ).then(() => self.clients.claim())
   );
 });
 
-// Fetch Event - Stale-While-Revalidate and Dynamic Caching
+async function trimCache(cacheName, maxItems) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  if (keys.length <= maxItems) return;
+  for (let i = 0; i < keys.length - maxItems; i++) await cache.delete(keys[i]);
+}
+
+// Static base-map tiles only (these do not change minute to minute).
+function isBaseTileRequest(url) {
+  return (
+    url.hostname.includes('tile.openstreetmap') ||
+    url.hostname.includes('basemaps.cartocdn')
+  );
+}
+
+// Weather overlays that change over time: never cache.
+function isLiveWeatherTile(url) {
+  return (
+    url.hostname.includes('tile.openweathermap') ||
+    url.hostname.includes('rainviewer') ||
+    url.hostname.includes('gibs.earthdata')
+  );
+}
+
 self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
 
-  // Cache only immutable build assets and the app's known static metadata/icons.
-  // API calls, server functions, navigations and all other paths always go to network.
+  // Live weather tiles and every API call: network only, never cached.
+  if (isLiveWeatherTile(url)) return;
   if (
-    e.request.method !== 'GET' ||
-    url.origin !== self.location.origin ||
-    !(url.pathname.startsWith('/assets/') ||
-      url.pathname === '/manifest.json' ||
-      /^\/icon-[^/]+\.png$/.test(url.pathname))
+    url.pathname.includes('/_server/') ||
+    url.pathname.includes('/api/') ||
+    url.hostname.includes('open-meteo.com') ||
+    url.hostname.includes('aviationweather.gov') ||
+    url.hostname.includes('nominatim')
   ) {
     return;
   }
 
-  e.respondWith(
-    caches.match(e.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // Fetch fresh copy in the background to update cache (Stale-While-Revalidate)
-        fetch(e.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            caches.open(CACHE_NAME).then((cache) => cache.put(e.request, networkResponse));
+  // Base map tiles: cache-first with simple LRU trim
+  if (isBaseTileRequest(url)) {
+    e.respondWith(
+      caches.open(TILE_CACHE).then(async (cache) => {
+        const cached = await cache.match(e.request);
+        if (cached) return cached;
+        try {
+          const res = await fetch(e.request);
+          if (res && res.status === 200) {
+            cache.put(e.request, res.clone());
+            trimCache(TILE_CACHE, TILE_CACHE_MAX);
           }
-        }).catch(() => {/* offline background fetch fail */});
-        return cachedResponse;
-      }
-
-      return fetch(e.request).then((networkResponse) => {
-        if (!networkResponse || networkResponse.status !== 200 || networkResponse.type !== 'basic') {
-          return networkResponse;
+          return res;
+        } catch {
+          return cached || Response.error();
         }
+      })
+    );
+    return;
+  }
 
-        // Dynamically cache any newly loaded assets (JS, CSS, local image assets)
-        const responseToCache = networkResponse.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(e.request, responseToCache);
-        });
+  // Same-origin app files only
+  if (url.origin !== self.location.origin) return;
 
-        return networkResponse;
-      }).catch(() => {
-        // Fallback for HTML page requests when completely offline
-        if (e.request.headers.get('accept')?.includes('text/html')) {
-          return caches.match('/');
-        }
-      });
-    })
-  );
+  // Navigations: network first, fall back to the cached app shell only when offline
+  if (e.request.mode === 'navigate') {
+    e.respondWith(fetch(e.request).catch(() => caches.match('/')));
+    return;
+  }
+
+  // Immutable build assets, manifest and icons: cache-first
+  if (
+    url.pathname.startsWith('/assets/') ||
+    url.pathname === '/manifest.json' ||
+    /^\/icon-[^/]+\.png$/.test(url.pathname)
+  ) {
+    e.respondWith(
+      caches.match(e.request).then(
+        (cached) =>
+          cached ||
+          fetch(e.request).then((res) => {
+            if (res && res.status === 200 && res.type === 'basic') {
+              const copy = res.clone();
+              caches.open(APP_CACHE).then((c) => c.put(e.request, copy));
+            }
+            return res;
+          })
+      )
+    );
+  }
 });

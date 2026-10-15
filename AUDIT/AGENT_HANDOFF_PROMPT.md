@@ -78,5 +78,7 @@ d. Wrong math/labels: DT-01 (ETE uses wind speed), FPS-06 (aircraft edits never 
 - 2026-10-10: HUD-03 fixed; GPS course over ground is now labeled TRK (TRUE), not aircraft heading. Typecheck/build pass.
 - 2026-10-10: HUD-04 fixed; GPS altitude is labeled WGS84 ellipsoid height, vertical accuracy and selected ft/m units are shown, and the UI warns against treating it as MSL/barometric altitude or for clearance. Typecheck/build pass.
 - 2026-10-10: HUD-05 fixed in ActualFlightHUD (new shared hook src/lib/weather/routeProgress.ts: useRouteProgress, forward-only active waypoint). Typecheck NOT yet run for this change. Still to switch to the same hook: LiveFlightHUD, FlightParamStrip (PS-01), CORE-07, WA-11, WA-17.
-- Next: finish the shared-hook adoption (CORE-07/PS-01/WA-11/WA-17), then HUD-06 and the next unchecked master-list finding.
+- 2026-10-15: Map Page Android-first audit and redesign completed (AUDIT/11_MAP_PAGE_AUDIT.md and AUDIT/12_MAP_PAGE_REDESIGN_PLAN.md).
+- Root causes and solutions documented for defects S1–S6 and Android requirements A1–A11 (safe areas, predictive back, basemap failover, city declutter, layer registry, and alert sheet).
+- Next: execute phases in order from 12_MAP_PAGE_REDESIGN_PLAN.md (starting with Phase 0 prerequisites).
 - Progress detail lives in `AUDIT/FIX_LOG.md` and the module files' Status lines.

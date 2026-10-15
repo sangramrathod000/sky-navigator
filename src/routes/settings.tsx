@@ -325,7 +325,7 @@ function SettingsPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="flex items-center gap-3 px-4 h-14 border-b border-border bg-panel backdrop-blur-md">
+      <header className="flex items-center gap-3 px-4 h-[calc(3.5rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-border bg-panel backdrop-blur-md">
         <Link
           to="/ground"
           className="flex items-center gap-1.5 px-2 py-1 rounded text-sm text-muted-foreground hover:text-foreground"

@@ -68,7 +68,9 @@ import {
   Palette,
     Radio,
   BookmarkCheck,
+  ShieldAlert,
 } from "lucide-react";
+import { AlertsBottomSheet } from "./AlertsBottomSheet";
 
 const MapShell = lazy(() => import("./MapShell"));
 const WeatherLayerPanel = lazy(() => import("./WeatherLayerPanel"));
@@ -251,6 +253,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
   const [flightSetupOpen, setFlightSetupOpen] = useState(false);
   const [flightSetupMode, setFlightSetupMode] = useState<"sim" | "actual" | null>(null);
   const [autoOpenAircraftSettings, setAutoOpenAircraftSettings] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(false);
 
   // Flight history track states
   const [activeTrack, setActiveTrack] = useState<Pt[]>([]);
@@ -1367,7 +1370,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
       {/* Top bar */}
       {/* Top bar */}
       {headerOpen && (
-        <header className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 h-14 border-b border-border bg-panel backdrop-blur-md z-[1000]">
+        <header className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 h-[calc(3.5rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-border bg-panel backdrop-blur-md z-[1000]">
 
           
           {/* Logo icon + responsive text */}
@@ -1448,6 +1451,29 @@ export function WeatherApp({ mode }: { mode: Mode }) {
               )}
             </div>
           </div>
+
+          {/* Hazard Alert Chip (S1 / MAPUX-01 Fix) */}
+          {mode === "aviation" && sigmetFeed && (
+            sigmetFeed.status === "error" ? (
+              <button
+                onClick={() => setAlertsOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-semibold hover:bg-amber-500/30 transition shrink-0 ml-1"
+                title="SIGMET Feed Alert — tap for details"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+                <span className="hidden xs:inline">Feed Alert</span>
+              </button>
+            ) : sigmetFeed.items.length > 0 ? (
+              <button
+                onClick={() => setAlertsOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-semibold hover:bg-rose-500/30 transition shrink-0 ml-1 animate-pulse"
+                title={`${sigmetFeed.items.length} Active India FIR SIGMETs (Tap to view)`}
+              >
+                <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
+                <span>{sigmetFeed.items.length} <span className="hidden xs:inline">SIGMET{sigmetFeed.items.length === 1 ? "" : "s"}</span></span>
+              </button>
+            ) : null
+          )}
 
           {/* Search */}
           <div className="relative flex-1 max-w-[140px] xs:max-w-[180px] sm:max-w-md sm:ml-auto ml-1">
@@ -1559,21 +1585,6 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <AlertTriangle className="h-4 w-4 text-severe shrink-0" />
           <span className="font-medium text-severe">IMD Alert:</span>
           <span className="truncate text-foreground/90">{severeAlert.title}</span>
-        </div>
-      )}
-      {mode === "aviation" && sigmetFeed && (
-        <div className={`px-4 py-2 border-b text-xs ${sigmetFeed.status === "error" ? "bg-amber-500/15 border-amber-500/40 text-amber-200" : "bg-slate-900 border-border/40 text-foreground"}`} role="status">
-          {sigmetFeed.status === "error" ? (
-            <span className="font-bold">SIGMET FEED UNAVAILABLE — check an official briefing source.</span>
-          ) : sigmetFeed.items.length === 0 ? (
-            <span>No active India FIR SIGMETs reported by the feed as of {new Date(sigmetFeed.fetchedAt).toLocaleTimeString()}.</span>
-          ) : (
-            <div className="space-y-1"><strong>{sigmetFeed.items.length} ACTIVE INDIA FIR SIGMET{sigmetFeed.items.length === 1 ? "" : "S"} — verify with official briefing.</strong>
-              {sigmetFeed.items.map((item, index) => <div key={`${item.seriesId ?? item.icaoId ?? "sigmet"}-${index}`}>
-                {item.firName || item.firId}: {item.hazard || "Hazard"}{item.qualifier ? ` (${item.qualifier})` : ""}; valid until {new Date(Number(item.validTimeTo) * 1000).toLocaleString()}.
-              </div>)}
-            </div>
-          )}
         </div>
       )}
 
@@ -2715,6 +2726,11 @@ export function WeatherApp({ mode }: { mode: Mode }) {
             />
           </Suspense>
         )}
+        <AlertsBottomSheet
+          open={alertsOpen}
+          onOpenChange={setAlertsOpen}
+          sigmetFeed={sigmetFeed}
+        />
       </main>
     </div>
     </ErrorBoundary>
