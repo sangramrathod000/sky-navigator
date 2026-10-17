@@ -70,6 +70,10 @@ interface AircraftParametersPanelProps {
 export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProps) {
   const { units } = useMeasurementUnits();
   const [activeView, setActiveView] = useState<"instruments" | "performance" | "aircraft">("instruments");
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [activeView]);
   // --- 1. AIRCRAFT SPECIFICATIONS (USER CUSTOMIZABLE) ---
   const [presetKey, setPresetKey] = useState<string>("cessna-172");
   const [aircraftModel, setAircraftModel] = useState<string>(AIRCRAFT_PRESETS["cessna-172"].name);
@@ -406,16 +410,18 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
   return (
     <div role="dialog" aria-modal="true" aria-label="Aircraft parameters" className="aircraft-parameters fixed inset-0 z-[2500] h-[100dvh] w-full bg-background text-foreground flex flex-col overflow-hidden font-display">
       <header className="aircraft-panel-header shrink-0 border-b border-border bg-panel px-4 py-3">
-        <div className="flex items-start justify-between gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 text-base font-semibold"><Plane className="h-5 w-5 shrink-0 text-aviation" />Aircraft parameters</h1>
-            <p className="mt-1 text-xs text-muted-foreground break-words">{aircraftModel}</p>
+            <div className="aircraft-panel-meta mt-1 grid min-w-0 gap-1 text-xs">
+              <p className="min-w-0 truncate text-muted-foreground" title={aircraftModel}>{aircraftModel}</p>
+              <span className={`flex min-w-0 items-center gap-1.5 ${pitch !== null || speed !== null ? "text-india-green" : "text-muted-foreground"}`}><Signal className="h-3.5 w-3.5 shrink-0" />{pitch !== null || speed !== null ? "Sensors online" : "Waiting for sensor data"}</span>
+            </div>
           </div>
-          <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" onClick={onClose} aria-label="Close aircraft parameters" title="Close aircraft parameters"><X /></Button>
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <span className={`text-xs flex items-center gap-1.5 ${pitch !== null || speed !== null ? "text-india-green" : "text-muted-foreground"}`}><Signal className="h-3.5 w-3.5" />{pitch !== null || speed !== null ? "Sensors online" : "Waiting for sensor data"}</span>
-          <Button variant="ghost" className="h-11 px-2 text-xs" onClick={handleReset} title="Reset aircraft configuration"><RotateCcw />Reset</Button>
+          <div className="flex shrink-0">
+            <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" onClick={handleReset} aria-label="Reset aircraft configuration" title="Reset aircraft configuration"><RotateCcw /></Button>
+            <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" onClick={onClose} aria-label="Close aircraft parameters" title="Close aircraft parameters"><X /></Button>
+          </div>
         </div>
         {iosPermissionNeeded && <Button onClick={handleRequestIosPermission} className="mt-2 h-11"><Smartphone />Enable sensors</Button>}
         <div role="tablist" aria-label="Aircraft parameter views" className="mt-2 grid grid-cols-3 gap-1">
@@ -424,16 +430,16 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
             { id: "performance", label: "Performance", icon: Gauge },
             { id: "aircraft", label: "Aircraft", icon: Settings },
           ] as const).map(({ id, label, icon: Icon }) => (
-            <Button key={id} id={`aircraft-tab-${id}`} role="tab" aria-selected={activeView === id} aria-controls={`aircraft-view-${id}`} variant={activeView === id ? "secondary" : "ghost"} onClick={() => setActiveView(id)} className={`h-11 gap-1.5 px-1 text-xs ${activeView === id ? "text-aviation" : "text-muted-foreground"}`}><Icon className="h-3.5 w-3.5" />{label}</Button>
+            <Button key={id} id={`aircraft-tab-${id}`} role="tab" aria-selected={activeView === id} aria-controls={`aircraft-view-${id}`} variant={activeView === id ? "secondary" : "ghost"} onClick={() => setActiveView(id)} className={`h-11 min-w-0 gap-1 px-1 text-xs ${activeView === id ? "text-aviation" : "text-muted-foreground"}`}><Icon className="aircraft-tab-icon h-3.5 w-3.5 shrink-0" />{label}</Button>
           ))}
         </div>
       </header>
-      <div className="aircraft-panel-body flex-1 min-h-0 overflow-y-auto overscroll-contain panel-scroll px-3 py-3 sm:px-6">
+      <div ref={bodyRef} className="aircraft-panel-body flex-1 min-h-0 overflow-y-auto overscroll-contain panel-scroll px-3 py-3 sm:px-6">
       {/* 2. DYNAMIC BROADCAST WARNING BAR */}
       {warningsList.length > 0 && (
         <div className="mt-3 bg-destructive/20 border border-destructive/20 rounded-lg p-2.5 flex items-start gap-2.5 shrink-0 motion-safe:animate-pulse">
           <AlertTriangle className="h-4.5 w-4.5 text-destructive shrink-0 mt-0.5" />
-          <div className="flex-1 text-[10px] text-destructive font-mono space-y-1 max-h-[50px] overflow-y-auto panel-scroll leading-normal">
+          <div className="min-w-0 flex-1 text-xs text-destructive font-mono space-y-1 leading-normal">
             {warningsList.map((warn, i) => (
               <div key={i} className={`flex items-center gap-1.5 ${warn.type === "danger" ? "text-destructive font-bold" : "text-warning"}`}>
                 <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
@@ -451,7 +457,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
         <div id="aircraft-view-instruments" role="tabpanel" aria-labelledby="aircraft-tab-instruments" hidden={activeView !== "instruments"} className={activeView === "instruments" ? "mx-auto flex max-w-[600px] flex-col gap-3" : "hidden"}>
           
           {/* Glass PFD Panel Frame */}
-          <div className="relative h-[310px] rounded-lg border border-border/60 bg-background overflow-hidden shadow-inner flex shrink-0">
+          <div className="aircraft-primary-display relative h-[310px] rounded-lg border border-border/60 bg-background overflow-hidden shadow-inner flex shrink-0">
                      {/* A.1 Artificial Horizon (Attitude Indicator) - Sky & Ground */}
             <div className="absolute inset-0 z-0 overflow-hidden flex items-center justify-center pointer-events-none">
               <div
@@ -1138,7 +1144,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
             <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-normal pb-1.5 border-b border-border/40 shrink-0">
               Avionics Master Caution Log
             </div>
-            <div className="flex-1 overflow-y-auto panel-scroll pr-1 mt-2 text-[9.5px] space-y-1.5 font-mono leading-normal">
+            <div className="flex-1 pr-1 mt-2 text-xs space-y-1.5 font-mono leading-normal">
               {warningsList.length === 0 ? (
                 <div className="text-india-green/80 italic flex items-center gap-1.5 h-full justify-center">
                   <span className="w-2 h-2 rounded-full bg-india-green" />
@@ -1169,7 +1175,7 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
           <div className="space-y-5 text-sm">
             
             {/* C.1 Dynamic Aircraft Profile parameters */}
-            <div className="space-y-4 py-3">
+            <div className="aircraft-profile-fields grid grid-cols-1 gap-4 py-3">
               <div className="text-[9.5px] font-bold uppercase tracking-normal text-aviation">Aircraft Specifications Profile</div>
               
               {/* Preset Aircraft Selector */}
@@ -1314,12 +1320,13 @@ export function AircraftParametersPanel({ onClose }: AircraftParametersPanelProp
 
               {/* Engine Throttle Power Slider */}
               <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[10px]">
+                <div className="flex justify-between gap-2 font-mono text-xs">
                   <span className="text-muted-foreground">Throttle Power setting:</span>
                   <span className="font-semibold text-foreground font-num">{power}%</span>
                 </div>
                 <input
                   type="range"
+                  aria-label="Throttle power setting"
                   min="0"
                   max="100"
                   value={power}
