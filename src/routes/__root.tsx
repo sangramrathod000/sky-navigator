@@ -6,6 +6,7 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 
@@ -33,7 +34,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
 
@@ -73,11 +74,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: "Sky Navigator" },
-      { name: "description", content: "Sky Navigator - flight weather and route planning" },
-      { name: "author", content: "Sky Navigator" },
-      { property: "og:title", content: "Sky Navigator" },
-      { property: "og:description", content: "Sky Navigator - flight weather and route planning" },
+      { title: "Trilok Weather Intelligence" },
+      { name: "description", content: "Weather intelligence, flight planning and navigation across India." },
+      { name: "author", content: "Trilok" },
+      { property: "og:title", content: "Trilok Weather Intelligence" },
+      { property: "og:description", content: "Weather intelligence, flight planning and navigation across India." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

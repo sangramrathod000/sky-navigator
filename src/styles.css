@@ -161,7 +161,7 @@
 .font-num {
   font-family: var(--font-mono);
   font-feature-settings: "tnum";
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 
 /* Hide scrollbar in panels */
@@ -224,6 +224,76 @@
   /* map popups/controls must stay tappable and not be covered by invisible overlay boxes */
   .leaflet-control-container .leaflet-control {
     pointer-events: auto;
+  }
+}
+
+.aircraft-panel-header {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+.aircraft-panel-body {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+  scroll-padding-block: 1rem;
+}
+.aircraft-profile-fields > :first-child {
+  grid-column: 1 / -1;
+}
+.aircraft-profile-fields > div {
+  min-width: 0;
+}
+.aircraft-parameters #aircraft-view-performance span,
+.aircraft-parameters #aircraft-view-performance .text-\[10px\],
+.aircraft-parameters #aircraft-view-performance .text-\[9\.5px\],
+.aircraft-parameters #aircraft-view-aircraft .text-\[9\.5px\] {
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.aircraft-parameters #aircraft-view-performance .justify-between {
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+@media (min-width: 600px) {
+  .aircraft-profile-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .aircraft-profile-fields > div:has(input[type="text"]) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 359px) {
+  .aircraft-tab-icon {
+    display: none;
+  }
+}
+@media (max-height: 500px) and (min-width: 480px) {
+  .aircraft-panel-header {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+    padding-bottom: 0.5rem;
+  }
+  .aircraft-panel-meta {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.75rem;
+  }
+  .aircraft-panel-header [role="tablist"] {
+    margin-top: 0.25rem;
+  }
+  .aircraft-primary-display {
+    height: 260px;
+  }
+}
+.flight-parameter-strip {
+  bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.aircraft-parameters input[type="range"] {
+  min-height: 2.75rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aircraft-parameters *, .flight-parameter-strip * {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
