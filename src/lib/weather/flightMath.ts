@@ -286,4 +286,73 @@ export function parseDMSString(input: string, isLat: boolean): number | null {
   return null;
 }
 
+/** Normalize bearing to [0, 360) degrees. */
+export function normBearing(x: number): number {
+  return ((x % 360) + 360) % 360;
+}
+
+/** Convert magnetic bearing to true bearing at given coordinate using local variation. */
+export function magToTrue(magDeg: number, p: Pt): number {
+  return normBearing(magDeg + magVariation(p));
+}
+
+/** Compute angular sweep in degrees for an arc from start to end radial in direction dir. */
+export function arcSweepDeg(
+  startTrue: number,
+  endTrue: number,
+  dir: "cw" | "ccw",
+): number {
+  const diff = dir === "cw" ? endTrue - startTrue : startTrue - endTrue;
+  return normBearing(diff);
+}
+
+/** Compute polyline vertices along a DME arc from start radial to end radial. */
+export function computeArcPoints(
+  center: Pt,
+  radiusNm: number,
+  startTrue: number,
+  endTrue: number,
+  dir: "cw" | "ccw",
+): Pt[] {
+  const sweep = arcSweepDeg(startTrue, endTrue, dir);
+  if (sweep < 0.0001) {
+    const p = destinationPoint(center, startTrue, radiusNm);
+    return [
+      { lat: Math.round(p.lat * 1e6) / 1e6, lon: Math.round(p.lon * 1e6) / 1e6 },
+    ];
+  }
+
+  // Step clamp(2*acos(1 - 0.005/radiusNm) in degrees, 0.5, 5)
+  const cosArg = Math.max(-1, Math.min(1, 1 - 0.005 / Math.max(0.001, radiusNm)));
+  const stepDeg = Math.max(0.5, Math.min(5, toDeg(2 * Math.acos(cosArg))));
+
+  const n = Math.max(1, Math.min(720, Math.ceil(sweep / stepDeg)));
+  const pts: Pt[] = [];
+
+  for (let i = 0; i <= n; i++) {
+    let brg: number;
+    if (i === 0) {
+      brg = normBearing(startTrue);
+    } else if (i === n) {
+      brg = normBearing(endTrue);
+    } else {
+      const offset = (sweep * i) / n;
+      brg = normBearing(dir === "cw" ? startTrue + offset : startTrue - offset);
+    }
+
+    const pt = destinationPoint(center, brg, radiusNm);
+    pts.push({
+      lat: Math.round(pt.lat * 1e6) / 1e6,
+      lon: Math.round(pt.lon * 1e6) / 1e6,
+    });
+  }
+
+  return pts;
+}
+
+/** Great-circle arc length in nautical miles for radius and sweep angle. */
+export function arcLengthNm(radiusNm: number, sweepDeg: number): number {
+  return radiusNm * toRad(sweepDeg);
+}
+
 

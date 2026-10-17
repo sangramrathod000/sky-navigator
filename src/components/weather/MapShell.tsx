@@ -58,7 +58,7 @@ L.Icon.Default.mergeOptions({
 export interface DrawingShape {
   id: string;
   name: string;
-  type: "freehand" | "polygon" | "line" | "circle" | "triangle";
+  type: "freehand" | "polygon" | "line" | "circle" | "triangle" | "arc";
   points: Array<{ lat: number; lon: number }>;
   center?: { lat: number; lon: number };
   radius?: number; // in nm
@@ -70,6 +70,19 @@ export interface DrawingShape {
   opacity?: number;
   note?: string;
   addedAt: number;
+  arc?: {
+    refIdent: string;
+    refName?: string;
+    startTrue: number;
+    endTrue: number;
+    direction: "cw" | "ccw";
+    sweepDeg: number;
+    inputRef: "M" | "T";
+    startInput: number;
+    endInput: number;
+    magVarDeg: number;
+    showSpokes: boolean;
+  };
 }
 
 interface Props {
@@ -132,6 +145,9 @@ interface Props {
 
 
 function getShapeCenter(d: DrawingShape): { lat: number; lon: number } | null {
+  if (d.type === "arc") {
+    return d.points && d.points.length > 0 ? d.points[0] : (d.center ?? null);
+  }
   if (d.type === "circle" && d.center) {
     return d.center;
   }
@@ -147,6 +163,20 @@ function getShapeCenter(d: DrawingShape): { lat: number; lon: number } | null {
     return { lat: sumLat / len, lon: sumLon / len };
   }
   return null;
+}
+
+function createArcMidpointIcon(label: string, color: string) {
+  return L.divIcon({
+    html: `
+      <div class="custom-arc-label-div flex items-center gap-1 bg-slate-950/90 text-white border rounded px-1.5 py-0.5 shadow-md font-sans text-[10px] font-bold backdrop-blur-sm pointer-events-none whitespace-nowrap" style="border-color: ${color}">
+        <span class="w-1.5 h-1.5 rounded-full" style="background-color: ${color}"></span>
+        <span>${label.replace(/"/g, '&quot;')}</span>
+      </div>
+    `,
+    className: "custom-arc-label-div",
+    iconSize: [80, 20],
+    iconAnchor: [40, 10],
+  });
 }
 
 function createStickyNoteIcon(text: string) {
@@ -181,6 +211,75 @@ function createSequenceIcon(index: number, name: string, color: string) {
   });
 }
 
+interface ArcPreviewData {
+  points: Array<{ lat: number; lon: number }>;
+  center?: { lat: number; lon: number };
+  color: string;
+  weight: number;
+  showSpokes?: boolean;
+}
+
+function ArcPreviewLayer() {
+  const [preview, setPreview] = useState<ArcPreviewData | null>(null);
+
+  useEffect(() => {
+    const handlePreview = (e: CustomEvent<ArcPreviewData | null>) => {
+      setPreview(e.detail ?? null);
+    };
+    window.addEventListener("skyNav.map.arcPreview" as any, handlePreview);
+    return () => {
+      window.removeEventListener("skyNav.map.arcPreview" as any, handlePreview);
+    };
+  }, []);
+
+  if (!preview || !preview.points || preview.points.length < 2) return null;
+
+  const positions = preview.points.map((p) => [p.lat, p.lon] as [number, number]);
+  const startPt = preview.points[0];
+  const endPt = preview.points[preview.points.length - 1];
+
+  return (
+    <>
+      <Polyline
+        positions={positions}
+        pathOptions={{
+          color: preview.color,
+          weight: preview.weight,
+          dashArray: "6,6",
+          opacity: 0.9,
+        }}
+      />
+      {preview.showSpokes !== false && preview.center && (
+        <>
+          <Polyline
+            positions={[
+              [preview.center.lat, preview.center.lon],
+              [startPt.lat, startPt.lon],
+            ]}
+            pathOptions={{
+              color: preview.color,
+              weight: Math.max(1, preview.weight - 1),
+              dashArray: "4,4",
+              opacity: 0.6,
+            }}
+          />
+          <Polyline
+            positions={[
+              [preview.center.lat, preview.center.lon],
+              [endPt.lat, endPt.lon],
+            ]}
+            pathOptions={{
+              color: preview.color,
+              weight: Math.max(1, preview.weight - 1),
+              dashArray: "4,4",
+              opacity: 0.6,
+            }}
+          />
+        </>
+      )}
+    </>
+  );
+}
 
 function formatDMS(value: number, isLat: boolean): string {
   const hemi = isLat ? (value >= 0 ? "N" : "S") : value >= 0 ? "E" : "W";
@@ -1425,7 +1524,7 @@ export default function MapShell({
             transform: rotate(${-rotationAngle}deg);
             transform-origin: center;
           }
-          .leaflet-marker-icon, .leaflet-popup, .leaflet-tooltip, .custom-city-marker-div, .custom-tooltip, .custom-sequence-marker-div, .custom-sticky-note-div {
+          .leaflet-marker-icon, .leaflet-popup, .leaflet-tooltip, .custom-city-marker-div, .custom-tooltip, .custom-sequence-marker-div, .custom-sticky-note-div, .custom-arc-label-div {
             transform: rotate(${rotationAngle}deg) !important;
           }
           .leaflet-aircraft-marker > div {
@@ -2390,6 +2489,82 @@ export default function MapShell({
               );
             }
 
+            if (d.type === "arc") {
+              const startPt = d.points[0];
+              const endPt = d.points[d.points.length - 1];
+              const midIdx = Math.floor(d.points.length / 2);
+              const midPt = d.points[midIdx];
+              const showSpokes = d.arc?.showSpokes !== false;
+              const refIdent = d.arc?.refIdent || "REF";
+              const radius = d.radius ?? 15;
+              const sweep = Math.round(d.arc?.sweepDeg ?? 0);
+              const dir = (d.arc?.direction ?? "cw").toUpperCase();
+              const startRad = Math.round(d.arc?.startInput ?? d.arc?.startTrue ?? 0);
+              const endRad = Math.round(d.arc?.endInput ?? d.arc?.endTrue ?? 0);
+              const refMode = d.arc?.inputRef ?? "M";
+              const labelText = `${refIdent} ${radius}DME ${sweep}°`;
+
+              return (
+                <Fragment key={`arc-shape-${d.id}`}>
+                  <Polyline
+                    positions={d.points.map((p) => [p.lat, p.lon] as [number, number])}
+                    pathOptions={pathOptions}
+                  >
+                    <Tooltip sticky>
+                      <div className="font-sans text-[10px] p-0.5 leading-normal">
+                        <div className="font-bold flex items-center gap-1">
+                          <span style={{ color: d.color }}>⌒</span> {d.name}
+                        </div>
+                        <div className="text-muted-foreground mt-0.5">
+                          {refIdent} {radius} DME Arc ({dir}) · Sweep: {sweep}°
+                        </div>
+                        <div className="text-[9px] text-muted-foreground">
+                          R-{String(startRad).padStart(3, "0")}°{refMode} → R-{String(endRad).padStart(3, "0")}°{refMode}
+                        </div>
+                      </div>
+                    </Tooltip>
+                  </Polyline>
+
+                  {showSpokes && d.center && startPt && endPt && (
+                    <>
+                      <Polyline
+                        positions={[
+                          [d.center.lat, d.center.lon],
+                          [startPt.lat, startPt.lon],
+                        ]}
+                        pathOptions={{
+                          color: d.color,
+                          weight: Math.max(1, (d.weight ?? 2) - 1),
+                          dashArray: "4,4",
+                          opacity: (d.opacity ?? 0.8) * 0.7,
+                        }}
+                      />
+                      <Polyline
+                        positions={[
+                          [d.center.lat, d.center.lon],
+                          [endPt.lat, endPt.lon],
+                        ]}
+                        pathOptions={{
+                          color: d.color,
+                          weight: Math.max(1, (d.weight ?? 2) - 1),
+                          dashArray: "4,4",
+                          opacity: (d.opacity ?? 0.8) * 0.7,
+                        }}
+                      />
+                    </>
+                  )}
+
+                  {midPt && (
+                    <Marker
+                      position={[midPt.lat, midPt.lon]}
+                      icon={createArcMidpointIcon(labelText, d.color)}
+                      interactive={false}
+                    />
+                  )}
+                </Fragment>
+              );
+            }
+
             // Otherwise freehand or range-bearing line
             return (
               <Polyline
@@ -2433,6 +2608,9 @@ export default function MapShell({
             </Fragment>
           );
         })}
+
+        {/* Live preview for DME Arc Builder */}
+        <ArcPreviewLayer />
 
         {/* Render active tracking breadcrumbs */}
         {mode === "aviation" && activeTrack && activeTrack.length >= 2 && (() => {

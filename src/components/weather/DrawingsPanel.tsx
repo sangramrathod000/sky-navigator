@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import {
   PenTool,
   X,
@@ -20,6 +20,7 @@ import { AVIATION_STATIONS, INDIA_WAYPOINTS } from "@/lib/weather/config";
 import { destinationPoint, haversineNm } from "@/lib/weather/flightMath";
 import type { DrawingShape } from "./MapShell";
 import type { CustomMarker } from "./FlightPlanPanel";
+import DmeArcBuilder from "./DmeArcBuilder";
 
 interface Props {
   onClose: () => void;
@@ -86,6 +87,36 @@ export default function DrawingsPanel({
   const [customRefLon, setCustomRefLon] = useState("");
   const [lineBearing, setLineBearing] = useState("090");
   const [lineRange, setLineRange] = useState("10");
+  const [lineToolSubTab, setLineToolSubTab] = useState<"line" | "arc">("line");
+
+  const arcRefCenter = useMemo(() => {
+    if (refSource === "custom") {
+      const lat = parseFloat(customRefLat);
+      const lon = parseFloat(customRefLon);
+      if (!isNaN(lat) && !isNaN(lon)) {
+        return { lat, lon, ident: "Custom", name: "Custom Coordinates" };
+      }
+      return null;
+    }
+    return selectedRefPoint;
+  }, [refSource, customRefLat, customRefLon, selectedRefPoint]);
+
+  const editingArc = useMemo(
+    () => drawings.find((d) => d.id === editingShapeId && d.type === "arc") || null,
+    [drawings, editingShapeId]
+  );
+
+  const handleSaveArc = (newShape: DrawingShape) => {
+    if (editingShapeId) {
+      const updated = drawings.map((d) => (d.id === editingShapeId ? newShape : d));
+      onDrawingsChange(updated);
+      setEditingShapeId(null);
+    } else {
+      onDrawingsChange([...drawings, newShape]);
+    }
+    setShapeName("");
+    setShapeNote("");
+  };
 
   // Sticky Note and Point Builder States
   const [shapeNote, setShapeNote] = useState("");
@@ -473,7 +504,23 @@ export default function DrawingsPanel({
     });
     
     setActiveDrawingPoints(mappedPts);
-    setDrawingMode(d.type as any);
+    if (d.type === "arc") {
+      setDrawingMode(null);
+      setLineToolSubTab("arc");
+      if (d.center) {
+        setSelectedRefPoint({
+          ident: d.arc?.refIdent || "REF",
+          name: d.arc?.refName || "",
+          lat: d.center.lat,
+          lon: d.center.lon,
+        });
+        setCustomRefLat(d.center.lat.toString());
+        setCustomRefLon(d.center.lon.toString());
+        setRefSource("custom");
+      }
+    } else {
+      setDrawingMode(d.type as any);
+    }
     setActiveTab("tools");
   };
 
@@ -1255,7 +1302,12 @@ export default function DrawingsPanel({
                       <input
                         type="text"
                         value={refSearch}
-                        onChange={(e) => setRefSearch(e.target.value)}
+                        onChange={(e) => {
+                          setRefSearch(e.target.value);
+                          if (selectedRefPoint && selectedRefPoint.ident !== e.target.value) {
+                            setSelectedRefPoint(null);
+                          }
+                        }}
                         placeholder="Ident (e.g. VIDP, GUR, JAL)"
                         className="w-full h-7 rounded bg-input border border-border px-2 text-xs focus:ring-1 focus:ring-aviation"
                       />
@@ -1266,7 +1318,13 @@ export default function DrawingsPanel({
                           ...INDIA_WAYPOINTS.filter((w) => w.ident.includes(sq)).map((w) => ({ ident: w.ident, name: w.name, lat: w.lat, lon: w.lon })),
                         ].slice(0, 4);
 
-                        if (dbMatches.length === 0) return null;
+                        if (dbMatches.length === 0) {
+                          return (
+                            <div className="text-[9.5px] text-muted-foreground bg-secondary/20 border border-border/30 rounded p-1.5 mt-1 leading-tight">
+                              VOR/fix not listed? Add it once in Marked Items -&gt; Waypoints (kind: fix) from AIP coordinates, then pick it under Waypoints.
+                            </div>
+                          );
+                        }
                         return (
                           <div className="rounded border border-border bg-popover text-popover-foreground max-h-24 overflow-y-auto mt-1 p-1 space-y-0.5 shadow-md">
                             {dbMatches.map((m) => (
@@ -1388,41 +1446,86 @@ export default function DrawingsPanel({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-1.5 mb-2.5">
-                    <div>
-                      <div className="text-[9px] text-muted-foreground mb-0.5">Bearing (°True)</div>
-                      <input
-                        type="number"
-                        min="0"
-                        max="360"
-                        value={lineBearing}
-                        onChange={(e) => setLineBearing(e.target.value)}
-                        className="w-full h-7 rounded bg-input border border-border px-2 text-xs font-num"
-                      />
-                    </div>
-                    <div>
-                      <div className="text-[9px] text-muted-foreground mb-0.5">Range (nm)</div>
-                      <input
-                        type="number"
-                        min="0.1"
-                        step="0.1"
-                        value={lineRange}
-                        onChange={(e) => setLineRange(e.target.value)}
-                        className="w-full h-7 rounded bg-input border border-border px-2 text-xs font-num"
-                      />
-                    </div>
+                  {/* Tool sub-tab: Radial Line vs DME Arc */}
+                  <div className="flex gap-1 mb-2.5 bg-secondary/30 p-0.5 rounded border border-border/40">
+                    <button
+                      type="button"
+                      onClick={() => setLineToolSubTab("line")}
+                      className={`flex-1 py-1 rounded text-[9px] font-bold uppercase transition ${
+                        lineToolSubTab === "line"
+                          ? "bg-aviation text-slate-955 font-extrabold shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Radial Line
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLineToolSubTab("arc")}
+                      className={`flex-1 py-1 rounded text-[9px] font-bold uppercase transition ${
+                        lineToolSubTab === "arc"
+                          ? "bg-aviation text-slate-955 font-extrabold shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      DME Arc
+                    </button>
                   </div>
 
-                  <button
-                    onClick={handleCreateLine}
-                    disabled={
-                      (refSource === "custom" && (!customRefLat || !customRefLon)) ||
-                      (refSource !== "custom" && !selectedRefPoint)
-                    }
-                    className="w-full h-7 rounded bg-aviation text-slate-955 font-bold hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed shadow"
-                  >
-                    Create DME Bearing Line
-                  </button>
+                  {lineToolSubTab === "line" ? (
+                    <>
+                      <div className="grid grid-cols-2 gap-1.5 mb-2.5">
+                        <div>
+                          <div className="text-[9px] text-muted-foreground mb-0.5">Bearing (°True)</div>
+                          <input
+                            type="number"
+                            min="0"
+                            max="360"
+                            value={lineBearing}
+                            onChange={(e) => setLineBearing(e.target.value)}
+                            className="w-full h-7 rounded bg-input border border-border px-2 text-xs font-num"
+                          />
+                        </div>
+                        <div>
+                          <div className="text-[9px] text-muted-foreground mb-0.5">Range (nm)</div>
+                          <input
+                            type="number"
+                            min="0.1"
+                            step="0.1"
+                            value={lineRange}
+                            onChange={(e) => setLineRange(e.target.value)}
+                            className="w-full h-7 rounded bg-input border border-border px-2 text-xs font-num"
+                          />
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={handleCreateLine}
+                        disabled={
+                          (refSource === "custom" && (!customRefLat || !customRefLon)) ||
+                          (refSource !== "custom" && !selectedRefPoint)
+                        }
+                        className="w-full h-7 rounded bg-aviation text-slate-955 font-bold hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed shadow"
+                      >
+                        Create DME Bearing Line
+                      </button>
+                    </>
+                  ) : (
+                    <DmeArcBuilder
+                      referenceCenter={arcRefCenter}
+                      activeColor={activeColor}
+                      activeWeight={activeWeight}
+                      shapeName={shapeName}
+                      setShapeName={setShapeName}
+                      shapeNote={shapeNote}
+                      setShapeNote={setShapeNote}
+                      customMarkers={customMarkers}
+                      routeWaypoints={routeWaypoints}
+                      editingArc={editingArc}
+                      onSave={handleSaveArc}
+                      onCancelEdit={cancelEdit}
+                    />
+                  )}
                 </div>
               )}
 
@@ -1585,7 +1688,7 @@ export default function DrawingsPanel({
                       {/* Details row */}
                       <div className="flex justify-between items-center text-[9px] text-muted-foreground font-num">
                         <span className="capitalize">
-                          Type: <strong>{d.type === "freehand" ? "Pen Draw" : d.type}</strong>
+                          Type: <strong>{d.type === "freehand" ? "Pen Draw" : d.type === "arc" ? "DME Arc" : d.type}</strong>
                         </span>
                         <div className="flex items-center gap-1">
                           <span className="h-2 w-2 rounded-full inline-block" style={{ backgroundColor: d.color }} />
@@ -1594,6 +1697,8 @@ export default function DrawingsPanel({
                               ? `Radius: ${d.radius}nm`
                               : d.type === "line"
                               ? `Range: ${haversineNm(d.points[0], d.points[1]).toFixed(1)}nm`
+                              : d.type === "arc"
+                              ? `${d.radius ?? 15} nm · ${Math.round(d.arc?.sweepDeg ?? 0)}°`
                               : `${d.points.length} nodes`}
                           </span>
                         </div>

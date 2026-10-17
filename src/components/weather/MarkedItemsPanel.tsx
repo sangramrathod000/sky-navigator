@@ -284,6 +284,8 @@ export default function MarkedItemsPanel({
   const handleFitAreaOnMap = (d: DrawingShape) => {
     if (d.type === "circle" && d.center) {
       panToPoint(d.center.lat, d.center.lon, 11);
+    } else if (d.type === "arc" && d.center && d.points.length > 0) {
+      fitPointsOnMap([d.center, ...d.points]);
     } else if (d.points.length > 0) {
       fitPointsOnMap(d.points);
     }
@@ -905,6 +907,8 @@ export default function MarkedItemsPanel({
                                     <span className="text-[9px] uppercase px-1 py-0.2 rounded bg-secondary text-muted-foreground font-mono">
                                       {d.type === "circle"
                                         ? `${d.radius ?? 5} NM Circle`
+                                        : d.type === "arc"
+                                        ? `${d.radius ?? 15} DME arc · ${d.arc?.sweepDeg ? Math.round(d.arc.sweepDeg) : 0}°`
                                         : `${d.type} (${d.points.length} pts)`}
                                     </span>
                                   </div>
