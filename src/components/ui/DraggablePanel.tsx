@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { GripHorizontal } from "lucide-react";
+import { useSafeAreaInsets } from "@/lib/weather/safeArea";
 
 interface DraggablePanelProps {
   children: React.ReactNode;
@@ -33,6 +34,8 @@ export function DraggablePanel({
   hasHeaderDragOnly = true,
   onSizeChange,
 }: DraggablePanelProps) {
+  const insets = useSafeAreaInsets();
+
   // Load saved position and size from localStorage if available
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
     if (typeof window !== "undefined") {
@@ -91,10 +94,15 @@ export function DraggablePanel({
       const baseRight = rect.right - position.x;
       const baseBottom = rect.bottom - position.y;
 
-      const minX = 8 - baseLeft;
-      const maxX = (window.innerWidth - 8) - baseRight;
-      const minY = 8 - baseTop;
-      const maxY = (window.innerHeight - 8) - baseBottom;
+      const leftMargin = Math.max(8, insets.left + 8);
+      const rightMargin = Math.max(8, insets.right + 8);
+      const topMargin = Math.max(8, insets.top + 8);
+      const bottomMargin = Math.max(8, insets.bottom + 8);
+
+      const minX = leftMargin - baseLeft;
+      const maxX = (window.innerWidth - rightMargin) - baseRight;
+      const minY = topMargin - baseTop;
+      const maxY = (window.innerHeight - bottomMargin) - baseBottom;
 
       const clampedX = Math.min(Math.max(position.x, minX), maxX);
       const clampedY = Math.min(Math.max(position.y, minY), maxY);
@@ -107,7 +115,7 @@ export function DraggablePanel({
     clampToViewport();
     window.addEventListener("resize", clampToViewport);
     return () => window.removeEventListener("resize", clampToViewport);
-  }, [position]);
+  }, [position, insets]);
 
   // Save size to localStorage
   useEffect(() => {
@@ -188,10 +196,15 @@ export function DraggablePanel({
       const baseRight = rect.right - dragStartRef.current.posX;
       const baseBottom = rect.bottom - dragStartRef.current.posY;
 
-      const minX = 8 - baseLeft;
-      const maxX = (window.innerWidth - 8) - baseRight;
-      const minY = 8 - baseTop;
-      const maxY = (window.innerHeight - 8) - baseBottom;
+      const leftMargin = Math.max(8, insets.left + 8);
+      const rightMargin = Math.max(8, insets.right + 8);
+      const topMargin = Math.max(8, insets.top + 8);
+      const bottomMargin = Math.max(8, insets.bottom + 8);
+
+      const minX = leftMargin - baseLeft;
+      const maxX = (window.innerWidth - rightMargin) - baseRight;
+      const minY = topMargin - baseTop;
+      const maxY = (window.innerHeight - bottomMargin) - baseBottom;
 
       newX = Math.min(Math.max(newX, minX), maxX);
       newY = Math.min(Math.max(newY, minY), maxY);

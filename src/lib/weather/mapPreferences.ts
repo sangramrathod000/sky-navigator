@@ -84,6 +84,15 @@ export interface AviationMapPrefs {
   // Aircraft symbol
   aircraftSize: string; // "small", "medium", "large", "xlarge"
   aircraftTrailLength: string; // "30s", "1m", "5m", "10m", "30m"
+
+  // Info & Legend display
+  showPointInfo: boolean;
+  showLegend: boolean;
+
+  // Terrain contour lines with height labels (advisory, SRTM-derived)
+  showContours: boolean;
+  contourInterval: string; // "auto" or a number-as-string in the display height unit
+  contourLabels: boolean;
 }
 
 const DEFAULT_OPACITY: SatelliteOpacity = { vis: 0.5, ir: 0.6, wv: 0.4 };
@@ -142,6 +151,11 @@ export const DEFAULT_AVIATION_PREFS: AviationMapPrefs = {
   showCenterline: "off",
   aircraftSize: "medium",
   aircraftTrailLength: "5m",
+  showPointInfo: true,
+  showLegend: false,
+  showContours: false,
+  contourInterval: "auto",
+  contourLabels: true,
 };
 
 function readStyleId(): string {

@@ -14,14 +14,20 @@ import {
   Radio,
   Sliders,
 } from "lucide-react";
-import { DraggablePanel } from "@/components/ui/DraggablePanel";
 import { useMapPreferences, type AviationMapPrefs } from "@/lib/weather/mapPreferences";
+import { type MapStyle } from "@/lib/weather/mapStyles";
+import { useUserKeys, saveApiKeys } from "@/lib/settings/apiKeys";
+import WeatherLayerPanel from "./WeatherLayerPanel";
 
 interface Props {
   onClose: () => void;
+  rvReady?: { radar: boolean; satellite: boolean };
+  showObstructions?: boolean;
+  onToggleObstructions?: () => void;
+  waypointCount?: number;
 }
 
-type TabType = "general" | "overlays" | "airspaces" | "navaids" | "symbol";
+type TabType = "layers" | "general" | "overlays" | "airspaces" | "navaids" | "symbol";
 
 const THEME_TO_STYLE: Record<string, string> = {
   light: "carto-positron",
@@ -32,9 +38,26 @@ const THEME_TO_STYLE: Record<string, string> = {
   aeronautical: "carto-voyager",
 };
 
-export default function MapSettingsPanel({ onClose }: Props) {
-  const { styleId, setStyleId, aviationPrefs, setAviationPrefs } = useMapPreferences();
-  const [activeTab, setActiveTab] = useState<TabType>("general");
+export default function MapSettingsPanel({
+  onClose,
+  rvReady,
+  showObstructions,
+  onToggleObstructions,
+  waypointCount = 0,
+}: Props) {
+  const {
+    styleId,
+    setStyleId,
+    overlays,
+    toggleOverlay,
+    clearOverlays,
+    satelliteOpacity,
+    setSatelliteOpacity,
+    aviationPrefs,
+    setAviationPrefs,
+  } = useMapPreferences();
+  const userKeys = useUserKeys();
+  const [activeTab, setActiveTab] = useState<TabType>("layers");
 
   const updatePref = <K extends keyof AviationMapPrefs>(key: K, value: AviationMapPrefs[K]) => {
     setAviationPrefs({ [key]: value });
@@ -61,6 +84,7 @@ export default function MapSettingsPanel({ onClose }: Props) {
   };
 
   const tabs: { id: TabType; label: string; icon: any }[] = [
+    { id: "layers", label: "Layers", icon: Layers },
     { id: "general", label: "General", icon: Sliders },
     { id: "overlays", label: "Overlays", icon: Layers },
     { id: "airspaces", label: "Airspaces", icon: Radio },
@@ -69,17 +93,15 @@ export default function MapSettingsPanel({ onClose }: Props) {
   ];
 
   return (
-    <DraggablePanel
-      id="map-settings-panel"
-      defaultWidth={400}
-      defaultHeight={580}
-      minWidth={320}
-      maxWidth={480}
-      minHeight={400}
-      maxHeight={800}
-      className="absolute top-20 right-4 z-[900] rounded-xl bg-panel/95 backdrop-blur-md border border-border shadow-2xl text-xs overflow-hidden"
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[2500] cursor-pointer bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 select-none animate-in fade-in"
     >
-      {/* Header */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-xl max-h-[92dvh] cursor-default bg-slate-950 border border-border/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs text-foreground font-display"
+      >
+        {/* Header */}
       <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-border/40 bg-secondary/30 shrink-0">
         <div className="flex items-center gap-2">
           <Settings className="h-4 w-4 text-aviation animate-spin-slow" />
@@ -105,11 +127,10 @@ export default function MapSettingsPanel({ onClose }: Props) {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex-1 min-w-[70px] py-2 px-1 flex flex-col items-center gap-1 border-b-2 transition-all cursor-pointer ${
-                isActive
+              className={`flex-1 min-w-[70px] py-2 px-1 flex flex-col items-center gap-1 border-b-2 transition-all cursor-pointer ${isActive
                   ? "border-aviation text-aviation bg-aviation/5 font-semibold"
                   : "border-transparent text-muted-foreground hover:text-foreground hover:bg-secondary/20"
-              }`}
+                }`}
             >
               <Icon className="h-3.5 w-3.5" />
               <span className="text-[9px] uppercase tracking-wider whitespace-nowrap">{tab.label}</span>
@@ -119,28 +140,139 @@ export default function MapSettingsPanel({ onClose }: Props) {
       </div>
 
       {/* Master Toggle Bar (Kill Switch) */}
-      <div className="px-4 py-3 border-b border-border/20 bg-secondary/20 flex flex-col gap-2 shrink-0 select-none">
-        <div className="flex items-center justify-between">
-          <div>
-            <span className="font-bold text-foreground text-[11px] uppercase tracking-wider block">Aviation Overlays & IFR</span>
-            <span className="text-[9px] text-muted-foreground font-medium block">Show/hide aeronautical charts and flight rules</span>
+      {activeTab !== "layers" && (
+        <div className="px-4 py-3 border-b border-border/20 bg-secondary/20 flex flex-col gap-2 shrink-0 select-none">
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="font-bold text-foreground text-[11px] uppercase tracking-wider block">Aviation Overlays & IFR</span>
+              <span className="text-[9px] text-muted-foreground font-medium block">Show/hide aeronautical charts and flight rules</span>
+            </div>
+            <button
+              onClick={handleMasterToggle}
+              className={`px-3 py-1.5 rounded-md font-bold text-[10px] uppercase tracking-wider transition border shadow-sm cursor-pointer ${isAnyAeroLayerActive
+                  ? "bg-red-500/20 text-red-400 border-red-500/30 hover:bg-red-500/30"
+                  : "bg-aviation/20 text-aviation border-aviation/30 hover:bg-aviation/30"
+                }`}
+            >
+              {isAnyAeroLayerActive ? "🔴 Disable All (Kill Switch)" : "🟢 Enable All"}
+            </button>
           </div>
-          <button
-            onClick={handleMasterToggle}
-            className={`px-3 py-1.5 rounded-md font-bold text-[10px] uppercase tracking-wider transition border shadow-sm cursor-pointer ${
-              isAnyAeroLayerActive
-                ? "bg-red-500/20 text-red-400 border-red-500/30 hover:bg-red-500/30"
-                : "bg-aviation/20 text-aviation border-aviation/30 hover:bg-aviation/30"
-            }`}
-          >
-            {isAnyAeroLayerActive ? "🔴 Disable All (Kill Switch)" : "🟢 Enable All"}
-          </button>
         </div>
-      </div>
+      )}
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4 panel-scroll select-none">
-        {/* TAB 1: GENERAL */}
+        {/* TAB 1: LAYERS */}
+        {activeTab === "layers" && (
+          <div className="space-y-4">
+            {/* Embedded WeatherLayerPanel containing Base Map & Weather Overlays */}
+            <WeatherLayerPanel
+              embedded
+              mode="aviation"
+              activeStyleId={styleId}
+              onStyleChange={(s: MapStyle) => setStyleId(s.id)}
+              activeOverlays={overlays}
+              onToggleOverlay={toggleOverlay}
+              onClearOverlays={clearOverlays}
+              maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
+              onSaveKeys={(maplibreStyleUrl) => saveApiKeys({ ...userKeys, maplibreStyleUrl })}
+              rvRadarReady={rvReady?.radar ?? true}
+              rvSatReady={rvReady?.satellite ?? true}
+              gibsSatellite={userKeys.gibsSatellite}
+              gibsDate={userKeys.gibsDate}
+              gibsBaseUrl={userKeys.gibsBaseUrl}
+              satelliteOpacity={satelliteOpacity}
+              onUpdateSatelliteOpacity={setSatelliteOpacity}
+            />
+
+            {/* Section 3: Hazards */}
+            <div className="space-y-2 border-t border-border/40 pt-3">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground flex items-center gap-1.5">
+                ⚠️ Hazards
+              </span>
+              <div className="bg-secondary/10 p-2.5 rounded-lg border border-border/20 space-y-1.5">
+                <label className="flex items-center justify-between cursor-pointer select-none">
+                  <div>
+                    <span className="text-foreground text-[10.5px] font-medium block">Route Obstructions</span>
+                    <span className="text-[9px] text-muted-foreground">High terrain, towers & obstacle alerts along corridor</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={showObstructions ?? false}
+                    onChange={() => onToggleObstructions?.()}
+                    className="h-4 w-4 rounded border-border text-aviation accent-aviation focus:ring-0 cursor-pointer"
+                  />
+                </label>
+                {waypointCount < 2 && (
+                  <div className="text-[9px] text-amber-400/90 italic pt-0.5">
+                    Needs a route with 2+ waypoints
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Section 4: Info panels */}
+            <div className="space-y-2 border-t border-border/40 pt-3">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Eye className="h-3.5 w-3.5 text-aviation" /> Info Panels
+              </span>
+              <div className="bg-secondary/10 p-2.5 rounded-lg border border-border/20 space-y-2.5">
+                {/* Point info & winds aloft toggle */}
+                <label className="flex items-center justify-between cursor-pointer select-none">
+                  <div>
+                    <span className="text-foreground text-[10.5px] font-medium block">Point info & winds aloft</span>
+                    <span className="text-[9px] text-muted-foreground">Selected map location panel and winds card</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={aviationPrefs.showPointInfo}
+                    onChange={(e) => updatePref("showPointInfo", e.target.checked)}
+                    className="h-4 w-4 rounded border-border text-aviation accent-aviation focus:ring-0 cursor-pointer"
+                  />
+                </label>
+
+                {/* Legend toggle */}
+                <label className="flex items-center justify-between cursor-pointer select-none border-t border-border/20 pt-2">
+                  <div>
+                    <span className="text-foreground text-[10.5px] font-medium block">Map Legend</span>
+                    <span className="text-[9px] text-muted-foreground">Color ramps for temperature, rain, radar & wind</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={aviationPrefs.showLegend}
+                    onChange={(e) => updatePref("showLegend", e.target.checked)}
+                    className="h-4 w-4 rounded border-border text-aviation accent-aviation focus:ring-0 cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Section 5: Tools */}
+            <div className="space-y-2 border-t border-border/40 pt-3">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground flex items-center gap-1.5">
+                🛠️ Tools
+              </span>
+              <div className="bg-secondary/10 p-2.5 rounded-lg border border-border/20 flex items-center justify-between">
+                <div>
+                  <span className="text-foreground text-[10.5px] font-medium block">Offline Cache</span>
+                  <span className="text-[9px] text-muted-foreground">Store route weather corridor for offline flight</span>
+                </div>
+                <button
+                  onClick={() => {
+                    if (typeof window !== "undefined") {
+                      window.dispatchEvent(new CustomEvent("skyNav.cache.open"));
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-md bg-secondary hover:bg-aviation/20 hover:text-aviation border border-border/40 text-foreground text-[10.5px] font-semibold transition cursor-pointer flex items-center gap-1.5"
+                >
+                  📥 Offline cache…
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: GENERAL */}
         {activeTab === "general" && (
           <div className="space-y-4">
             {/* Follow Modes */}
@@ -158,11 +290,10 @@ export default function MapSettingsPanel({ onClose }: Props) {
                   <button
                     key={mode.value}
                     onClick={() => updatePref("followMode", mode.value)}
-                    className={`h-8 rounded-md border text-left px-2.5 font-semibold flex items-center transition cursor-pointer ${
-                      aviationPrefs.followMode === mode.value
+                    className={`h-8 rounded-md border text-left px-2.5 font-semibold flex items-center transition cursor-pointer ${aviationPrefs.followMode === mode.value
                         ? "border-aviation bg-aviation/10 text-aviation"
                         : "border-border bg-secondary/25 text-foreground hover:bg-secondary/50"
-                    }`}
+                      }`}
                   >
                     {mode.label}
                   </button>
@@ -185,11 +316,10 @@ export default function MapSettingsPanel({ onClose }: Props) {
                   <button
                     key={mode.value}
                     onClick={() => updatePref("orientationMode", mode.value)}
-                    className={`h-8 rounded-md border text-left px-2.5 font-semibold flex items-center transition cursor-pointer ${
-                      aviationPrefs.orientationMode === mode.value
+                    className={`h-8 rounded-md border text-left px-2.5 font-semibold flex items-center transition cursor-pointer ${aviationPrefs.orientationMode === mode.value
                         ? "border-aviation bg-aviation/10 text-aviation"
                         : "border-border bg-secondary/25 text-foreground hover:bg-secondary/50"
-                    }`}
+                      }`}
                   >
                     {mode.label}
                   </button>
@@ -207,11 +337,10 @@ export default function MapSettingsPanel({ onClose }: Props) {
                   <button
                     key={time}
                     onClick={() => updatePref("autoRecenter", time)}
-                    className={`h-7 rounded-md border text-center font-semibold text-[10px] flex items-center justify-center transition cursor-pointer ${
-                      aviationPrefs.autoRecenter === time
+                    className={`h-7 rounded-md border text-center font-semibold text-[10px] flex items-center justify-center transition cursor-pointer ${aviationPrefs.autoRecenter === time
                         ? "border-aviation bg-aviation/10 text-aviation"
                         : "border-border bg-secondary/25 text-foreground hover:bg-secondary/50"
-                    }`}
+                      }`}
                   >
                     {time === "off" ? "Off" : `${time}s`}
                   </button>
@@ -269,11 +398,10 @@ export default function MapSettingsPanel({ onClose }: Props) {
                         }
                         updatePref("mapTheme", theme.value);
                       }}
-                      className={`h-8 rounded-md border text-center font-semibold flex items-center justify-center transition cursor-pointer text-[10px] ${
-                        isActive
+                      className={`h-8 rounded-md border text-center font-semibold flex items-center justify-center transition cursor-pointer text-[10px] ${isActive
                           ? "border-aviation bg-aviation/10 text-aviation"
                           : "border-border bg-secondary/25 text-foreground hover:bg-secondary/50"
-                      }`}
+                        }`}
                     >
                       {theme.label}
                     </button>
@@ -297,11 +425,10 @@ export default function MapSettingsPanel({ onClose }: Props) {
                   <button
                     key={mode.value}
                     onClick={() => updatePref("nightMode", mode.value)}
-                    className={`h-7 rounded-md border text-center font-semibold text-[10px] flex items-center justify-center transition cursor-pointer ${
-                      aviationPrefs.nightMode === mode.value
+                    className={`h-7 rounded-md border text-center font-semibold text-[10px] flex items-center justify-center transition cursor-pointer ${aviationPrefs.nightMode === mode.value
                         ? "border-aviation bg-aviation/10 text-aviation"
                         : "border-border bg-secondary/25 text-foreground hover:bg-secondary/50"
-                    }`}
+                      }`}
                   >
                     {mode.label}
                   </button>
@@ -335,11 +462,10 @@ export default function MapSettingsPanel({ onClose }: Props) {
                   <button
                     key={sens}
                     onClick={() => updatePref("terrainAlertSensitivity", sens)}
-                    className={`h-7 rounded-md border text-center font-semibold text-[10px] uppercase tracking-wider flex items-center justify-center transition cursor-pointer ${
-                      aviationPrefs.terrainAlertSensitivity === sens
+                    className={`h-7 rounded-md border text-center font-semibold text-[10px] uppercase tracking-wider flex items-center justify-center transition cursor-pointer ${aviationPrefs.terrainAlertSensitivity === sens
                         ? "border-aviation bg-aviation/10 text-aviation"
                         : "border-border bg-secondary/25 text-foreground hover:bg-secondary/50"
-                    }`}
+                      }`}
                   >
                     {sens}
                   </button>
@@ -380,7 +506,7 @@ export default function MapSettingsPanel({ onClose }: Props) {
               <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
                 ⚠️ Weather Hazard Advisories
               </span>
-              
+
               {/* SIGMET Toggle */}
               <div className="space-y-2 border-b border-border/20 pb-2">
                 <label className="flex items-center justify-between cursor-pointer select-none">
@@ -555,7 +681,7 @@ export default function MapSettingsPanel({ onClose }: Props) {
               <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
                 📐 Route Path Styles
               </span>
-              
+
               {/* Route width slider */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
@@ -605,7 +731,7 @@ export default function MapSettingsPanel({ onClose }: Props) {
               <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
                 ✏️ Drawing Customizations
               </span>
-              
+
               {/* Border Width */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
@@ -666,7 +792,7 @@ export default function MapSettingsPanel({ onClose }: Props) {
               <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
                 🎯 Rings & Centerline Indicators
               </span>
-              
+
               {/* Range Rings */}
               <div className="flex items-center justify-between">
                 <span className="text-foreground text-[10.5px] font-medium">Concentric Range Rings</span>
@@ -709,7 +835,7 @@ export default function MapSettingsPanel({ onClose }: Props) {
               <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
                 ✈️ Aircraft Representation
               </span>
-              
+
               {/* Symbol Size */}
               <div className="flex items-center justify-between">
                 <span className="text-foreground text-[10.5px] font-medium">Aircraft Symbol Size</span>
@@ -744,6 +870,7 @@ export default function MapSettingsPanel({ onClose }: Props) {
           </div>
         )}
       </div>
-    </DraggablePanel>
+    </div>
+  </div>
   );
 }

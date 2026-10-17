@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useApiKeysEditor, type UserApiKeys } from "@/lib/settings/apiKeys";
 import { saveOpenAipKeyToServer } from "@/lib/weather/aviation.functions";
@@ -241,22 +241,20 @@ function GibsConfigCard({
                 setDateMode("live");
                 setDateVal("");
               }}
-              className={`flex-1 h-8 rounded text-xs font-semibold border transition ${
-                dateMode === "live"
+              className={`flex-1 h-8 rounded text-xs font-semibold border transition ${dateMode === "live"
                   ? "bg-primary text-primary-foreground border-primary"
                   : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-              }`}
+                }`}
             >
               Live / Today's Latest
             </button>
             <button
               type="button"
               onClick={() => setDateMode("custom")}
-              className={`flex-1 h-8 rounded text-xs font-semibold border transition ${
-                dateMode === "custom"
+              className={`flex-1 h-8 rounded text-xs font-semibold border transition ${dateMode === "custom"
                   ? "bg-primary text-primary-foreground border-primary"
                   : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-              }`}
+                }`}
             >
               Historical Date
             </button>
@@ -304,7 +302,7 @@ function GibsConfigCard({
 
 
 function SettingsPage() {
-
+  const router = useRouter();
   const { keys, ready, update, clearOne, clearAll } = useApiKeysEditor();
   const { units, updateUnits } = useMeasurementUnits();
   const [hudParams, setHudParams] = useHudParams();
@@ -312,6 +310,21 @@ function SettingsPage() {
   const [tracks, setTracks] = useState<FlightTrack[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
+
+  const handleBack = () => {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      window.history.back();
+    } else {
+      let fallback = "/aviation";
+      try {
+        const saved = localStorage.getItem("trilok.lastMode");
+        if (saved === "ground" || saved === "aviation" || saved === "marine") {
+          fallback = `/${saved}`;
+        }
+      } catch { }
+      router.navigate({ to: fallback as any });
+    }
+  };
 
   const refreshTracks = () => {
     if (typeof window !== "undefined") {
@@ -326,13 +339,14 @@ function SettingsPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="flex items-center gap-3 px-4 h-[calc(3.5rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-border bg-panel backdrop-blur-md">
-        <Link
-          to="/ground"
-          className="flex items-center gap-1.5 px-2 py-1 rounded text-sm text-muted-foreground hover:text-foreground"
+        <button
+          type="button"
+          onClick={handleBack}
+          className="flex items-center gap-1.5 px-2 py-1 rounded text-sm text-muted-foreground hover:text-foreground transition cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" />
           Back
-        </Link>
+        </button>
         <div className="flex items-center gap-2 ml-2">
           <SettingsIcon className="h-4 w-4 text-primary animate-pulse" />
           <h1 className="text-sm font-semibold tracking-tight">System Settings & Preferences</h1>
@@ -340,66 +354,60 @@ function SettingsPage() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-8 space-y-8">
-        
+
         {/* Navigation Tabs */}
         <div className="flex border-b border-border gap-1 overflow-x-auto pb-px scrollbar-none">
           <button
             onClick={() => setActiveTab("units")}
-            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
-              activeTab === "units"
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${activeTab === "units"
                 ? "text-primary border-primary font-bold"
                 : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
-            }`}
+              }`}
           >
             📏 General Units
           </button>
           <button
             onClick={() => setActiveTab("hud")}
-            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
-              activeTab === "hud"
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${activeTab === "hud"
                 ? "text-primary border-primary font-bold"
                 : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
-            }`}
+              }`}
           >
             ✈️ In-Flight HUD
           </button>
           <button
             onClick={() => setActiveTab("api")}
-            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
-              activeTab === "api"
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${activeTab === "api"
                 ? "text-primary border-primary font-bold"
                 : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
-            }`}
+              }`}
           >
             🔑 API Credentials
           </button>
           <button
             onClick={() => setActiveTab("maps")}
-            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
-              activeTab === "maps"
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${activeTab === "maps"
                 ? "text-primary border-primary font-bold"
                 : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
-            }`}
+              }`}
           >
             🗺️ Maps & Layers
           </button>
           <button
             onClick={() => setActiveTab("tracks")}
-            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
-              activeTab === "tracks"
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${activeTab === "tracks"
                 ? "text-primary border-primary font-bold"
                 : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
-            }`}
+              }`}
           >
             📂 Flight History
           </button>
           <button
             onClick={() => setActiveTab("data")}
-            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${
-              activeTab === "data"
+            className={`px-4 py-2.5 text-xs uppercase tracking-wider font-semibold transition border-b-2 shrink-0 ${activeTab === "data"
                 ? "text-primary border-primary font-bold"
                 : "text-muted-foreground border-transparent hover:text-foreground hover:border-muted-foreground/30"
-            }`}
+              }`}
           >
             💾 Data & Permissions
           </button>
@@ -419,7 +427,7 @@ function SettingsPage() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  
+
                   {/* Height & Altitude */}
                   <div className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between shadow-sm">
                     <div>
@@ -429,21 +437,19 @@ function SettingsPage() {
                     <div className="flex gap-2 mt-3">
                       <button
                         onClick={() => updateUnits({ height: "ft" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.height === "ft"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.height === "ft"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Feet (ft)
                       </button>
                       <button
                         onClick={() => updateUnits({ height: "m" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.height === "m"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.height === "m"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Meters (m)
                       </button>
@@ -459,31 +465,28 @@ function SettingsPage() {
                     <div className="flex gap-2 mt-3">
                       <button
                         onClick={() => updateUnits({ fuel: "gal" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.fuel === "gal"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.fuel === "gal"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Gallons (gal)
                       </button>
                       <button
                         onClick={() => updateUnits({ fuel: "ltr" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.fuel === "ltr"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.fuel === "ltr"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Liters (ltr)
                       </button>
                       <button
                         onClick={() => updateUnits({ fuel: "kg" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.fuel === "kg"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.fuel === "kg"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Kilograms (kg)
                       </button>
@@ -499,31 +502,28 @@ function SettingsPage() {
                     <div className="flex gap-2 mt-3">
                       <button
                         onClick={() => updateUnits({ speed: "kts" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.speed === "kts"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.speed === "kts"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Knots (kts)
                       </button>
                       <button
                         onClick={() => updateUnits({ speed: "kmh" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.speed === "kmh"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.speed === "kmh"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         km/h
                       </button>
                       <button
                         onClick={() => updateUnits({ speed: "mph" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.speed === "mph"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.speed === "mph"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         mph
                       </button>
@@ -539,21 +539,19 @@ function SettingsPage() {
                     <div className="flex gap-2 mt-3">
                       <button
                         onClick={() => updateUnits({ weight: "lbs" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.weight === "lbs"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.weight === "lbs"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Pounds (lbs)
                       </button>
                       <button
                         onClick={() => updateUnits({ weight: "kg" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.weight === "kg"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.weight === "kg"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Kilograms (kg)
                       </button>
@@ -569,21 +567,19 @@ function SettingsPage() {
                     <div className="flex gap-2 mt-3">
                       <button
                         onClick={() => updateUnits({ temp: "C" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.temp === "C"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.temp === "C"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Celsius (°C)
                       </button>
                       <button
                         onClick={() => updateUnits({ temp: "F" })}
-                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${
-                          units.temp === "F"
+                        className={`flex-1 h-8 rounded-md text-xs font-semibold border transition ${units.temp === "F"
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         Fahrenheit (°F)
                       </button>
@@ -615,20 +611,18 @@ function SettingsPage() {
                       <button
                         key={k}
                         onClick={() => setHudParams({ [k]: !active })}
-                        className={`text-left rounded-lg border p-3 transition ${
-                          active
+                        className={`text-left rounded-lg border p-3 transition ${active
                             ? "bg-primary/10 border-primary/50"
                             : "bg-card border-border hover:border-muted-foreground/40"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-sm font-semibold">{meta.label}</span>
                           <span
-                            className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full ${
-                              active
+                            className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full ${active
                                 ? "bg-primary text-primary-foreground"
                                 : "bg-secondary text-muted-foreground"
-                            }`}
+                              }`}
                           >
                             {active ? "On" : "Off"}
                           </span>
@@ -775,11 +769,10 @@ function SettingsPage() {
                       <div key={f.id} className="flex items-center justify-between text-xs">
                         <span className="text-muted-foreground">{f.feature}</span>
                         <span
-                          className={`font-num text-[10px] px-2.5 py-0.5 rounded-full border ${
-                            active
+                          className={`font-num text-[10px] px-2.5 py-0.5 rounded-full border ${active
                               ? "bg-primary/15 border-primary/40 text-primary font-semibold"
                               : "bg-secondary border-border text-muted-foreground"
-                          }`}
+                            }`}
                         >
                           {active ? `Private (${f.label.split(" ")[0]})` : f.fallback}
                         </span>
@@ -1021,11 +1014,10 @@ function KeyCard({
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold">{field.label}</h3>
             <span
-              className={`text-[10px] font-num uppercase tracking-wider px-1.5 py-0.5 rounded-full ${
-                active
+              className={`text-[10px] font-num uppercase tracking-wider px-1.5 py-0.5 rounded-full ${active
                   ? "bg-primary/15 text-primary border border-primary/40"
                   : "bg-secondary text-muted-foreground border border-border"
-              }`}
+                }`}
             >
               {active ? "Active" : "Free fallback"}
             </span>

@@ -3,11 +3,11 @@ import { createPortal } from "react-dom";
 import { ClientOnly, Link } from "@tanstack/react-router";
 import { useServerFn as useSF } from "@/lib/clientFn";
 import { toast } from "sonner";
-import { 
-  useOfflineStatus, 
-  saveRouteOfflineCache, 
-  getOfflineCache, 
-  clearOfflineCache, 
+import {
+  useOfflineStatus,
+  saveRouteOfflineCache,
+  getOfflineCache,
+  clearOfflineCache,
   hasOfflineCache,
   getCoordKey,
   type OfflineRouteCache,
@@ -66,7 +66,7 @@ import {
   BookOpen,
   History,
   Palette,
-    Radio,
+  Radio,
   BookmarkCheck,
   ShieldAlert,
 } from "lucide-react";
@@ -527,7 +527,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     }
   }, [markedItemsOpen]);
 
-// Global Escape key handler to dismiss any active panel, popup or point info
+  // Global Escape key handler to dismiss any active panel, popup or point info
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -751,7 +751,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
         });
         fp.setModelLegWinds(map);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fp.waypoints, fp.cruiseAltFt]);
@@ -826,7 +826,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           fetchedAt: Date.now(),
         });
       })
-      .catch(() => {});
+      .catch(() => { });
     // throttle: only refetch when position changes by ~0.1 deg (~10km)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Math.round((livePos?.lat ?? 0) * 10), Math.round((livePos?.lon ?? 0) * 10), flightMode]);
@@ -1083,7 +1083,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
     }
     fetchReverse({ data: { lat, lon, userKeys } })
       .then((r) => { if (active && r) setPlaceName(r.name || r.displayName.split(",")[0]); })
-      .catch(() => {});
+      .catch(() => { });
     return () => { active = false; };
   }, [selected, mode, userKeys.googleMapsApiKey, userKeys.waqiToken, isOnline]);
 
@@ -1164,7 +1164,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
     return (
       <>
-                <button
+        <button
           onClick={() => {
             closeAllSecondaryPanels();
             setMarkedItemsOpen(true);
@@ -1174,7 +1174,7 @@ export function WeatherApp({ mode }: { mode: Mode }) {
           <BookmarkCheck className="h-3.5 w-3.5 text-aviation" />
           <span>Marked Items ({fp.waypoints.length + customMarkers.length + drawings.length})</span>
         </button>
-<button
+        <button
           onClick={() => {
             closeAllSecondaryPanels();
             setDrawingsOpen(true);
@@ -1297,897 +1297,933 @@ export function WeatherApp({ mode }: { mode: Mode }) {
 
   return (
     <ErrorBoundary label="Trilok">
-    <div className="flex flex-col h-[100dvh] w-screen bg-background text-foreground overflow-hidden">
-      <SplashScreen />
-      <ClientOnly fallback={null}>
-        <Suspense fallback={null}>
-          <PermissionGate />
-        </Suspense>
-      </ClientOnly>
-      <NetworkBanner />
-      <TopProgress />
-      {/* Offline Status Banner */}
-      {!isOnline && (
-        <div className="flex items-center justify-center gap-2 px-4 py-2 bg-amber-500 text-slate-950 font-bold text-[11px] uppercase tracking-wider shadow-lg animate-pulse z-[2000] shrink-0 border-b border-amber-600">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>Offline: cached data may be stale; weather alerts are unavailable. Verify official sources.</span>
-        </div>
-      )}
-      {flightMode === "actual" && fp.legs.some((leg: any) => !leg.wind) && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[2200] max-w-[95vw] rounded border border-severe bg-severe/95 px-3 py-2 text-center text-xs font-bold text-white shadow-lg">
-          NO WIND DATA — actual-flight route estimates are incomplete. Verify current winds and do not rely on calm-wind ETE/fuel values.
-        </div>
-      )}
-
-      {/* GPS consent — shown when opening flight plan without a position */}
-      {gpsConsentOpen &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-xl bg-panel border border-border shadow-2xl p-4 text-sm">
-              <div className="flex items-center gap-2 mb-2">
-                <MapPin className="h-5 w-5 text-aviation shrink-0" />
-                <h3 className="font-semibold text-base">Enable GPS for flight planning</h3>
-              </div>
-              <p className="text-muted-foreground text-xs leading-relaxed mb-4">
-                Direct To routes start from your current position. Choose <b>Allow GPS</b> and accept the browser
-                prompt. If device GPS is unavailable (common on desktop), we use an approximate network location
-                so you can still activate routes.
-              </p>
-              {!isGeolocationSupported() && (
-                <p className="mb-3 text-[11px] text-muted-foreground">
-                  GPS not supported here — we will use approximate network location if you continue.
-                </p>
-              )}
-              {gpsError && (
-                <div className="mb-3 text-[11px] text-destructive bg-destructive/10 border border-destructive/30 rounded px-2 py-1.5">
-                  {gpsError}
-                </div>
-              )}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setGpsConsentOpen(false)}
-                  className="flex-1 h-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground text-xs font-medium"
-                >
-                  Not now
-                </button>
-                <button
-                  type="button"
-                  onClick={() => requestGps({ panMap: true })}
-                  disabled={locating}
-                  className="flex-1 h-9 rounded-md bg-aviation text-slate-900 font-semibold text-xs flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
-                >
-                  {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />}
-                  {locating ? "Locating…" : "Allow GPS"}
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
+      <div
+        className="flex flex-col h-[100dvh] w-screen bg-background text-foreground overflow-hidden"
+        style={{
+          paddingLeft: "var(--sal)",
+          paddingRight: "var(--sar)",
+          paddingBottom: "var(--sab)",
+          paddingTop: headerOpen ? undefined : "var(--sat)",
+        }}
+      >
+        <SplashScreen />
+        <ClientOnly fallback={null}>
+          <Suspense fallback={null}>
+            <PermissionGate />
+          </Suspense>
+        </ClientOnly>
+        <NetworkBanner />
+        <TopProgress />
+        {/* Offline Status Banner */}
+        {!isOnline && (
+          <div className="flex items-center justify-center gap-2 px-4 py-2 bg-amber-500 text-slate-950 font-bold text-[11px] uppercase tracking-wider shadow-lg animate-pulse z-[2000] shrink-0 border-b border-amber-600">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>Offline: cached data may be stale; weather alerts are unavailable. Verify official sources.</span>
+          </div>
+        )}
+        {flightMode === "actual" && fp.legs.some((leg: any) => !leg.wind) && (
+          <div
+            className="fixed left-1/2 -translate-x-1/2 z-[2200] max-w-[95vw] rounded border border-severe bg-severe/95 px-3 py-2 text-center text-xs font-bold text-white shadow-lg"
+            style={{ top: headerOpen ? "calc(3.5rem + var(--sat) + 0.5rem)" : "calc(var(--sat) + 0.5rem)" }}
+          >
+            NO WIND DATA — actual-flight route estimates are incomplete. Verify current winds and do not rely on calm-wind ETE/fuel values.
+          </div>
         )}
 
-      {/* Top bar */}
-      {/* Top bar */}
-      {headerOpen && (
-        <header className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 h-[calc(3.5rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-border bg-panel backdrop-blur-md z-[1000]">
-
-          
-          {/* Logo icon + responsive text */}
-          <div className="flex items-center gap-1.5 sm:gap-2 mr-1 sm:mr-4 shrink-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-gradient-to-br from-saffron via-white to-india-green shrink-0">
-              <Cloud className="h-4 w-4 text-slate-900" />
-            </div>
-            <div className="hidden sm:block">
-              <div className="text-sm font-semibold tracking-tight leading-none">Trilok</div>
-              <div className="text-[10px] uppercase tracking-widest text-muted-foreground leading-none mt-0.5">
-                Weather Intelligence
-              </div>
-            </div>
-          </div>
-
-          {/* Mode switcher (Responsive) */}
-          <div className="relative shrink-0">
-            {/* Desktop Horizontal Tabs */}
-            <nav className="hidden md:flex items-center bg-secondary rounded-md p-1 gap-1">
-              {(Object.keys(MODE_META) as Mode[]).map((m) => {
-                const meta = MODE_META[m];
-                const Icon = meta.icon;
-                const active = m === mode;
-                return (
-                  <Link
-                    key={m}
-                    to={meta.path}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-all ${
-                      active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                    }`}
-                    style={active ? { boxShadow: `0 0 0 1px ${meta.color}55, 0 0 12px ${meta.color}33` } : {}}
-                  >
-                    <Icon className="h-3.5 w-3.5" style={{ color: active ? meta.color : undefined }} />
-                    {meta.label}
-                  </Link>
-                );
-              })}
-            </nav>
-
-            {/* Mobile Dropdown Button (only the active mode symbol remains) */}
-            <div className="md:hidden">
-              <button
-                onClick={() => setModeDropdownOpen((v) => !v)}
-                className="flex items-center justify-center h-9 w-9 rounded-md bg-secondary text-foreground border border-border/50 hover:bg-accent transition"
-                style={{ boxShadow: `0 0 8px ${MODE_META[mode].color}33` }}
-                title={`Active Mode: ${MODE_META[mode].label} (Tap to change)`}
-              >
-                {(() => {
-                  const ActiveIcon = MODE_META[mode].icon;
-                  return <ActiveIcon className="h-4 w-4" style={{ color: MODE_META[mode].color }} />;
-                })()}
-              </button>
-
-              {modeDropdownOpen && (
-                <>
-                  <div className="fixed inset-0 z-[1050]" onClick={() => setModeDropdownOpen(false)} />
-                  <div className="absolute left-0 mt-1.5 w-36 bg-popover border border-border rounded-md shadow-xl z-[1100] py-1">
-                  {(Object.keys(MODE_META) as Mode[]).map((m) => {
-                    const meta = MODE_META[m];
-                    const Icon = meta.icon;
-                    const active = m === mode;
-                    return (
-                      <Link
-                        key={m}
-                        to={meta.path}
-                        onClick={() => setModeDropdownOpen(false)}
-                        className={`flex items-center gap-2 px-3 py-2 text-xs font-medium transition-colors hover:bg-accent ${
-                          active ? "text-foreground bg-accent/40" : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" style={{ color: meta.color }} />
-                        {meta.label}
-                      </Link>
-                    );
-                  })}
+        {/* GPS consent — shown when opening flight plan without a position */}
+        {gpsConsentOpen &&
+          typeof document !== "undefined" &&
+          createPortal(
+            <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+              <div className="w-full max-w-sm rounded-xl bg-panel border border-border shadow-2xl p-4 text-sm">
+                <div className="flex items-center gap-2 mb-2">
+                  <MapPin className="h-5 w-5 text-aviation shrink-0" />
+                  <h3 className="font-semibold text-base">Enable GPS for flight planning</h3>
                 </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Hazard Alert Chip (S1 / MAPUX-01 Fix) */}
-          {mode === "aviation" && sigmetFeed && (
-            sigmetFeed.status === "error" ? (
-              <button
-                onClick={() => setAlertsOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-semibold hover:bg-amber-500/30 transition shrink-0 ml-1"
-                title="SIGMET Feed Alert — tap for details"
-              >
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                <span className="hidden xs:inline">Feed Alert</span>
-              </button>
-            ) : sigmetFeed.items.length > 0 ? (
-              <button
-                onClick={() => setAlertsOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-semibold hover:bg-rose-500/30 transition shrink-0 ml-1 animate-pulse"
-                title={`${sigmetFeed.items.length} Active India FIR SIGMETs (Tap to view)`}
-              >
-                <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
-                <span>{sigmetFeed.items.length} <span className="hidden xs:inline">SIGMET{sigmetFeed.items.length === 1 ? "" : "s"}</span></span>
-              </button>
-            ) : null
+                <p className="text-muted-foreground text-xs leading-relaxed mb-4">
+                  Direct To routes start from your current position. Choose <b>Allow GPS</b> and accept the browser
+                  prompt. If device GPS is unavailable (common on desktop), we use an approximate network location
+                  so you can still activate routes.
+                </p>
+                {!isGeolocationSupported() && (
+                  <p className="mb-3 text-[11px] text-muted-foreground">
+                    GPS not supported here — we will use approximate network location if you continue.
+                  </p>
+                )}
+                {gpsError && (
+                  <div className="mb-3 text-[11px] text-destructive bg-destructive/10 border border-destructive/30 rounded px-2 py-1.5">
+                    {gpsError}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGpsConsentOpen(false)}
+                    className="flex-1 h-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground text-xs font-medium"
+                  >
+                    Not now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => requestGps({ panMap: true })}
+                    disabled={locating}
+                    className="flex-1 h-9 rounded-md bg-aviation text-slate-900 font-semibold text-xs flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
+                  >
+                    {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />}
+                    {locating ? "Locating…" : "Allow GPS"}
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
           )}
 
-          {/* Search */}
-          <div className="relative flex-1 max-w-[140px] xs:max-w-[180px] sm:max-w-md sm:ml-auto ml-1">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-            <input
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                handleSearch(e.target.value);
-              }}
-              placeholder={
-                mode === "aviation"
-                  ? "Search airport/city..."
-                  : mode === "marine"
-                    ? "Search port/city..."
-                    : "Search city..."
-              }
-              className="w-full pl-8 pr-8 h-9 rounded-md bg-input border border-border text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-            />
-            {searching && (
-              <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />
-            )}
-            {results.length > 0 && (
-              <div className="absolute top-full mt-1 left-0 right-0 bg-popover border border-border rounded-md shadow-xl max-h-80 overflow-auto panel-scroll z-50">
-                {results.map((r, i) => (
-                  <button
-                    key={i}
-                    onClick={() => {
-                      setSelected({ lat: r.lat, lon: r.lon });
-                      setResults([]);
-                      setQuery(r.name);
-                    }}
-                    className="w-full text-left px-3 py-2 hover:bg-accent text-sm border-b border-border/50 last:border-0"
-                  >
-                    <div className="font-medium">{r.name}</div>
-                    <div className="text-xs text-muted-foreground truncate">{r.displayName}</div>
-                  </button>
-                ))}
+        {/* Top bar */}
+        {headerOpen && (
+          <header className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 h-[calc(3.5rem+var(--sat))] pt-[var(--sat)] border-b border-border bg-panel backdrop-blur-md z-[1000]">
+
+
+            {/* Logo icon + responsive text */}
+            <div className="flex items-center gap-1.5 sm:gap-2 mr-1 sm:mr-4 shrink-0">
+              <div className="flex h-8 w-8 items-center justify-center rounded-md bg-gradient-to-br from-saffron via-white to-india-green shrink-0">
+                <Cloud className="h-4 w-4 text-slate-900" />
               </div>
-            )}
-          </div>
+              <div className="hidden sm:block">
+                <div className="text-sm font-semibold tracking-tight leading-none">Trilok</div>
+                <div className="text-[10px] uppercase tracking-widest text-muted-foreground leading-none mt-0.5">
+                  Weather Intelligence
+                </div>
+              </div>
+            </div>
 
-          <button
-            onClick={handleGPS}
-            disabled={locating}
-            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition disabled:opacity-50 shrink-0"
-            title="My Location"
-          >
-            {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">My Location</span>
-          </button>
+            {/* Mode switcher (Responsive) */}
+            <div className="relative shrink-0">
+              {/* Desktop Horizontal Tabs */}
+              <nav className="hidden md:flex items-center bg-secondary rounded-md p-1 gap-1">
+                {(Object.keys(MODE_META) as Mode[]).map((m) => {
+                  const meta = MODE_META[m];
+                  const Icon = meta.icon;
+                  const active = m === mode;
+                  return (
+                    <Link
+                      key={m}
+                      to={meta.path}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-all ${active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      style={active ? { boxShadow: `0 0 0 1px ${meta.color}55, 0 0 12px ${meta.color}33` } : {}}
+                    >
+                      <Icon className="h-3.5 w-3.5" style={{ color: active ? meta.color : undefined }} />
+                      {meta.label}
+                    </Link>
+                  );
+                })}
+              </nav>
 
-                    <button
-            onClick={() => {
-              closeAllSecondaryPanels();
-              setMarkedItemsOpen(true);
-            }}
-            className="flex items-center justify-center gap-1.5 px-2 sm:px-2.5 h-9 rounded-md bg-secondary text-foreground hover:bg-accent border border-border/50 text-xs font-semibold transition shrink-0"
-            title="Marked Items (Routes, Waypoints, Areas, Tracks)"
-          >
-            <BookmarkCheck className="h-4 w-4 text-aviation" />
-            <span className="hidden md:inline">Marked</span>
-            <span className="text-[10px] font-mono px-1 rounded bg-aviation/15 text-aviation font-bold">
-              {fp.waypoints.length + customMarkers.length + drawings.length}
-            </span>
-          </button>
-
-<Link
-            to="/settings"
-            title="API key settings"
-            className="flex items-center justify-center h-9 w-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground transition shrink-0"
-          >
-            <Settings className="h-4 w-4" />
-          </Link>
-
-          {(() => {
-            const showForecast = mode === "ground" && forecast && !rightOpen;
-            const showAviationMenu = mode === "aviation";
-            const showHud = mode === "aviation" && !!flightMode && !hudOpen;
-            if (!showForecast && !showAviationMenu && !showHud) return null;
-
-            return (
-              <div className="relative shrink-0 z-[1100]">
+              {/* Mobile Dropdown Button (only the active mode symbol remains) */}
+              <div className="md:hidden">
                 <button
-                  onClick={() => setTopMenuOpen((v) => !v)}
-                  title="Actions"
-                  className="h-9 w-9 flex items-center justify-center rounded-md bg-secondary text-foreground hover:bg-accent transition border border-border/50"
+                  onClick={() => setModeDropdownOpen((v) => !v)}
+                  className="flex items-center justify-center h-9 w-9 rounded-md bg-secondary text-foreground border border-border/50 hover:bg-accent transition"
+                  style={{ boxShadow: `0 0 8px ${MODE_META[mode].color}33` }}
+                  title={`Active Mode: ${MODE_META[mode].label} (Tap to change)`}
                 >
-                  {topMenuOpen ? <X className="h-4 w-4" /> : <MoreVertical className="h-4 w-4" />}
+                  {(() => {
+                    const ActiveIcon = MODE_META[mode].icon;
+                    return <ActiveIcon className="h-4 w-4" style={{ color: MODE_META[mode].color }} />;
+                  })()}
                 </button>
-                {topMenuOpen && (
+
+                {modeDropdownOpen && (
                   <>
-                    <div className="fixed inset-0 z-[1050]" onClick={() => setTopMenuOpen(false)} />
-                    <div className="absolute right-0 mt-1.5 w-52 flex flex-col gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-xl p-1.5 max-h-[calc(100dvh-120px)] overflow-y-auto panel-scroll z-[1100]">
-                    {renderMenuOptions()}
-                  </div>
+                    <div className="fixed inset-0 z-[1050]" onClick={() => setModeDropdownOpen(false)} />
+                    <div className="absolute left-0 mt-1.5 w-36 bg-popover border border-border rounded-md shadow-xl z-[1100] py-1">
+                      {(Object.keys(MODE_META) as Mode[]).map((m) => {
+                        const meta = MODE_META[m];
+                        const Icon = meta.icon;
+                        const active = m === mode;
+                        return (
+                          <Link
+                            key={m}
+                            to={meta.path}
+                            onClick={() => setModeDropdownOpen(false)}
+                            className={`flex items-center gap-2 px-3 py-2 text-xs font-medium transition-colors hover:bg-accent ${active ? "text-foreground bg-accent/40" : "text-muted-foreground hover:text-foreground"
+                              }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" style={{ color: meta.color }} />
+                            {meta.label}
+                          </Link>
+                        );
+                      })}
+                    </div>
                   </>
                 )}
               </div>
-            );
-          })()}
-        </header>
-      )}
-      
-
-      {/* Alert banner */}
-      {severeAlert && (
-        <div className="flex items-center gap-2 px-4 py-2 bg-severe/20 border-b border-severe/40 text-sm">
-          <AlertTriangle className="h-4 w-4 text-severe shrink-0" />
-          <span className="font-medium text-severe">IMD Alert:</span>
-          <span className="truncate text-foreground/90">{severeAlert.title}</span>
-        </div>
-      )}
-
-      {/* Main */}
-      <main className="flex-1 flex relative min-h-0">
-        {/* Left sidebar */}
-        <aside
-          className={`${leftOpen ? "w-[320px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(340px,92vw)] max-[1099px]:shadow-2xl" : "hidden"} shrink-0 border-r border-border bg-panel/95 backdrop-blur-md p-4 overflow-y-auto panel-scroll relative`}
-        >
-          <button
-            onClick={() => setLeftOpen(false)}
-            title="Collapse panel"
-            className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-secondary text-muted-foreground hover:text-foreground transition z-10"
-          >
-            <PanelLeftClose className="h-4 w-4" />
-          </button>
-          <div className="mb-4">
-            <div className="flex items-center gap-2 mb-1">
-              <ModeIcon className="h-4 w-4" style={{ color: MODE_META[mode].color }} />
-              <h2 className="text-xs uppercase tracking-widest text-muted-foreground">{MODE_META[mode].label} mode</h2>
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight">{placeName}</h1>
-            <div className="text-xs font-num text-muted-foreground mt-0.5">
-              {selected ? `${toDMS(selected.lat, true)}, ${toDMS(selected.lon, false)}` : "—"}
-            </div>
-            {!isOnline && selected && (offlinePointSource ? (
-              <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] leading-relaxed text-amber-200">
-                Cache sample: {offlinePointSource.name} ({offlinePointSource.distanceNm.toFixed(1)} NM away; {offlinePointSource.ageMin} min old). Coordinates: {offlinePointSource.lat.toFixed(3)}, {offlinePointSource.lon.toFixed(3)}. These values are from the sample location, not this selected point.
-              </div>
-            ) : (
-              <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] text-amber-200">
-                NO CACHE SAMPLE WITHIN 15 NM · selected-point weather is unavailable.
-              </div>
-            ))}
-          </div>
 
-          {mode === "ground" && current && (
-            <div className="space-y-4">
-              <DataBadge source={isOnline ? "Open-Meteo" : "Offline cache"} kind={isOnline ? "MODEL" : "CACHED"} ageMin={isOnline ? undefined : offlineCacheAgeMin} />
-              <div className="rounded-lg bg-card p-4 border border-border">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-5xl font-num font-semibold">{current.temperature == null ? "NO DATA" : Math.round(current.temperature)}</span>
-                  {current.temperature != null && <span className="text-xl text-muted-foreground">°C</span>}
-                </div>
-                <div className="text-sm text-muted-foreground mt-1">
-                  Feels like <span className="font-num">{current.apparentTemperature == null ? "NO DATA" : `${Math.round(current.apparentTemperature)}°`}</span> ·{" "}
-                  {current.weatherCode == null ? "NO DATA" : WEATHER_LABELS[current.weatherCode] ?? "NO DATA"}
-                </div>
-              </div>
+            {/* Hazard Alert Chip (S1 / MAPUX-01 Fix) */}
+            {mode === "aviation" && sigmetFeed && (
+              sigmetFeed.status === "error" ? (
+                <button
+                  onClick={() => setAlertsOpen(true)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-semibold hover:bg-amber-500/30 transition shrink-0 ml-1"
+                  title="SIGMET Feed Alert — tap for details"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+                  <span className="hidden xs:inline">Feed Alert</span>
+                </button>
+              ) : sigmetFeed.items.length > 0 ? (
+                <button
+                  onClick={() => setAlertsOpen(true)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-semibold hover:bg-rose-500/30 transition shrink-0 ml-1 animate-pulse"
+                  title={`${sigmetFeed.items.length} Active India FIR SIGMETs (Tap to view)`}
+                >
+                  <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
+                  <span>{sigmetFeed.items.length} <span className="hidden xs:inline">SIGMET{sigmetFeed.items.length === 1 ? "" : "s"}</span></span>
+                </button>
+              ) : null
+            )}
 
-              <div className="grid grid-cols-2 gap-2">
-                <Stat
-                  label="Wind"
-                  value={current.windSpeed == null ? "NO DATA" : `${current.windSpeed.toFixed(1)} m/s`}
-                  sub={current.windDirection == null ? undefined : `${Math.round(current.windDirection)}°`}
-                />
-                <Stat label="Humidity" value={current.humidity == null ? "NO DATA" : `${Math.round(current.humidity)}%`} />
-                <Stat label="Pressure" value={current.pressure == null ? "NO DATA" : `${Math.round(current.pressure)}`} sub={current.pressure == null ? undefined : "hPa"} />
-                <Stat label="Clouds" value={current.cloudCover == null ? "NO DATA" : `${Math.round(current.cloudCover)}%`} />
-                <Stat label="Visibility" value={current.visibility == null ? "NO DATA" : `${(current.visibility / 1000).toFixed(1)}`} sub={current.visibility == null ? undefined : "km"} />
-                <Stat label="UV" value={current.uvIndex == null ? "NO DATA" : current.uvIndex.toFixed(1)} />
-              </div>
-
-              {aqi && (
-                <div className="rounded-lg bg-card p-3 border border-border">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs uppercase tracking-wider text-muted-foreground">Air Quality</span>
-                    <DataBadge source={isOnline ? "Air-quality feed" : "Offline cache"} kind={isOnline ? "MODEL" : "CACHED"} ageMin={isOnline ? undefined : offlineCacheAgeMin} />
-                    <span className="text-lg font-num font-semibold">{aqi.aqi == null ? "NO DATA" : aqi.aqi}</span>
-                  </div>
-                  <div className="text-xs text-muted-foreground font-num">
-                    PM2.5 {aqi.pm25 == null ? "NO DATA" : aqi.pm25.toFixed(1)} · PM10 {aqi.pm10 == null ? "NO DATA" : aqi.pm10.toFixed(1)} · NO₂ {aqi.no2 == null ? "NO DATA" : aqi.no2.toFixed(1)}
-                  </div>
+            {/* Search */}
+            <div className="relative flex-1 max-w-[140px] xs:max-w-[180px] sm:max-w-md sm:ml-auto ml-1">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <input
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  handleSearch(e.target.value);
+                }}
+                placeholder={
+                  mode === "aviation"
+                    ? "Search airport/city..."
+                    : mode === "marine"
+                      ? "Search port/city..."
+                      : "Search city..."
+                }
+                className="w-full pl-8 pr-8 h-9 rounded-md bg-input border border-border text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+              {searching && (
+                <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />
+              )}
+              {results.length > 0 && (
+                <div className="absolute top-full mt-1 left-0 right-0 bg-popover border border-border rounded-md shadow-xl max-h-80 overflow-auto panel-scroll z-50">
+                  {results.map((r, i) => (
+                    <button
+                      key={i}
+                      onClick={() => {
+                        setSelected({ lat: r.lat, lon: r.lon });
+                        setResults([]);
+                        setQuery(r.name);
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-accent text-sm border-b border-border/50 last:border-0"
+                    >
+                      <div className="font-medium">{r.name}</div>
+                      <div className="text-xs text-muted-foreground truncate">{r.displayName}</div>
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
-          )}
 
-          {mode === "aviation" &&
-            (winds || ceiling) &&
-            (() => {
-              const nearAirport = selected
-                ? AVIATION_STATIONS.map((a) => ({
-                    a,
-                    distanceNm: haversineNm(a, selected),
-                  })).sort((x, y) => x.distanceNm - y.distanceNm)[0]
-                : null;
-              const matched = airports.find((x: any) => nearAirport && x.icao === nearAirport.a.icao);
-              const showAirport = nearAirport && nearAirport.distanceNm <= 15;
-              const freshCategory = matched?.category && matched.ageMin != null && matched.ageMin <= 90
-                ? matched.category
-                : null;
-              const categoryColors: Record<string, string> = { VFR: "#22c55e", MVFR: "#3b82f6", IFR: "#ef4444", LIFR: "#a855f7" };
+            <button
+              onClick={handleGPS}
+              disabled={locating}
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition disabled:opacity-50 shrink-0"
+              title="My Location"
+            >
+              {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">My Location</span>
+            </button>
+
+            <button
+              onClick={() => {
+                closeAllSecondaryPanels();
+                setMarkedItemsOpen(true);
+              }}
+              className="flex items-center justify-center gap-1.5 px-2 sm:px-2.5 h-9 rounded-md bg-secondary text-foreground hover:bg-accent border border-border/50 text-xs font-semibold transition shrink-0"
+              title="Marked Items (Routes, Waypoints, Areas, Tracks)"
+            >
+              <BookmarkCheck className="h-4 w-4 text-aviation" />
+              <span className="hidden md:inline">Marked</span>
+              <span className="text-[10px] font-mono px-1 rounded bg-aviation/15 text-aviation font-bold">
+                {fp.waypoints.length + customMarkers.length + drawings.length}
+              </span>
+            </button>
+
+            <Link
+              to="/settings"
+              title="API key settings"
+              className="flex items-center justify-center h-9 w-9 rounded-md bg-secondary text-muted-foreground hover:text-foreground transition shrink-0"
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
+
+            {(() => {
+              const showForecast = mode === "ground" && forecast && !rightOpen;
+              const showAviationMenu = mode === "aviation";
+              const showHud = mode === "aviation" && !!flightMode && !hudOpen;
+              if (!showForecast && !showAviationMenu && !showHud) return null;
+
               return (
-                <div className="space-y-4">
-                  {showAirport && nearAirport && (
-                    <div className="rounded-lg bg-card p-3 border border-border">
-                      <div className="flex items-center justify-between mb-1">
-                        <div>
-                          <div className="text-sm font-semibold">
-                            {nearAirport.a.icao} · {nearAirport.a.name}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground">{nearAirport.a.city}</div>
-                          <div className="text-[10px] text-muted-foreground">{nearAirport.distanceNm.toFixed(1)} NM from selected point</div>
-                        </div>
-                        {matched && (
-                          <span
-                            className="text-[10px] font-bold px-2 py-0.5 rounded"
-                            style={{
-                              background: freshCategory ? `${categoryColors[freshCategory] ?? "#64748b"}30` : "#64748b30",
-                              color: freshCategory ? categoryColors[freshCategory] ?? "#64748b" : "#94a3b8",
-                            }}
-                          >
-                            {freshCategory ?? "NO OBS"}
-                          </span>
-                        )}
+                <div className="relative shrink-0 z-[1100]">
+                  <button
+                    onClick={() => setTopMenuOpen((v) => !v)}
+                    title="Actions"
+                    className="h-9 w-9 flex items-center justify-center rounded-md bg-secondary text-foreground hover:bg-accent transition border border-border/50"
+                  >
+                    {topMenuOpen ? <X className="h-4 w-4" /> : <MoreVertical className="h-4 w-4" />}
+                  </button>
+                  {topMenuOpen && (
+                    <>
+                      <div className="fixed inset-0 z-[1050]" onClick={() => setTopMenuOpen(false)} />
+                      <div className="absolute right-0 mt-1.5 w-52 flex flex-col gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-xl p-1.5 max-h-[calc(100dvh-120px)] overflow-y-auto panel-scroll z-[1100]">
+                        {renderMenuOptions()}
                       </div>
-                      <div className="grid grid-cols-2 gap-1 text-[11px] font-num mt-2">
-                        <div>
-                          Elev: <b>{nearAirport.a.elevation ?? "—"}</b> ft
-                        </div>
-                        <div>
-                          Rwy: <b>{nearAirport.a.runways?.join(", ") ?? "—"}</b>
-                        </div>
-                        <div className="col-span-2">
-                          Terminals: <b>{nearAirport.a.terminals?.join(", ") ?? "—"}</b>
-                        </div>
-                        {matched && (
-                          <div>
-                            Wind: <b>{matched.windSpeed == null ? "NO DATA" : Math.round(matched.windSpeed)}</b>{matched.windSpeed != null && "kt"} @ {matched.windDirection == null ? "NO DATA" : `${Math.round(matched.windDirection)}°`}
-                          </div>
-                        )}
-                        {matched && (
-                          <div>
-                            Vis: <b>{matched.visibility == null ? "NO DATA" : (matched.visibility * 1.60934).toFixed(1)}</b>{matched.visibility != null && " km"}
-                          </div>
-                        )}
-                        {matched?.raw && <DataBadge source="NOAA AWC" kind="OBSERVED" ageMin={matched.ageMin} />}
-                      </div>
-                    </div>
-                  )}
-
-                  {winds && (
-                    <div className="rounded-lg bg-card p-4 border border-border">
-                      <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">
-                        Winds Aloft (by altitude)
-                      </div>
-                      <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 gap-y-1 text-[11px] font-num">
-                        <div className="text-muted-foreground">ALT</div>
-                        <div className="text-muted-foreground">DIR</div>
-                        <div className="text-muted-foreground text-right">SPD</div>
-                        <div className="text-muted-foreground text-right">TEMP</div>
-                        {(winds.altitudes ?? []).map((a: any) => (
-                          <Fragment key={a.altitudeFt}>
-                            <div className="font-semibold">{a.altitudeFt.toLocaleString()}ft</div>
-                            <div className="flex items-center gap-1">
-                              {a.direction != null && <span className="inline-block" style={{ transform: `rotate(${a.direction}deg)` }}>↑</span>}
-                              <span>{a.direction == null ? "NO DATA" : `${Math.round(a.direction)}°`}</span>
-                            </div>
-                            <div className="text-right">{a.speed == null ? "NO DATA" : `${Math.round(a.speed)}kt`}</div>
-                            <div className="text-right">{a.temperature == null ? "NO DATA" : `${Math.round(a.temperature)}°C`}</div>
-                          </Fragment>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {ceiling && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <DataBadge source="Open-Meteo" kind="MODEL" />
-                      <Stat label="Visibility" value={ceiling.visibility == null ? "NO DATA" : `${(ceiling.visibility / 1000).toFixed(1)}`} sub={ceiling.visibility == null ? undefined : "km"} />
-                      <Stat label="Freezing Lvl" value={ceiling.freezingLevel == null ? "NO DATA" : `${Math.round(ceiling.freezingLevel * 3.28084)}`} sub={ceiling.freezingLevel == null ? undefined : "ft"} />
-                      <Stat label="Clouds Low" value={ceiling.cloudLow == null ? "NO DATA" : `${Math.round(ceiling.cloudLow)}%`} />
-                      <Stat label="Dew Point" value={ceiling.dewPoint == null ? "NO DATA" : `${Math.round(ceiling.dewPoint)}°C`} />
-                    </div>
-                  )}
-
-                  {avForecast && avForecast.length > 0 && (
-                    <div className="rounded-lg bg-card p-3 border border-border">
-                      <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Next 12 Hours · °C · kt · km visibility <DataBadge source="Open-Meteo" kind="MODEL" /></div>
-                      <div className="space-y-1 max-h-64 overflow-y-auto panel-scroll">
-                        {avForecast.map((f, i) => (
-                          <div
-                            key={i}
-                            className="flex items-center justify-between text-[11px] font-num border-b border-border/30 last:border-0 py-1"
-                          >
-                            <span className="w-10 text-muted-foreground">
-                              {new Date(f.time).toLocaleTimeString("en-IN", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                hour12: false,
-                              })}
-                            </span>
-                            <span className="w-12">{f.temperature == null ? "NO DATA" : `${Math.round(f.temperature)}°C`}</span>
-                            <span className="w-20">
-                              {f.windSpeed == null || f.windDirection == null ? "NO DATA" : `${Math.round(f.windSpeed)}kt ${Math.round(f.windDirection)}°`}
-                            </span>
-                            <span className="w-14">{f.visibility == null ? "NO DATA" : `${(f.visibility / 1000).toFixed(1)} km`}</span>
-                            <span
-                              className="w-10 text-right"
-                              style={{ color: f.cloudLow == null ? "#94a3b8" : f.cloudLow > 60 ? "#ef4444" : f.cloudLow > 30 ? "#eab308" : "#22c55e" }}
-                            >
-                              {f.cloudCover == null ? "NO DATA" : `${Math.round(f.cloudCover)}%`}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                    </>
                   )}
                 </div>
               );
             })()}
-
-          {mode === "marine" && waves && (
-            <div className="space-y-4">
-              <DataBadge source="Open-Meteo Marine" kind="MODEL" />
-              <div className="rounded-lg bg-card p-4 border border-border">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-4xl font-num font-semibold">{waves.waveHeight == null ? "NO DATA" : waves.waveHeight.toFixed(1)}</span>
-                  {waves.waveHeight != null && <span className="text-lg text-muted-foreground">m</span>}
-                </div>
-                <div className="text-xs text-muted-foreground mt-1">
-                  Wave dir {waves.waveDirection == null ? "NO DATA" : `${Math.round(waves.waveDirection)}°`} · Period {waves.wavePeriod == null ? "NO DATA" : `${waves.wavePeriod.toFixed(1)}s`}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Stat
-                  label="Swell"
-                  value={waves.swellHeight == null ? "NO DATA" : `${waves.swellHeight.toFixed(1)} m`}
-                  sub={waves.swellDirection == null ? "NO DATA" : `${Math.round(waves.swellDirection)}°`}
-                />
-                <Stat label="Wind wave" value={waves.windWaveHeight == null ? "NO DATA" : `${waves.windWaveHeight.toFixed(1)} m`} />
-                <Stat label="Sea temp" value={waves.sst == null ? "NO DATA" : `${waves.sst.toFixed(1)}°C`} />
-                <Stat label="Swell period" value={waves.swellPeriod == null ? "NO DATA" : `${waves.swellPeriod.toFixed(1)}s`} />
-              </div>
-            </div>
-          )}
-
-          {mode === "ground" && alerts.length > 0 && (
-            <div className="mt-4">
-              <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">
-                IMD Alerts ({alerts.length})
-              </div>
-              <div className="space-y-1.5 max-h-48 overflow-y-auto panel-scroll">
-                {alerts.slice(0, 5).map((a, i) => (
-                  <div key={i} className="text-xs p-2 rounded bg-card border border-border">
-                    <div className="font-medium truncate">{a.title}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {isOnline && mode === "ground" && alertsUnavailable && (
-            <div className="mt-3 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-muted-foreground">
-              IMD alerts could not be loaded. Check current official advisories.
-            </div>
-          )}
-          {isOnline && mode === "marine" && cyclonesUnavailable && (
-            <div className="mt-3 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-muted-foreground">
-              Cyclone advisories could not be loaded. Check current official advisories.
-            </div>
-          )}
-          {!isOnline && (mode === "ground" || mode === "marine") && (
-            <div className="mt-3 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-muted-foreground">
-              {mode === "ground" ? "IMD alerts are unavailable offline." : "Cyclone advisories are unavailable offline."} Check current official advisories.
-            </div>
-          )}
-        </aside>
-        {!leftOpen && (
-          <button
-            onClick={() => setLeftOpen(true)}
-            title="Open panel"
-            className={`absolute top-3 ${headerOpen ? "left-3" : "left-14"} z-[500] h-9 w-9 flex items-center justify-center rounded-md bg-panel backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition`}
-          >
-            <PanelLeftOpen className="h-4 w-4" />
-          </button>
+          </header>
         )}
 
-        {/* Map */}
-        <div
-          className="flex-1 relative"
-          ref={mapContainerRef}
-          onClick={(e) => {
-            const target = e.target as HTMLElement;
-            if (target.closest(".leaflet-container")) return;
-            if (!target.closest("[data-map-popup]")) setMapClickPopup(null);
-          }}
-        >
-          {isMounted ? (
-            <Suspense
-              fallback={
-                <div className="h-full w-full flex items-center justify-center text-muted-foreground">Loading map…</div>
-              }
+
+        {/* Alert banner */}
+        {severeAlert && (
+          <div className="flex items-center gap-2 px-4 py-2 bg-severe/20 border-b border-severe/40 text-sm">
+            <AlertTriangle className="h-4 w-4 text-severe shrink-0" />
+            <span className="font-medium text-severe">IMD Alert:</span>
+            <span className="truncate text-foreground/90">{severeAlert.title}</span>
+          </div>
+        )}
+
+        {/* Main */}
+        <main className="flex-1 flex relative min-h-0">
+          {/* Left sidebar */}
+          <aside
+            className={`${leftOpen ? "w-[320px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:left-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(340px,92vw)] max-[1099px]:shadow-2xl" : "hidden"} shrink-0 border-r border-border bg-panel/95 backdrop-blur-md p-4 overflow-y-auto panel-scroll relative`}
+          >
+            <button
+              onClick={() => setLeftOpen(false)}
+              title="Collapse panel"
+              className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-secondary text-muted-foreground hover:text-foreground transition z-10"
             >
-              <MapShell
-                mode={mode}
-                userLocation={userLoc}
-                selected={selected}
-                onSelect={(p) => {
-                  setRouteMenu(null);
-                  setSelected(p);
-                }}
-                onLongPress={(p, pixelEvent) => {
-                  setRouteMenu(null);
-                  if (inFlightDirectToPick && livePos) {
-                    activateDirectToRoute(p);
-                    return;
-                  }
-                  if (inFlightMarkPick) {
-                    setPendingMarkerCoords({ lat: p.lat, lon: p.lon, addToRoute: true });
-                    setFpOpen(true);
-                    setInFlightMarkPick(false);
-                    return;
-                  }
-                  if (fpPickMode) {
-                    setPendingMarkerCoords({ lat: p.lat, lon: p.lon, addToRoute: true });
-                    setFpOpen(true);
-                    setFpPickMode(false);
-                  } else {
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+            <div className="mb-4">
+              <div className="flex items-center gap-2 mb-1">
+                <ModeIcon className="h-4 w-4" style={{ color: MODE_META[mode].color }} />
+                <h2 className="text-xs uppercase tracking-widest text-muted-foreground">{MODE_META[mode].label} mode</h2>
+              </div>
+              <h1 className="text-2xl font-semibold tracking-tight">{placeName}</h1>
+              <div className="text-xs font-num text-muted-foreground mt-0.5">
+                {selected ? `${toDMS(selected.lat, true)}, ${toDMS(selected.lon, false)}` : "—"}
+              </div>
+              {!isOnline && selected && (offlinePointSource ? (
+                <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] leading-relaxed text-amber-200">
+                  Cache sample: {offlinePointSource.name} ({offlinePointSource.distanceNm.toFixed(1)} NM away; {offlinePointSource.ageMin} min old). Coordinates: {offlinePointSource.lat.toFixed(3)}, {offlinePointSource.lon.toFixed(3)}. These values are from the sample location, not this selected point.
+                </div>
+              ) : (
+                <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] text-amber-200">
+                  NO CACHE SAMPLE WITHIN 15 NM · selected-point weather is unavailable.
+                </div>
+              ))}
+            </div>
+
+            {mode === "ground" && current && (
+              <div className="space-y-4">
+                <DataBadge source={isOnline ? "Open-Meteo" : "Offline cache"} kind={isOnline ? "MODEL" : "CACHED"} ageMin={isOnline ? undefined : offlineCacheAgeMin} />
+                <div className="rounded-lg bg-card p-4 border border-border">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-5xl font-num font-semibold">{current.temperature == null ? "NO DATA" : Math.round(current.temperature)}</span>
+                    {current.temperature != null && <span className="text-xl text-muted-foreground">°C</span>}
+                  </div>
+                  <div className="text-sm text-muted-foreground mt-1">
+                    Feels like <span className="font-num">{current.apparentTemperature == null ? "NO DATA" : `${Math.round(current.apparentTemperature)}°`}</span> ·{" "}
+                    {current.weatherCode == null ? "NO DATA" : WEATHER_LABELS[current.weatherCode] ?? "NO DATA"}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Stat
+                    label="Wind"
+                    value={current.windSpeed == null ? "NO DATA" : `${current.windSpeed.toFixed(1)} m/s`}
+                    sub={current.windDirection == null ? undefined : `${Math.round(current.windDirection)}°`}
+                  />
+                  <Stat label="Humidity" value={current.humidity == null ? "NO DATA" : `${Math.round(current.humidity)}%`} />
+                  <Stat label="Pressure" value={current.pressure == null ? "NO DATA" : `${Math.round(current.pressure)}`} sub={current.pressure == null ? undefined : "hPa"} />
+                  <Stat label="Clouds" value={current.cloudCover == null ? "NO DATA" : `${Math.round(current.cloudCover)}%`} />
+                  <Stat label="Visibility" value={current.visibility == null ? "NO DATA" : `${(current.visibility / 1000).toFixed(1)}`} sub={current.visibility == null ? undefined : "km"} />
+                  <Stat label="UV" value={current.uvIndex == null ? "NO DATA" : current.uvIndex.toFixed(1)} />
+                </div>
+
+                {aqi && (
+                  <div className="rounded-lg bg-card p-3 border border-border">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs uppercase tracking-wider text-muted-foreground">Air Quality</span>
+                      <DataBadge source={isOnline ? "Air-quality feed" : "Offline cache"} kind={isOnline ? "MODEL" : "CACHED"} ageMin={isOnline ? undefined : offlineCacheAgeMin} />
+                      <span className="text-lg font-num font-semibold">{aqi.aqi == null ? "NO DATA" : aqi.aqi}</span>
+                    </div>
+                    <div className="text-xs text-muted-foreground font-num">
+                      PM2.5 {aqi.pm25 == null ? "NO DATA" : aqi.pm25.toFixed(1)} · PM10 {aqi.pm10 == null ? "NO DATA" : aqi.pm10.toFixed(1)} · NO₂ {aqi.no2 == null ? "NO DATA" : aqi.no2.toFixed(1)}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {mode === "aviation" &&
+              (winds || ceiling) &&
+              (() => {
+                const nearAirport = selected
+                  ? AVIATION_STATIONS.map((a) => ({
+                    a,
+                    distanceNm: haversineNm(a, selected),
+                  })).sort((x, y) => x.distanceNm - y.distanceNm)[0]
+                  : null;
+                const matched = airports.find((x: any) => nearAirport && x.icao === nearAirport.a.icao);
+                const showAirport = nearAirport && nearAirport.distanceNm <= 15;
+                const freshCategory = matched?.category && matched.ageMin != null && matched.ageMin <= 90
+                  ? matched.category
+                  : null;
+                const categoryColors: Record<string, string> = { VFR: "#22c55e", MVFR: "#3b82f6", IFR: "#ef4444", LIFR: "#a855f7" };
+                return (
+                  <div className="space-y-4">
+                    {showAirport && nearAirport && (
+                      <div className="rounded-lg bg-card p-3 border border-border">
+                        <div className="flex items-center justify-between mb-1">
+                          <div>
+                            <div className="text-sm font-semibold">
+                              {nearAirport.a.icao} · {nearAirport.a.name}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">{nearAirport.a.city}</div>
+                            <div className="text-[10px] text-muted-foreground">{nearAirport.distanceNm.toFixed(1)} NM from selected point</div>
+                          </div>
+                          {matched && (
+                            <span
+                              className="text-[10px] font-bold px-2 py-0.5 rounded"
+                              style={{
+                                background: freshCategory ? `${categoryColors[freshCategory] ?? "#64748b"}30` : "#64748b30",
+                                color: freshCategory ? categoryColors[freshCategory] ?? "#64748b" : "#94a3b8",
+                              }}
+                            >
+                              {freshCategory ?? "NO OBS"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1 text-[11px] font-num mt-2">
+                          <div>
+                            Elev: <b>{nearAirport.a.elevation ?? "—"}</b> ft
+                          </div>
+                          <div>
+                            Rwy: <b>{nearAirport.a.runways?.join(", ") ?? "—"}</b>
+                          </div>
+                          <div className="col-span-2">
+                            Terminals: <b>{nearAirport.a.terminals?.join(", ") ?? "—"}</b>
+                          </div>
+                          {matched && (
+                            <div>
+                              Wind: <b>{matched.windSpeed == null ? "NO DATA" : Math.round(matched.windSpeed)}</b>{matched.windSpeed != null && "kt"} @ {matched.windDirection == null ? "NO DATA" : `${Math.round(matched.windDirection)}°`}
+                            </div>
+                          )}
+                          {matched && (
+                            <div>
+                              Vis: <b>{matched.visibility == null ? "NO DATA" : (matched.visibility * 1.60934).toFixed(1)}</b>{matched.visibility != null && " km"}
+                            </div>
+                          )}
+                          {matched?.raw && <DataBadge source="NOAA AWC" kind="OBSERVED" ageMin={matched.ageMin} />}
+                        </div>
+                      </div>
+                    )}
+
+                    {winds && (
+                      <div className="rounded-lg bg-card p-4 border border-border">
+                        <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">
+                          Winds Aloft (by altitude)
+                        </div>
+                        <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 gap-y-1 text-[11px] font-num">
+                          <div className="text-muted-foreground">ALT</div>
+                          <div className="text-muted-foreground">DIR</div>
+                          <div className="text-muted-foreground text-right">SPD</div>
+                          <div className="text-muted-foreground text-right">TEMP</div>
+                          {(winds.altitudes ?? []).map((a: any) => (
+                            <Fragment key={a.altitudeFt}>
+                              <div className="font-semibold">{a.altitudeFt.toLocaleString()}ft</div>
+                              <div className="flex items-center gap-1">
+                                {a.direction != null && <span className="inline-block" style={{ transform: `rotate(${a.direction}deg)` }}>↑</span>}
+                                <span>{a.direction == null ? "NO DATA" : `${Math.round(a.direction)}°`}</span>
+                              </div>
+                              <div className="text-right">{a.speed == null ? "NO DATA" : `${Math.round(a.speed)}kt`}</div>
+                              <div className="text-right">{a.temperature == null ? "NO DATA" : `${Math.round(a.temperature)}°C`}</div>
+                            </Fragment>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {ceiling && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <DataBadge source="Open-Meteo" kind="MODEL" />
+                        <Stat label="Visibility" value={ceiling.visibility == null ? "NO DATA" : `${(ceiling.visibility / 1000).toFixed(1)}`} sub={ceiling.visibility == null ? undefined : "km"} />
+                        <Stat label="Freezing Lvl" value={ceiling.freezingLevel == null ? "NO DATA" : `${Math.round(ceiling.freezingLevel * 3.28084)}`} sub={ceiling.freezingLevel == null ? undefined : "ft"} />
+                        <Stat label="Clouds Low" value={ceiling.cloudLow == null ? "NO DATA" : `${Math.round(ceiling.cloudLow)}%`} />
+                        <Stat label="Dew Point" value={ceiling.dewPoint == null ? "NO DATA" : `${Math.round(ceiling.dewPoint)}°C`} />
+                      </div>
+                    )}
+
+                    {avForecast && avForecast.length > 0 && (
+                      <div className="rounded-lg bg-card p-3 border border-border">
+                        <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Next 12 Hours · °C · kt · km visibility <DataBadge source="Open-Meteo" kind="MODEL" /></div>
+                        <div className="space-y-1 max-h-64 overflow-y-auto panel-scroll">
+                          {avForecast.map((f, i) => (
+                            <div
+                              key={i}
+                              className="flex items-center justify-between text-[11px] font-num border-b border-border/30 last:border-0 py-1"
+                            >
+                              <span className="w-10 text-muted-foreground">
+                                {new Date(f.time).toLocaleTimeString("en-IN", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  hour12: false,
+                                })}
+                              </span>
+                              <span className="w-12">{f.temperature == null ? "NO DATA" : `${Math.round(f.temperature)}°C`}</span>
+                              <span className="w-20">
+                                {f.windSpeed == null || f.windDirection == null ? "NO DATA" : `${Math.round(f.windSpeed)}kt ${Math.round(f.windDirection)}°`}
+                              </span>
+                              <span className="w-14">{f.visibility == null ? "NO DATA" : `${(f.visibility / 1000).toFixed(1)} km`}</span>
+                              <span
+                                className="w-10 text-right"
+                                style={{ color: f.cloudLow == null ? "#94a3b8" : f.cloudLow > 60 ? "#ef4444" : f.cloudLow > 30 ? "#eab308" : "#22c55e" }}
+                              >
+                                {f.cloudCover == null ? "NO DATA" : `${Math.round(f.cloudCover)}%`}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+            {mode === "marine" && waves && (
+              <div className="space-y-4">
+                <DataBadge source="Open-Meteo Marine" kind="MODEL" />
+                <div className="rounded-lg bg-card p-4 border border-border">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-4xl font-num font-semibold">{waves.waveHeight == null ? "NO DATA" : waves.waveHeight.toFixed(1)}</span>
+                    {waves.waveHeight != null && <span className="text-lg text-muted-foreground">m</span>}
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-1">
+                    Wave dir {waves.waveDirection == null ? "NO DATA" : `${Math.round(waves.waveDirection)}°`} · Period {waves.wavePeriod == null ? "NO DATA" : `${waves.wavePeriod.toFixed(1)}s`}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Stat
+                    label="Swell"
+                    value={waves.swellHeight == null ? "NO DATA" : `${waves.swellHeight.toFixed(1)} m`}
+                    sub={waves.swellDirection == null ? "NO DATA" : `${Math.round(waves.swellDirection)}°`}
+                  />
+                  <Stat label="Wind wave" value={waves.windWaveHeight == null ? "NO DATA" : `${waves.windWaveHeight.toFixed(1)} m`} />
+                  <Stat label="Sea temp" value={waves.sst == null ? "NO DATA" : `${waves.sst.toFixed(1)}°C`} />
+                  <Stat label="Swell period" value={waves.swellPeriod == null ? "NO DATA" : `${waves.swellPeriod.toFixed(1)}s`} />
+                </div>
+              </div>
+            )}
+
+            {mode === "ground" && alerts.length > 0 && (
+              <div className="mt-4">
+                <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">
+                  IMD Alerts ({alerts.length})
+                </div>
+                <div className="space-y-1.5 max-h-48 overflow-y-auto panel-scroll">
+                  {alerts.slice(0, 5).map((a, i) => (
+                    <div key={i} className="text-xs p-2 rounded bg-card border border-border">
+                      <div className="font-medium truncate">{a.title}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {isOnline && mode === "ground" && alertsUnavailable && (
+              <div className="mt-3 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-muted-foreground">
+                IMD alerts could not be loaded. Check current official advisories.
+              </div>
+            )}
+            {isOnline && mode === "marine" && cyclonesUnavailable && (
+              <div className="mt-3 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-muted-foreground">
+                Cyclone advisories could not be loaded. Check current official advisories.
+              </div>
+            )}
+            {!isOnline && (mode === "ground" || mode === "marine") && (
+              <div className="mt-3 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-muted-foreground">
+                {mode === "ground" ? "IMD alerts are unavailable offline." : "Cyclone advisories are unavailable offline."} Check current official advisories.
+              </div>
+            )}
+          </aside>
+          {!leftOpen && (
+            <button
+              onClick={() => setLeftOpen(true)}
+              title="Open panel"
+              className={`absolute top-3 ${headerOpen ? "left-3" : "left-14"} z-[500] h-9 w-9 flex items-center justify-center rounded-md bg-panel backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition`}
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          )}
+
+          {/* Map */}
+          <div
+            className="flex-1 relative"
+            ref={mapContainerRef}
+            onClick={(e) => {
+              const target = e.target as HTMLElement;
+              if (target.closest(".leaflet-container")) return;
+              if (!target.closest("[data-map-popup]")) setMapClickPopup(null);
+            }}
+          >
+            {isMounted ? (
+              <Suspense
+                fallback={
+                  <div className="h-full w-full flex items-center justify-center text-muted-foreground">Loading map…</div>
+                }
+              >
+                <MapShell
+                  mode={mode}
+                  userLocation={userLoc}
+                  selected={selected}
+                  onSelect={(p) => {
+                    setRouteMenu(null);
                     setSelected(p);
-                    if (mode === "aviation") {
-                      const container = mapContainerRef.current;
-                      if (container && pixelEvent) {
-                        const rect = container.getBoundingClientRect();
-                        const px = pixelEvent.clientX - rect.left;
-                        const py = pixelEvent.clientY - rect.top;
-                        setMapClickPopup({ lat: p.lat, lon: p.lon, px, py });
-                      } else {
-                        setMapClickPopup({ lat: p.lat, lon: p.lon, px: 400, py: 300 });
+                  }}
+                  onLongPress={(p, pixelEvent) => {
+                    setRouteMenu(null);
+                    if (inFlightDirectToPick && livePos) {
+                      activateDirectToRoute(p);
+                      return;
+                    }
+                    if (inFlightMarkPick) {
+                      setPendingMarkerCoords({ lat: p.lat, lon: p.lon, addToRoute: true });
+                      setFpOpen(true);
+                      setInFlightMarkPick(false);
+                      return;
+                    }
+                    if (fpPickMode) {
+                      setPendingMarkerCoords({ lat: p.lat, lon: p.lon, addToRoute: true });
+                      setFpOpen(true);
+                      setFpPickMode(false);
+                    } else {
+                      setSelected(p);
+                      if (mode === "aviation") {
+                        const container = mapContainerRef.current;
+                        if (container && pixelEvent) {
+                          const rect = container.getBoundingClientRect();
+                          const px = pixelEvent.clientX - rect.left;
+                          const py = pixelEvent.clientY - rect.top;
+                          setMapClickPopup({ lat: p.lat, lon: p.lon, px, py });
+                        } else {
+                          setMapClickPopup({ lat: p.lat, lon: p.lon, px: 400, py: 300 });
+                        }
                       }
                     }
+                  }}
+                  onMapClick={() => {
+                    setRouteMenu(null);
+                    setTopMenuOpen(false);
+                    setModeDropdownOpen(false);
+                    setMapClickPopup(null);
+                    if (inFlightDirectToPick || inFlightMarkPick || fpPickMode) {
+                      return;
+                    }
+                    closeAllSecondaryPanels();
+                    if (!flightMode) {
+                      setSelected(null);
+                    }
+                  }}
+                  isPickingMode={!!(inFlightDirectToPick || inFlightMarkPick || fpPickMode)}
+                  cityData={cities}
+                  airportData={airports}
+                  portData={ports}
+                  mapStyleId={styleId}
+                  googleMapsApiKey={userKeys.googleMapsApiKey}
+                  maplibreStyleUrl={userKeys.maplibreStyleUrl}
+                  owmApiKey={userKeys.owmApiKey}
+                  activeOverlays={overlays}
+                  onRainViewerReady={setRvReady}
+                  routeWaypoints={mode === "aviation" ? fp.waypoints : undefined}
+                  onRouteClick={(i) => {
+                    const r = mapContainerRef.current?.getBoundingClientRect();
+                    setMapClickPopup(null);
+                    setRouteMenu({ kind: "leg", lat: i.lat, lon: i.lon, legIdx: i.legIdx, x: i.clientX - (r?.left ?? 0), y: i.clientY - (r?.top ?? 0) });
+                  }}
+                  onRouteWaypointClick={(i) => {
+                    const r = mapContainerRef.current?.getBoundingClientRect();
+                    setMapClickPopup(null);
+                    setRouteMenu({ kind: "wp", id: i.id, x: i.clientX - (r?.left ?? 0), y: i.clientY - (r?.top ?? 0) });
+                  }}
+                  customMarkers={customMarkers}
+                  livePosition={flightMode === "sim" ? simPos : flightMode === "actual" ? livePos : null}
+                  livePositionMode={flightMode ?? undefined}
+                  liveHeading={flightMode === "sim" ? simHdg : liveHdg}
+                  proximityTargets={
+                    flightMode
+                      ? proxAlerts.map((a) => ({ id: a.id, ident: a.ident, lat: a.lat, lon: a.lon, kind: a.kind }))
+                      : undefined
                   }
-                }}
-                onMapClick={() => {
-                  setRouteMenu(null);
-                  setTopMenuOpen(false);
-                  setModeDropdownOpen(false);
-                  setMapClickPopup(null);
-                  if (inFlightDirectToPick || inFlightMarkPick || fpPickMode) {
-                    return;
+                  onPoiClick={flightMode ? restoreProx : undefined}
+                  onSelectAirport={setActiveAirportBriefing}
+                  gibsSatellite={userKeys.gibsSatellite}
+                  gibsDate={userKeys.gibsDate}
+                  gibsBaseUrl={userKeys.gibsBaseUrl}
+                  satelliteOpacity={satelliteOpacity}
+                  activeTrack={activeTrack}
+                  historyTracks={
+                    overlays["history"]
+                      ? historyTracks.filter((t) => !hiddenTrackIds.has(t.id))
+                      : []
                   }
-                  closeAllSecondaryPanels();
-                  if (!flightMode) {
-                    setSelected(null);
-                  }
-                }}
-                isPickingMode={!!(inFlightDirectToPick || inFlightMarkPick || fpPickMode)}
-                cityData={cities}
-                airportData={airports}
-                portData={ports}
-                mapStyleId={styleId}
-                googleMapsApiKey={userKeys.googleMapsApiKey}
-                maplibreStyleUrl={userKeys.maplibreStyleUrl}
-                owmApiKey={userKeys.owmApiKey}
+                  drawings={drawings}
+                  drawingMode={drawingMode}
+                  activeColor={activeColor}
+                  activeWeight={activeWeight}
+                  activeFill={activeFill}
+                  circleRadiusNm={circleRadiusNm}
+                  activeDrawingPoints={activeDrawingPoints}
+                  setActiveDrawingPoints={setActiveDrawingPoints}
+                  editingShapeId={editingShapeId}
+                  onDrawingCompleted={(completedShape) => {
+                    if ((window as any).skyNav_onDrawingCompleted) {
+                      (window as any).skyNav_onDrawingCompleted(completedShape);
+                    }
+                  }}
+                  aviationPrefs={aviationPrefs}
+                  showObstructions={showObstructions}
+                  highestObstruction={highestObstruction}
+                  allObstacles={allObstacles}
+                  elevationProfile={elevationProfile}
+                />
+              </Suspense>
+            ) : (
+              <div className="h-full w-full flex items-center justify-center text-muted-foreground">Loading map…</div>
+            )}
+
+            <Suspense fallback={null}>
+              <WeatherLayerPanel
+                mode={mode}
+                activeStyleId={styleId}
+                onStyleChange={(s: MapStyle) => setStyleId(s.id)}
                 activeOverlays={overlays}
-                onRainViewerReady={setRvReady}
-                routeWaypoints={mode === "aviation" ? fp.waypoints : undefined}
-                onRouteClick={(i) => {
-                  const r = mapContainerRef.current?.getBoundingClientRect();
-                  setMapClickPopup(null);
-                  setRouteMenu({ kind: "leg", lat: i.lat, lon: i.lon, legIdx: i.legIdx, x: i.clientX - (r?.left ?? 0), y: i.clientY - (r?.top ?? 0) });
-                }}
-                onRouteWaypointClick={(i) => {
-                  const r = mapContainerRef.current?.getBoundingClientRect();
-                  setMapClickPopup(null);
-                  setRouteMenu({ kind: "wp", id: i.id, x: i.clientX - (r?.left ?? 0), y: i.clientY - (r?.top ?? 0) });
-                }}
-                customMarkers={customMarkers}
-                livePosition={flightMode === "sim" ? simPos : flightMode === "actual" ? livePos : null}
-                livePositionMode={flightMode ?? undefined}
-                liveHeading={flightMode === "sim" ? simHdg : liveHdg}
-                proximityTargets={
-                  flightMode
-                    ? proxAlerts.map((a) => ({ id: a.id, ident: a.ident, lat: a.lat, lon: a.lon, kind: a.kind }))
-                    : undefined
-                }
-                onPoiClick={flightMode ? restoreProx : undefined}
-                onSelectAirport={setActiveAirportBriefing}
+                onToggleOverlay={toggleOverlay}
+                onClearOverlays={clearOverlays}
+                maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
+                onSaveKeys={(maplibreStyleUrl) => saveApiKeys({ ...userKeys, maplibreStyleUrl })}
+                rvRadarReady={rvReady.radar}
+                rvSatReady={rvReady.satellite}
                 gibsSatellite={userKeys.gibsSatellite}
                 gibsDate={userKeys.gibsDate}
                 gibsBaseUrl={userKeys.gibsBaseUrl}
                 satelliteOpacity={satelliteOpacity}
-                activeTrack={activeTrack}
-                historyTracks={
-                  overlays["history"]
-                    ? historyTracks.filter((t) => !hiddenTrackIds.has(t.id))
-                    : []
-                }
-                drawings={drawings}
-                drawingMode={drawingMode}
-                activeColor={activeColor}
-                activeWeight={activeWeight}
-                activeFill={activeFill}
-                circleRadiusNm={circleRadiusNm}
-                activeDrawingPoints={activeDrawingPoints}
-                setActiveDrawingPoints={setActiveDrawingPoints}
-                editingShapeId={editingShapeId}
-                onDrawingCompleted={(completedShape) => {
-                  if ((window as any).skyNav_onDrawingCompleted) {
-                    (window as any).skyNav_onDrawingCompleted(completedShape);
-                  }
-                }}
-                aviationPrefs={aviationPrefs}
-                showObstructions={showObstructions}
-                highestObstruction={highestObstruction}
-                allObstacles={allObstacles}
-                elevationProfile={elevationProfile}
+                onUpdateSatelliteOpacity={setSatelliteOpacity}
+                bottomOffsetPx={layersBtnBottom}
+                leftOffsetPx={0}
+                onSizeChange={(s) => setLayersPanelHeight(s.height)}
+                collapsed={layersCollapsed}
+                onToggleCollapsed={() => setLayersCollapsed((v) => !v)}
               />
             </Suspense>
-          ) : (
-            <div className="h-full w-full flex items-center justify-center text-muted-foreground">Loading map…</div>
-          )}
 
-          <Suspense fallback={null}>
-            <WeatherLayerPanel
-              mode={mode}
-              activeStyleId={styleId}
-              onStyleChange={(s: MapStyle) => setStyleId(s.id)}
-              activeOverlays={overlays}
-              onToggleOverlay={toggleOverlay}
-              onClearOverlays={clearOverlays}
-              maplibreStyleUrl={userKeys.maplibreStyleUrl ?? ""}
-              onSaveKeys={(maplibreStyleUrl) => saveApiKeys({ ...userKeys, maplibreStyleUrl })}
-              rvRadarReady={rvReady.radar}
-              rvSatReady={rvReady.satellite}
-              gibsSatellite={userKeys.gibsSatellite}
-              gibsDate={userKeys.gibsDate}
-              gibsBaseUrl={userKeys.gibsBaseUrl}
-              satelliteOpacity={satelliteOpacity}
-              onUpdateSatelliteOpacity={setSatelliteOpacity}
-              bottomOffsetPx={layersBtnBottom}
-              leftOffsetPx={0}
-              onSizeChange={(s) => setLayersPanelHeight(s.height)}
-              collapsed={layersCollapsed}
-              onToggleCollapsed={() => setLayersCollapsed((v) => !v)}
-            />
-          </Suspense>
+            {/* Selected point info overlay — collapsible to icon */}
+            {selected &&
+              (() => {
+                const flying = mode === "aviation" && !!flightMode && !!livePos;
+                const activeWinds = flying ? liveWinds : winds;
+                const displayLat = flying ? livePos!.lat : selected.lat;
+                const displayLon = flying ? livePos!.lon : selected.lon;
+                const displayName = flying ? "Aircraft position" : `📍 ${placeName}`;
 
-          {/* Selected point info overlay — collapsible to icon */}
-          {selected &&
-            (() => {
-              const flying = mode === "aviation" && !!flightMode && !!livePos;
-              const activeWinds = flying ? liveWinds : winds;
-              const displayLat = flying ? livePos!.lat : selected.lat;
-              const displayLon = flying ? livePos!.lon : selected.lon;
-              const displayName = flying ? "Aircraft position" : `📍 ${placeName}`;
-
-              if (windsCollapsed) {
-                return (
-                  <div
-                    className="absolute z-[900] flex items-center rounded-xl bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold overflow-hidden"
-                    style={{ top: windsTop, left: windsLeft }}
-                  >
-                    <button
-                      onClick={() => setWindsCollapsed(false)}
-                      title={flying ? "Show winds at aircraft" : "Show point info"}
-                      className="flex items-center gap-1.5 px-3 h-9 text-muted-foreground hover:text-foreground transition"
+                if (windsCollapsed) {
+                  return (
+                    <div
+                      className="absolute z-[900] flex items-center rounded-xl bg-panel/95 border border-border backdrop-blur-md shadow-xl text-xs font-semibold overflow-hidden"
+                      style={{ top: windsTop, left: windsLeft }}
                     >
-                      <Wind className="h-4 w-4" />
-                      <span className="hidden sm:inline font-sans">{flying ? "Winds Aloft" : "Point Wx"}</span>
-                    </button>
-                    <button
-                      onClick={() => setSelected(null)}
-                      title="Close"
-                      className="px-2 h-9 text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition border-l border-border/40"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                );
-              }
-              return (
-                <DraggablePanel
-                  id="selected-point-info"
-                  defaultWidth={260}
-                  minWidth={240}
-                  maxWidth={360}
-                  minHeight={100}
-                  maxHeight={380}
-                  onSizeChange={(s) => { setWindsPanelWidth(s.width); setWindsPanelHeight(s.height); }}
-                  className="absolute z-[900] rounded-xl bg-panel/95 backdrop-blur-md border border-border shadow-2xl text-xs overflow-hidden"
-                  style={{ top: windsTop, left: windsLeft, maxHeight: "calc(100dvh - 140px)" }}
-                >
-                  <div className="p-3 flex-1 flex flex-col min-h-0 text-xs">
-                  <div className="flex items-center justify-between mb-1.5 gap-2">
-                    <span className="font-semibold truncate">
-                      {flying ? "✈ " : ""}
-                      {displayName}
-                    </span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className="text-[10px] font-num text-muted-foreground">
-                        {displayLat.toFixed(3)}, {displayLon.toFixed(3)}
-                      </span>
                       <button
-                        onClick={() => setWindsCollapsed(true)}
-                        title="Collapse"
-                        className="text-muted-foreground hover:text-foreground p-0.5 rounded hover:bg-secondary/60 transition"
+                        onClick={() => setWindsCollapsed(false)}
+                        title={flying ? "Show winds at aircraft" : "Show point info"}
+                        className="flex items-center gap-1.5 px-3 h-9 text-muted-foreground hover:text-foreground transition"
                       >
-                        <EyeOff className="h-3 w-3" />
+                        <Wind className="h-4 w-4" />
+                        <span className="hidden sm:inline font-sans">{flying ? "Winds Aloft" : "Point Wx"}</span>
                       </button>
                       <button
                         onClick={() => setSelected(null)}
-                        title="Close point info"
-                        className="text-muted-foreground hover:text-foreground p-0.5 rounded hover:bg-secondary/60 transition"
+                        title="Close"
+                        className="px-2 h-9 text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition border-l border-border/40"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                  </div>
-                  {mode === "ground" && current && (
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
-                      <DataBadge source={isOnline ? "Open-Meteo" : "Offline cache"} kind={isOnline ? "MODEL" : "CACHED"} ageMin={isOnline ? undefined : offlineCacheAgeMin} />
-                      <div>🌡 {current.temperature == null ? "NO DATA" : `${Math.round(current.temperature)}°C`}</div>
-                      <div>
-                        💨 {current.windSpeed == null ? "NO DATA" : `${current.windSpeed.toFixed(1)} m/s`} · {current.windDirection == null ? "NO DATA" : `${Math.round(current.windDirection)}°`}
+                  );
+                }
+                return (
+                  <DraggablePanel
+                    id="selected-point-info"
+                    defaultWidth={260}
+                    minWidth={240}
+                    maxWidth={360}
+                    minHeight={100}
+                    maxHeight={380}
+                    onSizeChange={(s) => { setWindsPanelWidth(s.width); setWindsPanelHeight(s.height); }}
+                    className="absolute z-[900] rounded-xl bg-panel/95 backdrop-blur-md border border-border shadow-2xl text-xs overflow-hidden"
+                    style={{ top: windsTop, left: windsLeft, maxHeight: "calc(100dvh - 140px)" }}
+                  >
+                    <div className="p-3 flex-1 flex flex-col min-h-0 text-xs">
+                      <div className="flex items-center justify-between mb-1.5 gap-2">
+                        <span className="font-semibold truncate">
+                          {flying ? "✈ " : ""}
+                          {displayName}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-[10px] font-num text-muted-foreground">
+                            {displayLat.toFixed(3)}, {displayLon.toFixed(3)}
+                          </span>
+                          <button
+                            onClick={() => setWindsCollapsed(true)}
+                            title="Collapse"
+                            className="text-muted-foreground hover:text-foreground p-0.5 rounded hover:bg-secondary/60 transition"
+                          >
+                            <EyeOff className="h-3 w-3" />
+                          </button>
+                          <button
+                            onClick={() => setSelected(null)}
+                            title="Close point info"
+                            className="text-muted-foreground hover:text-foreground p-0.5 rounded hover:bg-secondary/60 transition"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div>💧 {current.humidity == null ? "NO DATA" : `${Math.round(current.humidity)}%`}</div>
-                      <div>📊 {current.pressure == null ? "NO DATA" : `${Math.round(current.pressure)} hPa`}</div>
-                      <div>☁ {current.cloudCover == null ? "NO DATA" : `${Math.round(current.cloudCover)}%`}</div>
-                      <div>👁 {current.visibility == null ? "NO DATA" : `${(current.visibility / 1000).toFixed(1)} km`}</div>
-                    </div>
-                  )}
-                  {mode === "aviation" && activeWinds?.altitudes && (
-                    <div className="space-y-0.5 font-num">
-                      {flying && (
-                        <div className="text-[10px] uppercase tracking-wider text-aviation/80 mb-0.5">
-                          Winds at aircraft
+                      {mode === "ground" && current && (
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
+                          <DataBadge source={isOnline ? "Open-Meteo" : "Offline cache"} kind={isOnline ? "MODEL" : "CACHED"} ageMin={isOnline ? undefined : offlineCacheAgeMin} />
+                          <div>🌡 {current.temperature == null ? "NO DATA" : `${Math.round(current.temperature)}°C`}</div>
+                          <div>
+                            💨 {current.windSpeed == null ? "NO DATA" : `${current.windSpeed.toFixed(1)} m/s`} · {current.windDirection == null ? "NO DATA" : `${Math.round(current.windDirection)}°`}
+                          </div>
+                          <div>💧 {current.humidity == null ? "NO DATA" : `${Math.round(current.humidity)}%`}</div>
+                          <div>📊 {current.pressure == null ? "NO DATA" : `${Math.round(current.pressure)} hPa`}</div>
+                          <div>☁ {current.cloudCover == null ? "NO DATA" : `${Math.round(current.cloudCover)}%`}</div>
+                          <div>👁 {current.visibility == null ? "NO DATA" : `${(current.visibility / 1000).toFixed(1)} km`}</div>
                         </div>
                       )}
-                      <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 text-[10px] text-muted-foreground uppercase">
-                        <span>Alt</span>
-                        <span>Dir</span>
-                        <span className="text-right">Spd</span>
-                        <span className="text-right">T</span>
-                      </div>
-                      {activeWinds.altitudes.map((a: any) => (
-                        <div key={a.altitudeFt} className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2">
-                          <span className="font-semibold">{a.altitudeFt.toLocaleString()}ft</span>
-                          <span>{Math.round(a.direction)}°</span>
-                          <span className="text-right">{Math.round(a.speed)}kt</span>
-                          <span className="text-right">{Math.round(a.temperature)}°</span>
+                      {mode === "aviation" && activeWinds?.altitudes && (
+                        <div className="space-y-0.5 font-num">
+                          {flying && (
+                            <div className="text-[10px] uppercase tracking-wider text-aviation/80 mb-0.5">
+                              Winds at aircraft
+                            </div>
+                          )}
+                          <div className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2 text-[10px] text-muted-foreground uppercase">
+                            <span>Alt</span>
+                            <span>Dir</span>
+                            <span className="text-right">Spd</span>
+                            <span className="text-right">T</span>
+                          </div>
+                          {activeWinds.altitudes.map((a: any) => (
+                            <div key={a.altitudeFt} className="grid grid-cols-[auto_1fr_auto_auto] gap-x-2">
+                              <span className="font-semibold">{a.altitudeFt.toLocaleString()}ft</span>
+                              <span>{Math.round(a.direction)}°</span>
+                              <span className="text-right">{Math.round(a.speed)}kt</span>
+                              <span className="text-right">{Math.round(a.temperature)}°</span>
+                            </div>
+                          ))}
                         </div>
-                      ))}
+                      )}
+                      {mode === "aviation" && flying && !activeWinds && (
+                        <div className="text-[10px] text-muted-foreground italic">Fetching winds at aircraft…</div>
+                      )}
+                      {mode === "marine" && waves && (
+                        <>
+                          <DataBadge source="Open-Meteo Marine" kind="MODEL" />
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
+                            <div>🌊 {waves.waveHeight == null ? "NO DATA" : `${waves.waveHeight.toFixed(1)} m`}</div>
+                            <div>↗ {waves.waveDirection == null ? "NO DATA" : `${Math.round(waves.waveDirection)}°`}</div>
+                            <div>⏱ {waves.wavePeriod == null ? "NO DATA" : `${waves.wavePeriod.toFixed(1)} s`}</div>
+                            <div>🌡 {waves.sst == null ? "NO DATA" : `${waves.sst.toFixed(1)}°C`}</div>
+                          </div>
+                        </>
+                      )}
                     </div>
-                  )}
-                  {mode === "aviation" && flying && !activeWinds && (
-                    <div className="text-[10px] text-muted-foreground italic">Fetching winds at aircraft…</div>
-                  )}
-                  {mode === "marine" && waves && (
-                    <>
-                    <DataBadge source="Open-Meteo Marine" kind="MODEL" />
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-num">
-                      <div>🌊 {waves.waveHeight == null ? "NO DATA" : `${waves.waveHeight.toFixed(1)} m`}</div>
-                      <div>↗ {waves.waveDirection == null ? "NO DATA" : `${Math.round(waves.waveDirection)}°`}</div>
-                      <div>⏱ {waves.wavePeriod == null ? "NO DATA" : `${waves.wavePeriod.toFixed(1)} s`}</div>
-                      <div>🌡 {waves.sst == null ? "NO DATA" : `${waves.sst.toFixed(1)}°C`}</div>
-                    </div>
-                    </>
-                  )}
-                  </div>
-                </DraggablePanel>
-              );
-            })()}
+                  </DraggablePanel>
+                );
+              })()}
 
-          {/* ── Route / route-waypoint action menu (aviation) ── */}
-          {mode === "aviation" && routeMenu && (() => {
-            const wps = fp.waypoints;
-            if (routeMenu.kind === "leg") {
-              const a = wps[routeMenu.legIdx];
-              const b = wps[routeMenu.legIdx + 1];
-              if (!a || !b) return null;
-              const leg = fp.legs[routeMenu.legIdx];
-              const deg = Math.floor(Math.abs(routeMenu.lat));
-              const ident = `${deg}${routeMenu.lat >= 0 ? "N" : "S"}${Math.floor(Math.abs(routeMenu.lon))}${routeMenu.lon >= 0 ? "E" : "W"}`;
+            {/* ── Route / route-waypoint action menu (aviation) ── */}
+            {mode === "aviation" && routeMenu && (() => {
+              const wps = fp.waypoints;
+              if (routeMenu.kind === "leg") {
+                const a = wps[routeMenu.legIdx];
+                const b = wps[routeMenu.legIdx + 1];
+                if (!a || !b) return null;
+                const leg = fp.legs[routeMenu.legIdx];
+                const deg = Math.floor(Math.abs(routeMenu.lat));
+                const ident = `${deg}${routeMenu.lat >= 0 ? "N" : "S"}${Math.floor(Math.abs(routeMenu.lon))}${routeMenu.lon >= 0 ? "E" : "W"}`;
+                return (
+                  <RouteActionsPopup
+                    x={routeMenu.x}
+                    y={routeMenu.y}
+                    title={`Leg ${routeMenu.legIdx + 1}: ${a.ident} \u2192 ${b.ident}`}
+                    subtitle={leg ? `${leg.distanceNm.toFixed(0)} NM` : undefined}
+                    onClose={() => setRouteMenu(null)}
+                    actions={[
+                      {
+                        label: "Insert waypoint here",
+                        tone: "primary",
+                        hint: "Adds a point on this leg, then opens Flight Plan",
+                        onClick: () => {
+                          fp.insertWaypoint(routeMenu.legIdx + 1, { ident, name: `User point ${ident}`, lat: routeMenu.lat, lon: routeMenu.lon, type: "user" });
+                          setRouteMenu(null);
+                          setFpOpen(true);
+                        },
+                      },
+                      { label: "Edit route in Flight Plan", onClick: () => { setRouteMenu(null); setFpOpen(true); } },
+                      {
+                        label: "Direct To here",
+                        hint: "Replaces the route (asks first)",
+                        onClick: () => { setRouteMenu(null); activateDirectToRoute({ lat: routeMenu.lat, lon: routeMenu.lon }); },
+                      },
+                      {
+                        label: "Clear whole route",
+                        tone: "danger",
+                        onClick: () => {
+                          if (window.confirm(`Clear the whole route (${wps.length} waypoints)?`)) {
+                            fp.clearPlan();
+                            setRouteMenu(null);
+                          }
+                        },
+                      },
+                    ]}
+                  />
+                );
+              }
+              const idx = wps.findIndex((w) => w.id === routeMenu.id);
+              const w = wps[idx];
+              if (!w) return null;
               return (
                 <RouteActionsPopup
                   x={routeMenu.x}
                   y={routeMenu.y}
-                  title={`Leg ${routeMenu.legIdx + 1}: ${a.ident} \u2192 ${b.ident}`}
-                  subtitle={leg ? `${leg.distanceNm.toFixed(0)} NM` : undefined}
+                  title={`#${idx + 1} \u00b7 ${w.ident}`}
+                  subtitle={w.name}
                   onClose={() => setRouteMenu(null)}
                   actions={[
+                    { label: "Edit in Flight Plan", tone: "primary", onClick: () => { setRouteMenu(null); setFpOpen(true); } },
+                    ...(idx > 0 ? [{ label: "Move earlier in route", onClick: () => fp.moveWaypoint(w.id, -1) }] : []),
+                    ...(idx < wps.length - 1 ? [{ label: "Move later in route", onClick: () => fp.moveWaypoint(w.id, 1) }] : []),
                     {
-                      label: "Insert waypoint here",
-                      tone: "primary",
-                      hint: "Adds a point on this leg, then opens Flight Plan",
+                      label: "Remove this waypoint",
+                      tone: "danger" as const,
                       onClick: () => {
-                        fp.insertWaypoint(routeMenu.legIdx + 1, { ident, name: `User point ${ident}`, lat: routeMenu.lat, lon: routeMenu.lon, type: "user" });
-                        setRouteMenu(null);
-                        setFpOpen(true);
-                      },
-                    },
-                    { label: "Edit route in Flight Plan", onClick: () => { setRouteMenu(null); setFpOpen(true); } },
-                    {
-                      label: "Direct To here",
-                      hint: "Replaces the route (asks first)",
-                      onClick: () => { setRouteMenu(null); activateDirectToRoute({ lat: routeMenu.lat, lon: routeMenu.lon }); },
-                    },
-                    {
-                      label: "Clear whole route",
-                      tone: "danger",
-                      onClick: () => {
-                        if (window.confirm(`Clear the whole route (${wps.length} waypoints)?`)) {
-                          fp.clearPlan();
+                        if (window.confirm(`Remove ${w.ident} from the route?`)) {
+                          fp.removeWaypoint(w.id);
                           setRouteMenu(null);
                         }
                       },
@@ -2195,145 +2231,445 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   ]}
                 />
               );
-            }
-            const idx = wps.findIndex((w) => w.id === routeMenu.id);
-            const w = wps[idx];
-            if (!w) return null;
-            return (
-              <RouteActionsPopup
-                x={routeMenu.x}
-                y={routeMenu.y}
-                title={`#${idx + 1} \u00b7 ${w.ident}`}
-                subtitle={w.name}
-                onClose={() => setRouteMenu(null)}
-                actions={[
-                  { label: "Edit in Flight Plan", tone: "primary", onClick: () => { setRouteMenu(null); setFpOpen(true); } },
-                  ...(idx > 0 ? [{ label: "Move earlier in route", onClick: () => fp.moveWaypoint(w.id, -1) }] : []),
-                  ...(idx < wps.length - 1 ? [{ label: "Move later in route", onClick: () => fp.moveWaypoint(w.id, 1) }] : []),
-                  {
-                    label: "Remove this waypoint",
-                    tone: "danger" as const,
-                    onClick: () => {
-                      if (window.confirm(`Remove ${w.ident} from the route?`)) {
-                        fp.removeWaypoint(w.id);
-                        setRouteMenu(null);
-                      }
-                    },
-                  },
-                ]}
+            })()}
+
+            {/* ── Map click pin popup (aviation) ── */}
+            {mode === "aviation" && mapClickPopup && (
+              <DirectToPanel
+                lat={mapClickPopup.lat}
+                lon={mapClickPopup.lon}
+                px={mapClickPopup.px}
+                py={mapClickPopup.py}
+                originLabel={resolveOrigin()?.label ?? null}
+                briefing={directToBriefing}
+                loading={directToLoading}
+                error={directToError}
+                cruiseAltFt={fp.cruiseAltFt}
+                onActivate={() => activateDirectToRoute({ lat: mapClickPopup.lat, lon: mapClickPopup.lon })}
+                onMarkPointOnly={() => {
+                  setPendingMarkerCoords({
+                    lat: mapClickPopup.lat,
+                    lon: mapClickPopup.lon,
+                    addToRoute: false,
+                  });
+                  setFpOpen(true);
+                  setMapClickPopup(null);
+                  setDirectToBriefing(null);
+                }}
+                onMarkAndAddRoute={() => {
+                  setPendingMarkerCoords({
+                    lat: mapClickPopup.lat,
+                    lon: mapClickPopup.lon,
+                    addToRoute: true,
+                  });
+                  setFpOpen(true);
+                  setMapClickPopup(null);
+                  setDirectToBriefing(null);
+                }}
+                onClose={() => {
+                  setMapClickPopup(null);
+                  setDirectToBriefing(null);
+                }}
+                onRequestGps={() => {
+                  if (!hasRouteOrigin) setGpsConsentOpen(true);
+                  requestGps({ panMap: false });
+                }}
               />
+            )}
+
+            {/* Layer legend overlay */}
+            <MapLegend />
+
+            {/* Offline Cache Widget */}
+            <OfflineCacheWidget
+              isOnline={isOnline}
+              fp={fp}
+              selected={selected}
+              cities={cities}
+              airports={airports}
+              ports={ports}
+              userKeys={userKeys}
+              fetchGroundCurrent={fetchGroundCurrent}
+              fetchGroundForecast={fetchGroundForecast}
+              fetchAqi={fetchAqi}
+              fetchWinds={fetchWinds}
+              fetchCeiling={fetchCeiling}
+              fetchAvForecast={fetchAvForecast}
+              fetchWaves={fetchWaves}
+            />
+
+            {/* Proximity alerts overlay (during sim or actual flight) */}
+            {mode === "aviation" && flightMode && (
+              <ProximityPanel
+                alerts={proxAlerts}
+                dismissed={dismissedProx}
+                onDismiss={dismissProx}
+                onRestore={restoreProx}
+                aircraftPos={livePos}
+                className={`absolute ${headerOpen ? "top-[108px]" : "top-[60px]"} md:top-3 right-3 z-[600] w-[300px] sm:w-[320px] max-h-[calc(100dvh-180px)] overflow-y-auto panel-scroll pointer-events-auto flex flex-col gap-2`}
+              />
+            )}
+
+            {/* Bottom flight-parameter strip (sim or actual flight) */}
+            {mode === "aviation" && flightMode && (
+              <FlightParamStrip
+                fp={fp}
+                pos={livePos}
+                hdg={liveHdg}
+                gsKts={liveGs}
+                altFt={liveAlt}
+                altitudeIsGpsEllipsoid={flightMode === "actual"}
+                winds={liveWinds ?? winds}
+                expanded={stripExpanded}
+                onToggle={() => setStripExpanded((v) => !v)}
+                flightStartTime={flightStartTime}
+                onHeightChange={setStripHeight}
+              />
+            )}
+
+            {/* Floating simulation status banner */}
+            {mode === "aviation" && flightMode && (
+              <div
+                className={`absolute ${headerOpen ? "top-16" : "top-4"} left-1/2 -translate-x-1/2 z-[1050] flex items-center gap-3 px-4 py-2 rounded-full bg-slate-950/95 border border-rose-500/50 backdrop-blur-md shadow-2xl text-xs font-semibold text-white transition-all duration-300`}
+              >
+                <span className="flex h-2 w-2 relative">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
+                </span>
+                <span className="uppercase tracking-wider text-rose-300 font-bold text-[10px]">
+                  {flightMode === "sim" ? "Simulation Active" : "Live GPS Active"}
+                </span>
+                <span className="text-slate-600">|</span>
+                <button
+                  onClick={() => {
+                    setFlightMode(null);
+                    setLivePos(null);
+                    setLiveGs(0);
+                    setHudOpen(false);
+                    setLiveWx(null);
+                    setInFlightDirectToPick(false);
+                    setFpOpen(true);
+                  }}
+                  className="px-3 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] uppercase transition-all duration-250 flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-md shadow-rose-950/40"
+                >
+                  🛑 End Flight & Plan
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Right panel — forecast (ground only) */}
+          {mode === "ground" && forecast && rightOpen && (
+            <aside className="w-[280px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(320px,92vw)] max-[1099px]:shadow-2xl shrink-0 border-l border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll relative">
+              <button
+                onClick={() => setRightOpen(false)}
+                title="Collapse panel"
+                className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-secondary text-muted-foreground hover:text-foreground transition z-10"
+              >
+                <PanelRightClose className="h-4 w-4" />
+              </button>
+              <div className="text-xs uppercase tracking-widest text-muted-foreground mb-3 pr-8">7-day forecast</div>
+              <div className="space-y-1.5">
+                {forecast.time.map((day: string, i: number) => (
+                  <div
+                    key={day}
+                    className="flex items-center justify-between rounded-md bg-card p-2.5 border border-border"
+                  >
+                    <div>
+                      <div className="text-sm font-medium">
+                        {new Date(day).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {WEATHER_LABELS[forecast.weatherCode[i]] ?? "—"}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-num text-sm">
+                        <span className="font-semibold">{Math.round(forecast.tempMax[i])}°</span>
+                        <span className="text-muted-foreground"> / {Math.round(forecast.tempMin[i])}°</span>
+                      </div>
+                      {forecast.precipitation[i] > 0 && (
+                        <div className="text-[10px] text-primary font-num">{forecast.precipitation[i].toFixed(1)}mm</div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </aside>
+          )}
+          {/* Unified top-right menu (3-dot) — holds forecast / flight plan / HUD toggle */}
+          {(() => {
+            if (headerOpen) return null; // Rendered inline inside the header instead!
+
+            const showForecast = mode === "ground" && forecast && !rightOpen;
+            const showAviationMenu = mode === "aviation";
+            const showHud = mode === "aviation" && !!flightMode && !hudOpen;
+            if (!showForecast && !showAviationMenu && !showHud) return null;
+
+            // Calculate right offset to avoid overlapping with right side panels on desktop
+            // On mobile, hide it completely if a right panel is open
+            const isRightPanelOpen = fpOpen || !!flightMode || (mode === "ground" && forecast && rightOpen);
+
+            return (
+              <div
+                className={`absolute top-3 z-[900] flex flex-col items-end gap-2 transition-all duration-300
+                ${isRightPanelOpen ? "hidden md:flex" : "flex"}
+                ${fpOpen || !!flightMode
+                    ? "right-[352px]"
+                    : (mode === "ground" && forecast && rightOpen)
+                      ? "right-[292px]"
+                      : "right-3"
+                  }
+              `}
+              >
+                <button
+                  onClick={() => setTopMenuOpen((v) => !v)}
+                  title="Actions"
+                  className="h-9 w-9 flex items-center justify-center rounded-md bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
+                  style={{ boxShadow: `0 0 10px ${MODE_META[mode].color}33` }}
+                >
+                  {topMenuOpen ? <X className="h-4 w-4" /> : <MoreVertical className="h-4 w-4" />}
+                </button>
+                {topMenuOpen && (
+                  <div className="w-52 flex flex-col gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-xl p-1.5 max-h-[calc(100dvh-120px)] overflow-y-auto panel-scroll z-[1100]">
+                    {renderMenuOptions()}
+                  </div>
+                )}
+              </div>
             );
           })()}
 
-          {/* ── Map click pin popup (aviation) ── */}
-          {mode === "aviation" && mapClickPopup && (
-            <DirectToPanel
-              lat={mapClickPopup.lat}
-              lon={mapClickPopup.lon}
-              px={mapClickPopup.px}
-              py={mapClickPopup.py}
-              originLabel={resolveOrigin()?.label ?? null}
-              briefing={directToBriefing}
-              loading={directToLoading}
-              error={directToError}
-              cruiseAltFt={fp.cruiseAltFt}
-              onActivate={() => activateDirectToRoute({ lat: mapClickPopup.lat, lon: mapClickPopup.lon })}
-              onMarkPointOnly={() => {
-                setPendingMarkerCoords({
-                  lat: mapClickPopup.lat,
-                  lon: mapClickPopup.lon,
-                  addToRoute: false,
-                });
-                setFpOpen(true);
-                setMapClickPopup(null);
-                setDirectToBriefing(null);
-              }}
-              onMarkAndAddRoute={() => {
-                setPendingMarkerCoords({
-                  lat: mapClickPopup.lat,
-                  lon: mapClickPopup.lon,
-                  addToRoute: true,
-                });
-                setFpOpen(true);
-                setMapClickPopup(null);
-                setDirectToBriefing(null);
-              }}
-              onClose={() => {
-                setMapClickPopup(null);
-                setDirectToBriefing(null);
-              }}
-              onRequestGps={() => {
-                if (!hasRouteOrigin) setGpsConsentOpen(true);
-                requestGps({ panMap: false });
-              }}
-            />
-          )}
-
-          {/* Layer legend overlay */}
-          <MapLegend />
-
-          {/* Offline Cache Widget */}
-          <OfflineCacheWidget 
-            isOnline={isOnline}
-            fp={fp}
-            selected={selected}
-            cities={cities}
-            airports={airports}
-            ports={ports}
-            userKeys={userKeys}
-            fetchGroundCurrent={fetchGroundCurrent}
-            fetchGroundForecast={fetchGroundForecast}
-            fetchAqi={fetchAqi}
-            fetchWinds={fetchWinds}
-            fetchCeiling={fetchCeiling}
-            fetchAvForecast={fetchAvForecast}
-            fetchWaves={fetchWaves}
-          />
-
-          {/* Proximity alerts overlay (during sim or actual flight) */}
-          {mode === "aviation" && flightMode && (
-            <ProximityPanel
-              alerts={proxAlerts}
-              dismissed={dismissedProx}
-              onDismiss={dismissProx}
-              onRestore={restoreProx}
-              aircraftPos={livePos}
-              className={`absolute ${headerOpen ? "top-[108px]" : "top-[60px]"} md:top-3 right-3 z-[600] w-[300px] sm:w-[320px] max-h-[calc(100dvh-180px)] overflow-y-auto panel-scroll pointer-events-auto flex flex-col gap-2`}
-            />
-          )}
-
-          {/* Bottom flight-parameter strip (sim or actual flight) */}
-          {mode === "aviation" && flightMode && (
-            <FlightParamStrip
-              fp={fp}
-              pos={livePos}
-              hdg={liveHdg}
-              gsKts={liveGs}
-              altFt={liveAlt}
-              altitudeIsGpsEllipsoid={flightMode === "actual"}
-              winds={liveWinds ?? winds}
-              expanded={stripExpanded}
-              onToggle={() => setStripExpanded((v) => !v)}
-              flightStartTime={flightStartTime}
-              onHeightChange={setStripHeight}
-            />
-          )}
-
-          {/* Floating simulation status banner */}
-          {mode === "aviation" && flightMode && (
-            <div
-              className={`absolute ${headerOpen ? "top-16" : "top-4"} left-1/2 -translate-x-1/2 z-[1050] flex items-center gap-3 px-4 py-2 rounded-full bg-slate-950/95 border border-rose-500/50 backdrop-blur-md shadow-2xl text-xs font-semibold text-white transition-all duration-300`}
-            >
-              <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
-              </span>
-              <span className="uppercase tracking-wider text-rose-300 font-bold text-[10px]">
-                {flightMode === "sim" ? "Simulation Active" : "Live GPS Active"}
-              </span>
-              <span className="text-slate-600">|</span>
-              <button
+          {mode === "aviation" && fpOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-[1250] bg-black/40 min-[1100px]:hidden"
                 onClick={() => {
+                  setFpOpen(false);
+                  setGpsConsentOpen(false);
+                }}
+              />
+              <Suspense fallback={null}>
+                <FlightPlanPanel
+                  fp={fp}
+                  addPickMode={fpPickMode}
+                  onTogglePickMode={() => setFpPickMode((v) => !v)}
+                  onStartFlight={(m) => {
+                    setFlightSetupMode(m);
+                    setFlightSetupOpen(true);
+                  }}
+                  onClose={() => {
+                    setFpOpen(false);
+                    setGpsConsentOpen(false);
+                  }}
+                  onAircraftChange={(params) => setActiveAircraftParams(params)}
+                  currentPosition={livePos ?? userLoc}
+                  hasRouteOrigin={hasRouteOrigin}
+                  gpsLocating={locating}
+                  gpsError={gpsError}
+                  gpsApproximate={gpsApproximate}
+                  onRequestGps={() => requestGps({ panMap: false })}
+                  pendingMarkerCoords={pendingMarkerCoords}
+                  onPendingMarkerConsumed={() => setPendingMarkerCoords(null)}
+                  customMarkers={customMarkers}
+                  onCustomMarkersChange={setCustomMarkers}
+                  autoOpenSettings={autoOpenAircraftSettings}
+                  onSettingsClosed={() => setAutoOpenAircraftSettings(false)}
+                  showObstructions={showObstructions}
+                  onToggleObstructions={() => setShowObstructions((v) => !v)}
+                  highestObstruction={highestObstruction}
+                />
+              </Suspense>
+            </>
+          )}
+          {mode === "aviation" && flightSetupOpen && (
+            <Suspense fallback={null}>
+              <FlightSetupPanel
+                fp={fp}
+                activeParams={activeAircraftParams || {
+                  id: fp.aircraft.id,
+                  name: fp.aircraft.name,
+                  category: fp.aircraft.category,
+                  aircraftSymbol: fp.aircraft.category === "Helo" ? "rotary-wing" : "fixed-wing",
+                  cruiseKts: fp.aircraft.cruiseKts,
+                  vneKts: fp.aircraft.vneKts,
+                  vnoKts: fp.aircraft.vneKts - 10,
+                  fuelBurnGph: fp.aircraft.fuelBurnGph,
+                  fuelCapacityGal: fp.aircraft.fuelCapacityGal,
+                  rangeNm: fp.aircraft.rangeNm,
+                  serviceCeilingFt: fp.aircraft.serviceCeilingFt,
+                  maxCrosswindKts: fp.aircraft.maxCrosswindKts,
+                }}
+                onEditAircraft={() => {
+                  setFlightSetupOpen(false);
+                  setFpOpen(true);
+                  setAutoOpenAircraftSettings(true);
+                }}
+                onStartFlight={(m, variables) => {
+                  localStorage.setItem("skyNav_flightSetupVariables", JSON.stringify(variables));
+                  setFlightMode(m);
+                  setFlightSetupOpen(false);
+                  setFpOpen(false);
+                  setHudOpen(true);
+                  setDismissedProx(new Set());
+                }}
+                onCancel={() => {
+                  setFlightSetupOpen(false);
+                }}
+              />
+            </Suspense>
+          )}
+          {mode === "aviation" && paramsOpen && (
+            <AircraftParametersPanel onClose={() => setParamsOpen(false)} />
+          )}
+          {mode === "aviation" && manualsOpen && (
+            <Suspense fallback={null}>
+              <ManualsPanel onClose={() => setManualsOpen(false)} />
+            </Suspense>
+          )}
+          {mode === "aviation" && flightHistoryOpen && (
+            <Suspense fallback={null}>
+              <FlightHistoryPanel
+                onClose={() => setFlightHistoryOpen(false)}
+                hiddenTrackIds={hiddenTrackIds}
+                onToggleTrackVisibility={(id: string) => {
+                  setHiddenTrackIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) {
+                      next.delete(id);
+                    } else {
+                      next.add(id);
+                    }
+                    return next;
+                  });
+                }}
+                onFocusTrack={(points) => {
+                  const event = new CustomEvent("skyNav.map.fitBounds", { detail: points });
+                  window.dispatchEvent(event);
+                }}
+                onTracksChanged={() => {
+                  setHistoryTracks(listTracks());
+                }}
+              />
+            </Suspense>
+          )}
+          {drawingsOpen && (
+            <Suspense fallback={null}>
+              <DrawingsPanel
+                onClose={() => setDrawingsOpen(false)}
+                drawings={drawings}
+                onDrawingsChange={handleDrawingsChange}
+                drawingMode={drawingMode}
+                setDrawingMode={setDrawingMode}
+                activeColor={activeColor}
+                setActiveColor={setActiveColor}
+                activeWeight={activeWeight}
+                setActiveWeight={setActiveWeight}
+                activeFill={activeFill}
+                setActiveFill={setActiveFill}
+                circleRadiusNm={circleRadiusNm}
+                setCircleRadiusNm={setCircleRadiusNm}
+                activeDrawingPoints={activeDrawingPoints}
+                setActiveDrawingPoints={setActiveDrawingPoints}
+                routeWaypoints={fp.waypoints}
+                aircraftInsideAreaIds={aircraftInsideAreaIds}
+                customMarkers={customMarkers}
+                editingShapeId={editingShapeId}
+                setEditingShapeId={setEditingShapeId}
+              />
+            </Suspense>
+          )}
+          {mapSettingsOpen && (
+            <Suspense fallback={null}>
+              <MapSettingsPanel onClose={() => setMapSettingsOpen(false)} />
+            </Suspense>
+          )}
+          {satelliteStatusOpen && (
+            <Suspense fallback={null}>
+              <SatelliteStatusPanel onClose={() => setSatelliteStatusOpen(false)} />
+            </Suspense>
+          )}
+          {markedItemsOpen && (
+            <Suspense fallback={null}>
+              <MarkedItemsPanel
+                onClose={() => setMarkedItemsOpen(false)}
+                customMarkers={customMarkers}
+                onCustomMarkersChange={(updated: CustomMarker[]) => {
+                  setCustomMarkers(updated);
+                  try {
+                    localStorage.setItem("skyNavigator_customMarkers", JSON.stringify(updated));
+                  } catch { }
+                }}
+                fp={fp}
+                drawings={drawings}
+                onDrawingsChange={handleDrawingsChange}
+                historyTracks={historyTracks}
+                hiddenTrackIds={hiddenTrackIds}
+                onToggleTrackVisibility={(id: string) => {
+                  setHiddenTrackIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  });
+                }}
+                onTracksChanged={() => {
+                  setHistoryTracks(listTracks());
+                }}
+                userLocation={livePos ?? userLoc}
+              />
+            </Suspense>
+          )}
+          {mode === "aviation" && flightMode === "sim" && (
+            <Suspense fallback={null}>
+              <LiveFlightHUD
+                fp={fp}
+                aircraftOverride={activeAircraftParams}
+                onPosition={(p, h, gs, alt) => {
+                  setSimPos(p);
+                  setSimHdg(h);
+                  setLiveGs(gs);
+                  setLiveAlt(alt);
+                }}
+                onExit={() => {
+                  setFlightMode(null);
+                  setSimPos(null);
+                  setLiveGs(0);
+                  setHudOpen(false);
+                  setLiveWx(null);
+                  setInFlightDirectToPick(false);
+                  setFpOpen(true);
+                }}
+                hudOpen={hudOpen}
+                onHudToggle={() => setHudOpen((v) => !v)}
+                onDirectToPick={() => {
+                  setInFlightMarkPick(false);
+                  setInFlightDirectToPick((v) => !v);
+                }}
+                onMarkOnMap={() => {
+                  setInFlightDirectToPick(false);
+                  setInFlightMarkPick((v) => !v);
+                }}
+                inFlightDirectToActive={inFlightDirectToPick}
+                inFlightMarkActive={inFlightMarkPick}
+                insideAreaNames={drawings.filter((d) => aircraftInsideAreaIds.includes(d.id)).map((d) => d.name)}
+                showObstructions={showObstructions}
+                onToggleObstructions={() => setShowObstructions((v) => !v)}
+                highestObstruction={highestObstruction}
+              />
+            </Suspense>
+          )}
+          {mode === "aviation" && flightMode === "actual" && (
+            <Suspense fallback={null}>
+              <ActualFlightHUD
+                fp={fp}
+                aircraftOverride={activeAircraftParams}
+                onPosition={(p, h, gs, alt) => {
+                  setLivePos(p);
+                  setLiveHdg(h);
+                  setLiveGs(gs);
+                  setLiveAlt(alt);
+                }}
+                onExit={() => {
                   setFlightMode(null);
                   setLivePos(null);
                   setLiveGs(0);
@@ -2342,397 +2678,75 @@ export function WeatherApp({ mode }: { mode: Mode }) {
                   setInFlightDirectToPick(false);
                   setFpOpen(true);
                 }}
-                className="px-3 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] uppercase transition-all duration-250 flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-md shadow-rose-950/40"
-              >
-                🛑 End Flight & Plan
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Right panel — forecast (ground only) */}
-        {mode === "ground" && forecast && rightOpen && (
-          <aside className="w-[280px] max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-[1300] max-[1099px]:w-[min(320px,92vw)] max-[1099px]:shadow-2xl shrink-0 border-l border-border bg-panel backdrop-blur-md p-4 overflow-y-auto panel-scroll relative">
-            <button
-              onClick={() => setRightOpen(false)}
-              title="Collapse panel"
-              className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-md bg-secondary text-muted-foreground hover:text-foreground transition z-10"
-            >
-              <PanelRightClose className="h-4 w-4" />
-            </button>
-            <div className="text-xs uppercase tracking-widest text-muted-foreground mb-3 pr-8">7-day forecast</div>
-            <div className="space-y-1.5">
-              {forecast.time.map((day: string, i: number) => (
-                <div
-                  key={day}
-                  className="flex items-center justify-between rounded-md bg-card p-2.5 border border-border"
-                >
-                  <div>
-                    <div className="text-sm font-medium">
-                      {new Date(day).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      {WEATHER_LABELS[forecast.weatherCode[i]] ?? "—"}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-num text-sm">
-                      <span className="font-semibold">{Math.round(forecast.tempMax[i])}°</span>
-                      <span className="text-muted-foreground"> / {Math.round(forecast.tempMin[i])}°</span>
-                    </div>
-                    {forecast.precipitation[i] > 0 && (
-                      <div className="text-[10px] text-primary font-num">{forecast.precipitation[i].toFixed(1)}mm</div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </aside>
-        )}
-        {/* Unified top-right menu (3-dot) — holds forecast / flight plan / HUD toggle */}
-        {(() => {
-          if (headerOpen) return null; // Rendered inline inside the header instead!
-
-          const showForecast = mode === "ground" && forecast && !rightOpen;
-          const showAviationMenu = mode === "aviation";
-          const showHud = mode === "aviation" && !!flightMode && !hudOpen;
-          if (!showForecast && !showAviationMenu && !showHud) return null;
-
-          // Calculate right offset to avoid overlapping with right side panels on desktop
-          // On mobile, hide it completely if a right panel is open
-          const isRightPanelOpen = fpOpen || !!flightMode || (mode === "ground" && forecast && rightOpen);
-
-          return (
-            <div
-              className={`absolute top-3 z-[900] flex flex-col items-end gap-2 transition-all duration-300
-                ${isRightPanelOpen ? "hidden md:flex" : "flex"}
-                ${fpOpen || !!flightMode 
-                  ? "right-[352px]" 
-                  : (mode === "ground" && forecast && rightOpen) 
-                    ? "right-[292px]" 
-                    : "right-3"
-                }
-              `}
-            >
-              <button
-                onClick={() => setTopMenuOpen((v) => !v)}
-                title="Actions"
-                className="h-9 w-9 flex items-center justify-center rounded-md bg-panel/95 backdrop-blur-md border border-border text-foreground shadow-lg hover:bg-secondary transition"
-                style={{ boxShadow: `0 0 10px ${MODE_META[mode].color}33` }}
-              >
-                {topMenuOpen ? <X className="h-4 w-4" /> : <MoreVertical className="h-4 w-4" />}
-              </button>
-              {topMenuOpen && (
-                <div className="w-52 flex flex-col gap-1.5 rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-xl p-1.5 max-h-[calc(100dvh-120px)] overflow-y-auto panel-scroll z-[1100]">
-                  {renderMenuOptions()}
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-        {mode === "aviation" && fpOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-[1250] bg-black/40 min-[1100px]:hidden"
-              onClick={() => {
-                setFpOpen(false);
-                setGpsConsentOpen(false);
-              }}
-            />
-            <Suspense fallback={null}>
-              <FlightPlanPanel
-              fp={fp}
-              addPickMode={fpPickMode}
-              onTogglePickMode={() => setFpPickMode((v) => !v)}
-              onStartFlight={(m) => {
-                setFlightSetupMode(m);
-                setFlightSetupOpen(true);
-              }}
-              onClose={() => {
-                setFpOpen(false);
-                setGpsConsentOpen(false);
-              }}
-              onAircraftChange={(params) => setActiveAircraftParams(params)}
-              currentPosition={livePos ?? userLoc}
-              hasRouteOrigin={hasRouteOrigin}
-              gpsLocating={locating}
-              gpsError={gpsError}
-              gpsApproximate={gpsApproximate}
-              onRequestGps={() => requestGps({ panMap: false })}
-              pendingMarkerCoords={pendingMarkerCoords}
-              onPendingMarkerConsumed={() => setPendingMarkerCoords(null)}
-              customMarkers={customMarkers}
-              onCustomMarkersChange={setCustomMarkers}
-              autoOpenSettings={autoOpenAircraftSettings}
-              onSettingsClosed={() => setAutoOpenAircraftSettings(false)}
-              showObstructions={showObstructions}
-              onToggleObstructions={() => setShowObstructions((v) => !v)}
-              highestObstruction={highestObstruction}
-            />
-          </Suspense>
-          </>
-        )}
-        {mode === "aviation" && flightSetupOpen && (
-          <Suspense fallback={null}>
-            <FlightSetupPanel
-              fp={fp}
-              activeParams={activeAircraftParams || {
-                id: fp.aircraft.id,
-                name: fp.aircraft.name,
-                category: fp.aircraft.category,
-                aircraftSymbol: fp.aircraft.category === "Helo" ? "rotary-wing" : "fixed-wing",
-                cruiseKts: fp.aircraft.cruiseKts,
-                vneKts: fp.aircraft.vneKts,
-                vnoKts: fp.aircraft.vneKts - 10,
-                fuelBurnGph: fp.aircraft.fuelBurnGph,
-                fuelCapacityGal: fp.aircraft.fuelCapacityGal,
-                rangeNm: fp.aircraft.rangeNm,
-                serviceCeilingFt: fp.aircraft.serviceCeilingFt,
-                maxCrosswindKts: fp.aircraft.maxCrosswindKts,
-              }}
-              onEditAircraft={() => {
-                setFlightSetupOpen(false);
-                setFpOpen(true);
-                setAutoOpenAircraftSettings(true);
-              }}
-              onStartFlight={(m, variables) => {
-                localStorage.setItem("skyNav_flightSetupVariables", JSON.stringify(variables));
-                setFlightMode(m);
-                setFlightSetupOpen(false);
-                setFpOpen(false);
-                setHudOpen(true);
-                setDismissedProx(new Set());
-              }}
-              onCancel={() => {
-                setFlightSetupOpen(false);
-              }}
-            />
-          </Suspense>
-        )}
-        {mode === "aviation" && paramsOpen && (
-          <AircraftParametersPanel onClose={() => setParamsOpen(false)} />
-        )}
-        {mode === "aviation" && manualsOpen && (
-          <Suspense fallback={null}>
-            <ManualsPanel onClose={() => setManualsOpen(false)} />
-          </Suspense>
-        )}
-        {mode === "aviation" && flightHistoryOpen && (
-          <Suspense fallback={null}>
-              <FlightHistoryPanel
-              onClose={() => setFlightHistoryOpen(false)}
-              hiddenTrackIds={hiddenTrackIds}
-              onToggleTrackVisibility={(id: string) => {
-                setHiddenTrackIds((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(id)) {
-                    next.delete(id);
-                  } else {
-                    next.add(id);
-                  }
-                  return next;
-                });
-              }}
-              onFocusTrack={(points) => {
-                const event = new CustomEvent("skyNav.map.fitBounds", { detail: points });
-                window.dispatchEvent(event);
-              }}
-              onTracksChanged={() => {
-                setHistoryTracks(listTracks());
-              }}
-            />
-          </Suspense>
-        )}
-        {drawingsOpen && (
-          <Suspense fallback={null}>
-            <DrawingsPanel
-              onClose={() => setDrawingsOpen(false)}
-              drawings={drawings}
-              onDrawingsChange={handleDrawingsChange}
-              drawingMode={drawingMode}
-              setDrawingMode={setDrawingMode}
-              activeColor={activeColor}
-              setActiveColor={setActiveColor}
-              activeWeight={activeWeight}
-              setActiveWeight={setActiveWeight}
-              activeFill={activeFill}
-              setActiveFill={setActiveFill}
-              circleRadiusNm={circleRadiusNm}
-              setCircleRadiusNm={setCircleRadiusNm}
-              activeDrawingPoints={activeDrawingPoints}
-              setActiveDrawingPoints={setActiveDrawingPoints}
-              routeWaypoints={fp.waypoints}
-              aircraftInsideAreaIds={aircraftInsideAreaIds}
-              customMarkers={customMarkers}
-              editingShapeId={editingShapeId}
-              setEditingShapeId={setEditingShapeId}
-            />
-          </Suspense>
-        )}
-        {mapSettingsOpen && (
-          <Suspense fallback={null}>
-            <MapSettingsPanel onClose={() => setMapSettingsOpen(false)} />
-          </Suspense>
-        )}
-        {satelliteStatusOpen && (
-          <Suspense fallback={null}>
-            <SatelliteStatusPanel onClose={() => setSatelliteStatusOpen(false)} />
-          </Suspense>
-        )}
-        {markedItemsOpen && (
-          <Suspense fallback={null}>
-            <MarkedItemsPanel
-              onClose={() => setMarkedItemsOpen(false)}
-              customMarkers={customMarkers}
-              onCustomMarkersChange={(updated: CustomMarker[]) => {
-                setCustomMarkers(updated);
-                try {
-                  localStorage.setItem("skyNavigator_customMarkers", JSON.stringify(updated));
-                } catch {}
-              }}
-              fp={fp}
-              drawings={drawings}
-              onDrawingsChange={handleDrawingsChange}
-              historyTracks={historyTracks}
-              hiddenTrackIds={hiddenTrackIds}
-              onToggleTrackVisibility={(id: string) => {
-                setHiddenTrackIds((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(id)) next.delete(id);
-                  else next.add(id);
-                  return next;
-                });
-              }}
-              onTracksChanged={() => {
-                setHistoryTracks(listTracks());
-              }}
-              userLocation={livePos ?? userLoc}
-            />
-          </Suspense>
-        )}
-        {mode === "aviation" && flightMode === "sim" && (
-          <Suspense fallback={null}>
-            <LiveFlightHUD
-              fp={fp}
-              aircraftOverride={activeAircraftParams}
-              onPosition={(p, h, gs, alt) => {
-                setSimPos(p);
-                setSimHdg(h);
-                setLiveGs(gs);
-                setLiveAlt(alt);
-              }}
-              onExit={() => {
-                setFlightMode(null);
-                setSimPos(null);
-                setLiveGs(0);
-                setHudOpen(false);
-                setLiveWx(null);
-                setInFlightDirectToPick(false);
-                setFpOpen(true);
-              }}
-              hudOpen={hudOpen}
-              onHudToggle={() => setHudOpen((v) => !v)}
-              onDirectToPick={() => {
-                setInFlightMarkPick(false);
-                setInFlightDirectToPick((v) => !v);
-              }}
-              onMarkOnMap={() => {
-                setInFlightDirectToPick(false);
-                setInFlightMarkPick((v) => !v);
-              }}
-              inFlightDirectToActive={inFlightDirectToPick}
-              inFlightMarkActive={inFlightMarkPick}
-              insideAreaNames={drawings.filter((d) => aircraftInsideAreaIds.includes(d.id)).map((d) => d.name)}
-              showObstructions={showObstructions}
-              onToggleObstructions={() => setShowObstructions((v) => !v)}
-              highestObstruction={highestObstruction}
-            />
-          </Suspense>
-        )}
-        {mode === "aviation" && flightMode === "actual" && (
-          <Suspense fallback={null}>
-            <ActualFlightHUD
-              fp={fp}
-              aircraftOverride={activeAircraftParams}
-              onPosition={(p, h, gs, alt) => {
-                setLivePos(p);
-                setLiveHdg(h);
-                setLiveGs(gs);
-                setLiveAlt(alt);
-              }}
-              onExit={() => {
-                setFlightMode(null);
-                setLivePos(null);
-                setLiveGs(0);
-                setHudOpen(false);
-                setLiveWx(null);
-                setInFlightDirectToPick(false);
-                setFpOpen(true);
-              }}
-              hudOpen={hudOpen}
-              onHudToggle={() => setHudOpen((v) => !v)}
-              onDirectToPick={() => {
-                setInFlightMarkPick(false);
-                setInFlightDirectToPick((v) => !v);
-              }}
-              onMarkOnMap={() => {
-                setInFlightDirectToPick(false);
-                setInFlightMarkPick((v) => !v);
-              }}
-              inFlightDirectToActive={inFlightDirectToPick}
-              inFlightMarkActive={inFlightMarkPick}
-              insideAreaNames={drawings.filter((d) => aircraftInsideAreaIds.includes(d.id)).map((d) => d.name)}
-              showObstructions={showObstructions}
-              onToggleObstructions={() => setShowObstructions((v) => !v)}
-              highestObstruction={highestObstruction}
-            />
-          </Suspense>
-        )}
-
-        {/* ── Flight HUD overlays — rendered in WeatherApp so z-index is correct ── */}
-        {mode === "aviation" && flightMode && (
-          <>
-            {/* HUD toggle now lives inside the top-right 3-dot menu */}
-
-            {/* Live weather — bottom left, updates as aircraft moves */}
-            <div className="fixed left-3 z-[800] font-mono text-xs" style={{ bottom: stripOffset + 16 }}>
-              <InFlightWeatherPanel
-                collapsed={wxCollapsed}
-                onToggleCollapsed={() => setWxCollapsed((v) => !v)}
-                flightMode={flightMode}
-                liveWx={liveWx}
-                liveWinds={liveWinds}
-                liveCeiling={liveCeiling}
-                cbRisk={liveCbRisk}
-                cruiseAltFt={fp.cruiseAltFt}
-                legWind={activeFlightLeg?.wind ?? null}
-                legLabel={
-                  activeFlightLeg
-                    ? `${activeFlightLeg.from.ident}→${activeFlightLeg.to.ident}`
-                    : undefined
-                }
-                loading={inflightWxLoading}
+                hudOpen={hudOpen}
+                onHudToggle={() => setHudOpen((v) => !v)}
+                onDirectToPick={() => {
+                  setInFlightMarkPick(false);
+                  setInFlightDirectToPick((v) => !v);
+                }}
+                onMarkOnMap={() => {
+                  setInFlightDirectToPick(false);
+                  setInFlightMarkPick((v) => !v);
+                }}
+                inFlightDirectToActive={inFlightDirectToPick}
+                inFlightMarkActive={inFlightMarkPick}
+                insideAreaNames={drawings.filter((d) => aircraftInsideAreaIds.includes(d.id)).map((d) => d.name)}
+                showObstructions={showObstructions}
+                onToggleObstructions={() => setShowObstructions((v) => !v)}
+                highestObstruction={highestObstruction}
               />
-            </div>
-          </>
-        )}
-        {activeAirportBriefing && selectedBriefingData && (
-          <Suspense fallback={null}>
-            <AirportBriefingPanel
-              icao={activeAirportBriefing}
-              refData={selectedBriefingData}
-              onClose={() => setActiveAirportBriefing(null)}
-            />
-          </Suspense>
-        )}
-        <AlertsBottomSheet
-          open={alertsOpen}
-          onOpenChange={setAlertsOpen}
-          sigmetFeed={sigmetFeed}
-        />
-      </main>
-    </div>
+            </Suspense>
+          )}
+
+          {/* ── Flight HUD overlays — rendered in WeatherApp so z-index is correct ── */}
+          {mode === "aviation" && flightMode && (
+            <>
+              {/* HUD toggle now lives inside the top-right 3-dot menu */}
+
+              {/* Live weather — bottom left, updates as aircraft moves */}
+              <div
+                className="fixed z-[800] font-mono text-xs"
+                style={{
+                  bottom: `calc(${stripOffset + 16}px + var(--sab))`,
+                  left: "calc(0.75rem + var(--sal))",
+                }}
+              >
+                <InFlightWeatherPanel
+                  collapsed={wxCollapsed}
+                  onToggleCollapsed={() => setWxCollapsed((v) => !v)}
+                  flightMode={flightMode}
+                  liveWx={liveWx}
+                  liveWinds={liveWinds}
+                  liveCeiling={liveCeiling}
+                  cbRisk={liveCbRisk}
+                  cruiseAltFt={fp.cruiseAltFt}
+                  legWind={activeFlightLeg?.wind ?? null}
+                  legLabel={
+                    activeFlightLeg
+                      ? `${activeFlightLeg.from.ident}→${activeFlightLeg.to.ident}`
+                      : undefined
+                  }
+                  loading={inflightWxLoading}
+                />
+              </div>
+            </>
+          )}
+          {activeAirportBriefing && selectedBriefingData && (
+            <Suspense fallback={null}>
+              <AirportBriefingPanel
+                icao={activeAirportBriefing}
+                refData={selectedBriefingData}
+                onClose={() => setActiveAirportBriefing(null)}
+              />
+            </Suspense>
+          )}
+          <AlertsBottomSheet
+            open={alertsOpen}
+            onOpenChange={setAlertsOpen}
+            sigmetFeed={sigmetFeed}
+          />
+        </main>
+      </div>
     </ErrorBoundary>
   );
 }
@@ -2834,40 +2848,39 @@ function MapLegend() {
       className="absolute bottom-3 right-16 z-[500] rounded-md bg-panel/95 backdrop-blur-md border border-border shadow-lg text-xs overflow-hidden"
     >
       <div className="p-3 flex-1 flex flex-col min-h-0 text-xs">
-      <div className="flex items-center justify-between mb-2">
-        <span className="font-semibold">Layer legend</span>
-        <button onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground">
-          ✕
-        </button>
-      </div>
-      <div className="flex flex-wrap gap-1 mb-2">
-        {(Object.keys(LEGENDS) as Array<keyof typeof LEGENDS>).map((k) => (
-          <button
-            key={k}
-            onClick={() => setActive(k)}
-            className={`px-2 py-0.5 rounded text-[10px] uppercase tracking-wider transition ${
-              k === active
-                ? "bg-primary text-primary-foreground"
-                : "bg-secondary text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {LEGENDS[k].label.split(" ")[0]}
+        <div className="flex items-center justify-between mb-2">
+          <span className="font-semibold">Layer legend</span>
+          <button onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground">
+            ✕
           </button>
-        ))}
-      </div>
-      <div className="font-medium mb-1">
-        {cur.label} <span className="text-muted-foreground font-normal">({cur.unit})</span>
-      </div>
-      <div className="flex h-3 rounded overflow-hidden">
-        {cur.stops.map((s, i) => (
-          <div key={i} className="flex-1" style={{ background: s.c }} />
-        ))}
-      </div>
-      <div className="flex justify-between mt-1 font-num text-[10px] text-muted-foreground">
-        {cur.stops.map((s, i) => (
-          <span key={i}>{s.v}</span>
-        ))}
-      </div>
+        </div>
+        <div className="flex flex-wrap gap-1 mb-2">
+          {(Object.keys(LEGENDS) as Array<keyof typeof LEGENDS>).map((k) => (
+            <button
+              key={k}
+              onClick={() => setActive(k)}
+              className={`px-2 py-0.5 rounded text-[10px] uppercase tracking-wider transition ${k === active
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-secondary text-muted-foreground hover:text-foreground"
+                }`}
+            >
+              {LEGENDS[k].label.split(" ")[0]}
+            </button>
+          ))}
+        </div>
+        <div className="font-medium mb-1">
+          {cur.label} <span className="text-muted-foreground font-normal">({cur.unit})</span>
+        </div>
+        <div className="flex h-3 rounded overflow-hidden">
+          {cur.stops.map((s, i) => (
+            <div key={i} className="flex-1" style={{ background: s.c }} />
+          ))}
+        </div>
+        <div className="flex justify-between mt-1 font-num text-[10px] text-muted-foreground">
+          {cur.stops.map((s, i) => (
+            <span key={i}>{s.v}</span>
+          ))}
+        </div>
       </div>
     </DraggablePanel>
   );
@@ -2909,7 +2922,7 @@ function OfflineCacheWidget({
   const [cacheStatus, setCacheStatus] = useState<string | null>(null);
   const [progressMsg, setProgressMsg] = useState("");
   const cancelCacheRef = useRef(false);
-  
+
   useEffect(() => {
     if (typeof window !== "undefined") {
       const cache = getOfflineCache();
@@ -2933,10 +2946,10 @@ function OfflineCacheWidget({
       const stationsToCache: Record<string, CachedStation> = {};
       const weatherToCache: Record<string, CachedWeather> = {};
       const unavailableItems = new Set<string>();
-      
-      const routeId = fp.waypoints.length > 0 
+
+      const routeId = fp.waypoints.length > 0
         ? `${fp.waypoints[0].ident} to ${fp.waypoints[fp.waypoints.length - 1].ident}`
-        : selected 
+        : selected
           ? `Point ${selected.lat.toFixed(2)}, ${selected.lon.toFixed(2)}`
           : "Standard Grid";
 
@@ -2993,7 +3006,7 @@ function OfflineCacheWidget({
         }
         const pt = pointsToFetch[i];
         setProgressMsg(`Caching weather for ${pt.ident}...`);
-        
+
         const lat = pt.lat;
         const lon = pt.lon;
         const coordKey = getCoordKey(lat, lon);
@@ -3107,9 +3120,9 @@ function OfflineCacheWidget({
                   <div className="flex items-center justify-between text-[11px] border-b border-border/20 pb-1">
                     <span className="text-muted-foreground">Active Route:</span>
                     <span className="font-semibold text-foreground font-num">
-                      {fp.waypoints.length > 0 
+                      {fp.waypoints.length > 0
                         ? `${fp.waypoints[0].ident} → ${fp.waypoints[fp.waypoints.length - 1].ident} (${fp.waypoints.length} waypoints)`
-                        : selected 
+                        : selected
                           ? `${selected.lat.toFixed(3)}, ${selected.lon.toFixed(3)}`
                           : "None (Selected Point Only)"}
                     </span>
@@ -3131,7 +3144,7 @@ function OfflineCacheWidget({
                   >
                     {caching ? "Cancel after current requests" : "Close"}
                   </button>
-                  
+
                   {cacheStatus && (
                     <button
                       type="button"

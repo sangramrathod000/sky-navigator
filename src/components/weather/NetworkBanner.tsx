@@ -32,6 +32,7 @@ export default function NetworkBanner() {
       className={`fixed top-0 left-0 right-0 z-[10000] flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-semibold shadow-lg ${
         offline ? "bg-red-600 text-white" : "bg-emerald-600 text-white"
       }`}
+      style={{ paddingTop: "calc(0.375rem + var(--sat))" }}
       role="status"
     >
       {offline ? (

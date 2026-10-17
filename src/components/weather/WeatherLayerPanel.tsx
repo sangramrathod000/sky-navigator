@@ -36,6 +36,8 @@ interface Props {
   onToggleCollapsed?: () => void;
   /** Fires with the panel's outer size whenever it mounts or resizes. */
   onSizeChange?: (size: { width: number; height: number }) => void;
+  /** When true, renders inline without DraggablePanel or floating triggers */
+  embedded?: boolean;
 }
 
 
@@ -157,6 +159,7 @@ export default function WeatherLayerPanel({
   collapsed: collapsedProp,
   onToggleCollapsed,
   onSizeChange,
+  embedded = false,
 }: Props) {
   const [tab, setTab] = usePersistedState<"map" | "wx">("trilok.layers.tab", "map");
   const [collapsedInternal, setCollapsedInternal] = useState(false);
@@ -181,6 +184,372 @@ export default function WeatherLayerPanel({
   const googleStyles = MAP_STYLES.filter((s) => s.group === "google");
   const availableOverlays = OVERLAYS.filter((layer) => !layer.needsOwm);
   const customStyles = MAP_STYLES.filter((s) => s.group === "custom");
+
+  const renderBaseMap = (scrollable = true) => (
+    <div className={`p-2 ${scrollable ? "max-h-80 overflow-y-auto panel-scroll" : ""}`}>
+      <div className="text-[9px] uppercase tracking-wider text-muted-foreground px-1 mb-1.5 flex items-center gap-1">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
+        Open source raster
+      </div>
+      <div className="grid grid-cols-3 gap-1 mb-3">
+        {rasterStyles.map((s) => (
+          <StyleButton key={s.id} style={s} active={activeStyleId === s.id} onClick={() => onStyleChange(s)} />
+        ))}
+      </div>
+
+      <div className="text-[9px] uppercase tracking-wider text-muted-foreground px-1 mb-1.5 flex items-center gap-1">
+        <span className="w-1.5 h-1.5 rounded-full bg-violet-400 inline-block" />
+        OpenGL / MapLibre vector
+      </div>
+      <div className="grid grid-cols-3 gap-1 mb-3">
+        {vectorStyles.map((s) => (
+          <StyleButton key={s.id} style={s} active={activeStyleId === s.id} onClick={() => onStyleChange(s)} />
+        ))}
+      </div>
+
+      <div className="text-[9px] uppercase tracking-wider text-muted-foreground px-1 mb-1.5 flex items-center justify-between">
+        <div className="flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 inline-block" />
+          Martin / custom GL
+        </div>
+        {!hasCustom && (
+          <button onClick={() => setSettings(true)} className="text-[9px] text-aviation hover:underline">
+            + Add URL
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-3 gap-1 mb-3">
+        {customStyles.map((s) => (
+          <StyleButton
+            key={s.id}
+            style={s}
+            active={activeStyleId === s.id}
+            disabled={!hasCustom}
+            disabledHint="Add MapLibre style URL in settings"
+            onClick={() => onStyleChange(s)}
+          />
+        ))}
+      </div>
+
+      <div className="text-[9px] uppercase tracking-wider text-muted-foreground px-1 mb-1.5 flex items-center justify-between">
+        <div className="flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-blue-400 inline-block" />
+          Google Maps
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-1">
+        {googleStyles.map((s) => (
+          <StyleButton
+            key={s.id}
+            style={s}
+            active={activeStyleId === s.id}
+            disabled
+            disabledHint="Unavailable: Google tile authentication requires a key in the URL."
+            onClick={() => onStyleChange(s)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderWeatherOverlays = (scrollable = true) => (
+    <div className={scrollable ? "max-h-80 overflow-y-auto panel-scroll" : ""}>
+      <div className="flex gap-3 px-3 py-1.5 border-b border-border/40 text-[9px] text-muted-foreground">
+        <span className="flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
+          RainViewer — free
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-orange-400" />
+          OWM — free key
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+          NASA GIBS imagery
+        </span>
+      </div>
+
+      {/* NASA GIBS Satellite Drawer */}
+      <div className="p-2 border-b border-border/40 bg-secondary/15">
+        <div className="flex items-center justify-between mb-1.5 px-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-aviation">
+              🛰️ NASA GIBS satellite
+            </span>
+          </div>
+          <div className="text-[9px] text-muted-foreground font-mono">
+            {gibsSatellite === "viirs" ? "VIIRS 375m" : gibsSatellite === "aqua" ? "Aqua MODIS" : "Terra MODIS"} 
+            {gibsDate ? ` · date ${gibsDate}` : " · imagery date unavailable"}
+          </div>
+        </div>
+
+        <div className="mb-2 rounded border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[9px] leading-relaxed text-amber-200/80">
+          Polar-orbit imagery is intermittent, not live. Acquisition time is unavailable here. This imagery is not a thunderstorm analysis; use official forecasts and SIGMETs.
+        </div>
+
+        <div className="space-y-1.5">
+          {/* 1. VISIBLE SATELLITE OVERLAY */}
+          <div>
+            <button
+              onClick={() => onToggleOverlay("gibs-vis")}
+              className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px]
+                ${activeOverlays["gibs-vis"] ? "bg-card border border-aviation/30 font-semibold" : "hover:bg-secondary/40 border border-transparent text-muted-foreground"}`}
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" style={activeOverlays["gibs-vis"] ? { boxShadow: "0 0 4px #34d399" } : { opacity: 0.4 }} />
+                <span>👁️ Visible Imagery (True Color)</span>
+              </div>
+              <span className="text-[8px] opacity-60">VIS</span>
+            </button>
+            {activeOverlays["gibs-vis"] && (
+              <div className="px-2 py-1 flex items-center gap-2">
+                <span className="text-[9px] text-muted-foreground shrink-0">Opacity</span>
+                <input
+                  type="range"
+                  min="0.1"
+                  max="1.0"
+                  step="0.05"
+                  value={satelliteOpacity?.vis ?? 0.5}
+                  onChange={(e) => onUpdateSatelliteOpacity?.({
+                    vis: parseFloat(e.target.value),
+                    ir: satelliteOpacity?.ir ?? 0.6,
+                    wv: satelliteOpacity?.wv ?? 0.4,
+                  })}
+                  className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
+                />
+                <span className="text-[9px] font-mono text-foreground shrink-0 w-6 text-right font-semibold">
+                  {Math.round((satelliteOpacity?.vis ?? 0.5) * 100)}%
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* 2. INFRARED SATELLITE OVERLAY */}
+          <div>
+            <button
+              onClick={() => onToggleOverlay("gibs-ir")}
+              className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px]
+                ${activeOverlays["gibs-ir"] ? "bg-card border border-aviation/30 font-semibold text-foreground" : "hover:bg-secondary/40 border border-transparent text-muted-foreground"}`}
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" style={activeOverlays["gibs-ir"] ? { boxShadow: "0 0 4px #22d3ee" } : { opacity: 0.4 }} />
+                <span>🔥 Thermal Infrared (IR Band 31)</span>
+              </div>
+              <span className="text-[8px] opacity-60">IR</span>
+            </button>
+            {activeOverlays["gibs-ir"] && (
+              <div className="px-2 py-1 flex items-center gap-2">
+                <span className="text-[9px] text-muted-foreground shrink-0">Opacity</span>
+                <input
+                  type="range"
+                  min="0.1"
+                  max="1.0"
+                  step="0.05"
+                  value={satelliteOpacity?.ir ?? 0.6}
+                  onChange={(e) => onUpdateSatelliteOpacity?.({
+                    vis: satelliteOpacity?.vis ?? 0.5,
+                    ir: parseFloat(e.target.value),
+                    wv: satelliteOpacity?.wv ?? 0.4,
+                  })}
+                  className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
+                />
+                <span className="text-[9px] font-mono text-foreground shrink-0 w-6 text-right font-semibold">
+                  {Math.round((satelliteOpacity?.ir ?? 0.6) * 100)}%
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* 3. WATER VAPOR SATELLITE OVERLAY */}
+          <div>
+            <button
+              onClick={() => onToggleOverlay("gibs-wv")}
+              className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px]
+                ${activeOverlays["gibs-wv"] ? "bg-card border border-aviation/30 font-semibold text-foreground" : "hover:bg-secondary/40 border border-transparent text-muted-foreground"}`}
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-violet-400" style={activeOverlays["gibs-wv"] ? { boxShadow: "0 0 4px #a78bfa" } : { opacity: 0.4 }} />
+                <span>💧 Columnar Water Vapor (WV)</span>
+              </div>
+              <span className="text-[8px] opacity-60">WV</span>
+            </button>
+            {activeOverlays["gibs-wv"] && (
+              <div className="px-2 py-1 flex items-center gap-2">
+                <span className="text-[9px] text-muted-foreground shrink-0">Opacity</span>
+                <input
+                  type="range"
+                  min="0.1"
+                  max="1.0"
+                  step="0.05"
+                  value={satelliteOpacity?.wv ?? 0.4}
+                  onChange={(e) => onUpdateSatelliteOpacity?.({
+                    vis: satelliteOpacity?.vis ?? 0.5,
+                    ir: satelliteOpacity?.ir ?? 0.6,
+                    wv: parseFloat(e.target.value),
+                  })}
+                  className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
+                />
+                <span className="text-[9px] font-mono text-foreground shrink-0 w-6 text-right font-semibold">
+                  {Math.round((satelliteOpacity?.wv ?? 0.4) * 100)}%
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="p-1.5 space-y-0.5">
+        {mode === "aviation" && (
+          <div key="history" className="mb-1.5 border-b border-border/30 pb-1.5">
+            <button
+              onClick={() => onToggleOverlay("history")}
+              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg transition text-left
+                ${activeOverlays["history"] ? "bg-card border border-aviation/30" : "hover:bg-secondary/40 border border-transparent"}`}
+            >
+              <div
+                className={`shrink-0 w-2.5 h-2.5 rounded-full border-2 transition-all
+                ${activeOverlays["history"] ? "border-transparent scale-110" : "border-muted-foreground/40"}`}
+                style={activeOverlays["history"] ? { backgroundColor: "#8b5cf6", boxShadow: "0 0 5px #8b5cf688" } : {}}
+              />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span>🗺️</span>
+                  <span className={`font-semibold text-[11px] ${activeOverlays["history"] ? "text-foreground" : "text-muted-foreground"}`}>
+                    Flight History Tracks
+                  </span>
+                </div>
+                <div className="text-[9px] text-muted-foreground truncate">Show breadcrumbs of previous flights</div>
+              </div>
+            </button>
+          </div>
+        )}
+
+        {availableOverlays.map((lyr) => {
+          const disabled =
+            (lyr.id === "radar" && !rvRadarReady) ||
+            (lyr.id === "satellite" && !rvSatReady);
+          const active = activeOverlays[lyr.id] && !disabled;
+          const showTip = tooltip === lyr.id;
+
+          return (
+            <div key={lyr.id}>
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => !disabled && onToggleOverlay(lyr.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    if (!disabled) onToggleOverlay(lyr.id);
+                  }
+                }}
+                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg transition text-left select-none
+                  ${active ? "bg-card border border-aviation/30" : "hover:bg-secondary/40 border border-transparent"}
+                  ${disabled ? "opacity-35 cursor-not-allowed" : "cursor-pointer"}`}
+              >
+                <div
+                  className={`shrink-0 w-2.5 h-2.5 rounded-full border-2 transition-all
+                  ${active ? "border-transparent scale-110" : "border-muted-foreground/40"}`}
+                  style={active ? { backgroundColor: lyr.color, boxShadow: `0 0 5px ${lyr.color}88` } : {}}
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1">
+                    <span>{lyr.emoji}</span>
+                    <span className={`font-semibold text-[11px] ${active ? "text-foreground" : "text-muted-foreground"}`}>
+                      {lyr.label}
+                    </span>
+                    {lyr.source === "rainviewer" && !disabled && (
+                      <span className="text-[8px] px-1 rounded bg-blue-500/20 text-blue-400">FREE</span>
+                    )}
+                    {lyr.id === "radar" && !rvRadarReady && (
+                      <span className="text-[8px] text-muted-foreground">loading…</span>
+                    )}
+                  </div>
+                  <div className="text-[9px] text-muted-foreground truncate">{lyr.sublabel}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTooltip(showTip ? null : lyr.id);
+                  }}
+                  className="shrink-0 text-muted-foreground/40 hover:text-muted-foreground transition p-0.5"
+                >
+                  <Info className="h-3 w-3" />
+                </button>
+              </div>
+
+              {showTip && (
+                <div className="mx-2 mb-1 rounded bg-card border border-aviation/20 px-2 py-1.5 text-[10px] text-muted-foreground leading-relaxed">
+                  {mode === "aviation" && (
+                    <span className="text-aviation font-semibold">Pilot: </span>
+                  )}
+                  {mode === "aviation"
+                    ? lyr.pilotTip
+                    : lyr.sublabel}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {activeWxCt > 0 && (
+        <div className="border-t border-border px-3 py-1.5">
+          <button onClick={onClearOverlays} className="text-[10px] text-muted-foreground hover:text-destructive transition cursor-pointer">
+            Clear all overlays
+          </button>
+        </div>
+      )}
+
+      <div className="border-t border-border px-3 py-2 text-[9px] text-muted-foreground leading-relaxed">
+        Google and OpenWeatherMap key-based map tiles are disabled because those providers require credentials in URL parameters.
+      </div>
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="space-y-4">
+        {settingsOpen && (
+          <SettingsModal
+            maplibreStyleUrl={maplibreStyleUrl}
+            onSave={onSaveKeys}
+            onClose={() => setSettings(false)}
+          />
+        )}
+
+        {/* Section 1: Base Map */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Map className="h-3.5 w-3.5 text-aviation" /> Base Map
+            </span>
+          </div>
+          {renderBaseMap(false)}
+        </div>
+
+        {/* Section 2: Weather Overlays */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Layers className="h-3.5 w-3.5 text-aviation" /> Weather Overlays
+              {activeWxCt > 0 && <span className="text-aviation">({activeWxCt})</span>}
+            </span>
+            <button
+              onClick={() => setSettings(true)}
+              className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition px-2 py-0.5 rounded bg-secondary/40 hover:bg-secondary cursor-pointer"
+              title="API Keys & Style Settings"
+            >
+              <Settings className="h-3 w-3 text-aviation" />
+              <span>API Settings</span>
+            </button>
+          </div>
+          {renderWeatherOverlays(false)}
+        </div>
+      </div>
+    );
+  }
 
   if (collapsed) {
     return (
@@ -269,324 +638,8 @@ export default function WeatherLayerPanel({
           </button>
         </div>
 
-        {tab === "map" && (
-          <div className="p-2 max-h-80 overflow-y-auto panel-scroll">
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground px-1 mb-1.5 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-              Open source raster
-            </div>
-            <div className="grid grid-cols-3 gap-1 mb-3">
-              {rasterStyles.map((s) => (
-                <StyleButton key={s.id} style={s} active={activeStyleId === s.id} onClick={() => onStyleChange(s)} />
-              ))}
-            </div>
-
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground px-1 mb-1.5 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-400 inline-block" />
-              OpenGL / MapLibre vector
-            </div>
-            <div className="grid grid-cols-3 gap-1 mb-3">
-              {vectorStyles.map((s) => (
-                <StyleButton key={s.id} style={s} active={activeStyleId === s.id} onClick={() => onStyleChange(s)} />
-              ))}
-            </div>
-
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground px-1 mb-1.5 flex items-center justify-between">
-              <div className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 inline-block" />
-                Martin / custom GL
-              </div>
-              {!hasCustom && (
-                <button onClick={() => setSettings(true)} className="text-[9px] text-aviation hover:underline">
-                  + Add URL
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-3 gap-1 mb-3">
-              {customStyles.map((s) => (
-                <StyleButton
-                  key={s.id}
-                  style={s}
-                  active={activeStyleId === s.id}
-                  disabled={!hasCustom}
-                  disabledHint="Add MapLibre style URL in settings"
-                  onClick={() => onStyleChange(s)}
-                />
-              ))}
-            </div>
-
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground px-1 mb-1.5 flex items-center justify-between">
-              <div className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-400 inline-block" />
-                Google Maps
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {googleStyles.map((s) => (
-                <StyleButton
-                  key={s.id}
-                  style={s}
-                  active={activeStyleId === s.id}
-                  disabled
-                  disabledHint="Unavailable: Google tile authentication requires a key in the URL."
-                  onClick={() => onStyleChange(s)}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-
-        {tab === "wx" && (
-          <div className="max-h-80 overflow-y-auto panel-scroll">
-            <div className="flex gap-3 px-3 py-1.5 border-b border-border/40 text-[9px] text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-                RainViewer — free
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-orange-400" />
-                OWM — free key
-              </span>
-                <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                NASA GIBS imagery
-              </span>
-            </div>
-
-            {/* NASA GIBS Satellite Drawer */}
-            <div className="p-2 border-b border-border/40 bg-secondary/15">
-              <div className="flex items-center justify-between mb-1.5 px-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-aviation">
-                    🛰️ NASA GIBS satellite
-                  </span>
-                </div>
-                <div className="text-[9px] text-muted-foreground font-mono">
-                  {gibsSatellite === "viirs" ? "VIIRS 375m" : gibsSatellite === "aqua" ? "Aqua MODIS" : "Terra MODIS"} 
-                  {gibsDate ? ` · date ${gibsDate}` : " · imagery date unavailable"}
-                </div>
-              </div>
-
-              <div className="mb-2 rounded border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[9px] leading-relaxed text-amber-200/80">
-                Polar-orbit imagery is intermittent, not live. Acquisition time is unavailable here. This imagery is not a thunderstorm analysis; use official forecasts and SIGMETs.
-              </div>
-
-              <div className="space-y-1.5">
-                {/* 1. VISIBLE SATELLITE OVERLAY */}
-                <div>
-                  <button
-                    onClick={() => onToggleOverlay("gibs-vis")}
-                    className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px]
-                      ${activeOverlays["gibs-vis"] ? "bg-card border border-aviation/30 font-semibold" : "hover:bg-secondary/40 border border-transparent text-muted-foreground"}`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" style={activeOverlays["gibs-vis"] ? { boxShadow: "0 0 4px #34d399" } : { opacity: 0.4 }} />
-                      <span>👁️ Visible Imagery (True Color)</span>
-                    </div>
-                    <span className="text-[8px] opacity-60">VIS</span>
-                  </button>
-                  {activeOverlays["gibs-vis"] && (
-                    <div className="px-2 py-1 flex items-center gap-2">
-                      <span className="text-[9px] text-muted-foreground shrink-0">Opacity</span>
-                      <input
-                        type="range"
-                        min="0.1"
-                        max="1.0"
-                        step="0.05"
-                        value={satelliteOpacity?.vis ?? 0.5}
-                        onChange={(e) => onUpdateSatelliteOpacity?.({
-                          vis: parseFloat(e.target.value),
-                          ir: satelliteOpacity?.ir ?? 0.6,
-                          wv: satelliteOpacity?.wv ?? 0.4,
-                        })}
-                        className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
-                      />
-                      <span className="text-[9px] font-mono text-foreground shrink-0 w-6 text-right font-semibold">
-                        {Math.round((satelliteOpacity?.vis ?? 0.5) * 100)}%
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* 2. INFRARED SATELLITE OVERLAY */}
-                <div>
-                  <button
-                    onClick={() => onToggleOverlay("gibs-ir")}
-                    className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px]
-                      ${activeOverlays["gibs-ir"] ? "bg-card border border-aviation/30 font-semibold text-foreground" : "hover:bg-secondary/40 border border-transparent text-muted-foreground"}`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" style={activeOverlays["gibs-ir"] ? { boxShadow: "0 0 4px #22d3ee" } : { opacity: 0.4 }} />
-                      <span>🔥 Thermal Infrared (IR Band 31)</span>
-                    </div>
-                    <span className="text-[8px] opacity-60">IR</span>
-                  </button>
-                  {activeOverlays["gibs-ir"] && (
-                    <div className="px-2 py-1 flex items-center gap-2">
-                      <span className="text-[9px] text-muted-foreground shrink-0">Opacity</span>
-                      <input
-                        type="range"
-                        min="0.1"
-                        max="1.0"
-                        step="0.05"
-                        value={satelliteOpacity?.ir ?? 0.6}
-                        onChange={(e) => onUpdateSatelliteOpacity?.({
-                          vis: satelliteOpacity?.vis ?? 0.5,
-                          ir: parseFloat(e.target.value),
-                          wv: satelliteOpacity?.wv ?? 0.4,
-                        })}
-                        className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
-                      />
-                      <span className="text-[9px] font-mono text-foreground shrink-0 w-6 text-right font-semibold">
-                        {Math.round((satelliteOpacity?.ir ?? 0.6) * 100)}%
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. WATER VAPOR SATELLITE OVERLAY */}
-                <div>
-                  <button
-                    onClick={() => onToggleOverlay("gibs-wv")}
-                    className={`w-full flex items-center justify-between px-2 py-1 h-7 rounded transition text-left text-[10px]
-                      ${activeOverlays["gibs-wv"] ? "bg-card border border-aviation/30 font-semibold text-foreground" : "hover:bg-secondary/40 border border-transparent text-muted-foreground"}`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-violet-400" style={activeOverlays["gibs-wv"] ? { boxShadow: "0 0 4px #a78bfa" } : { opacity: 0.4 }} />
-                      <span>💧 Columnar Water Vapor (WV)</span>
-                    </div>
-                    <span className="text-[8px] opacity-60">WV</span>
-                  </button>
-                  {activeOverlays["gibs-wv"] && (
-                    <div className="px-2 py-1 flex items-center gap-2">
-                      <span className="text-[9px] text-muted-foreground shrink-0">Opacity</span>
-                      <input
-                        type="range"
-                        min="0.1"
-                        max="1.0"
-                        step="0.05"
-                        value={satelliteOpacity?.wv ?? 0.4}
-                        onChange={(e) => onUpdateSatelliteOpacity?.({
-                          vis: satelliteOpacity?.vis ?? 0.5,
-                          ir: satelliteOpacity?.ir ?? 0.6,
-                          wv: parseFloat(e.target.value),
-                        })}
-                        className="w-full h-1 bg-secondary rounded-lg appearance-none cursor-pointer accent-aviation"
-                      />
-                      <span className="text-[9px] font-mono text-foreground shrink-0 w-6 text-right font-semibold">
-                        {Math.round((satelliteOpacity?.wv ?? 0.4) * 100)}%
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-              </div>
-            </div>
-
-            <div className="p-1.5 space-y-0.5">
-
-              {mode === "aviation" && (
-                <div key="history" className="mb-1.5 border-b border-border/30 pb-1.5">
-                  <button
-                    onClick={() => onToggleOverlay("history")}
-                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg transition text-left
-                      ${activeOverlays["history"] ? "bg-card border border-aviation/30" : "hover:bg-secondary/40 border border-transparent"}`}
-                  >
-                    <div
-                      className={`shrink-0 w-2.5 h-2.5 rounded-full border-2 transition-all
-                      ${activeOverlays["history"] ? "border-transparent scale-110" : "border-muted-foreground/40"}`}
-                      style={activeOverlays["history"] ? { backgroundColor: "#8b5cf6", boxShadow: "0 0 5px #8b5cf688" } : {}}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span>🗺️</span>
-                        <span className={`font-semibold text-[11px] ${activeOverlays["history"] ? "text-foreground" : "text-muted-foreground"}`}>
-                          Flight History Tracks
-                        </span>
-                      </div>
-                      <div className="text-[9px] text-muted-foreground truncate">Show breadcrumbs of previous flights</div>
-                    </div>
-                  </button>
-                </div>
-              )}
-
-              {availableOverlays.map((lyr) => {
-                const disabled =
-                  (lyr.id === "radar" && !rvRadarReady) ||
-                  (lyr.id === "satellite" && !rvSatReady);
-                const active = activeOverlays[lyr.id] && !disabled;
-                const showTip = tooltip === lyr.id;
-
-                return (
-                  <div key={lyr.id}>
-                    <button
-                      onClick={() => !disabled && onToggleOverlay(lyr.id)}
-                      disabled={disabled}
-                      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg transition text-left
-                        ${active ? "bg-card border border-aviation/30" : "hover:bg-secondary/40 border border-transparent"}
-                        ${disabled ? "opacity-35 cursor-not-allowed" : "cursor-pointer"}`}
-                    >
-                      <div
-                        className={`shrink-0 w-2.5 h-2.5 rounded-full border-2 transition-all
-                        ${active ? "border-transparent scale-110" : "border-muted-foreground/40"}`}
-                        style={active ? { backgroundColor: lyr.color, boxShadow: `0 0 5px ${lyr.color}88` } : {}}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1">
-                          <span>{lyr.emoji}</span>
-                          <span className={`font-semibold text-[11px] ${active ? "text-foreground" : "text-muted-foreground"}`}>
-                            {lyr.label}
-                          </span>
-                          {lyr.source === "rainviewer" && !disabled && (
-                            <span className="text-[8px] px-1 rounded bg-blue-500/20 text-blue-400">FREE</span>
-                          )}
-                          {lyr.id === "radar" && !rvRadarReady && (
-                            <span className="text-[8px] text-muted-foreground">loading…</span>
-                          )}
-                        </div>
-                        <div className="text-[9px] text-muted-foreground truncate">{lyr.sublabel}</div>
-                      </div>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setTooltip(showTip ? null : lyr.id);
-                        }}
-                        className="shrink-0 text-muted-foreground/40 hover:text-muted-foreground transition p-0.5"
-                      >
-                        <Info className="h-3 w-3" />
-                      </button>
-                    </button>
-
-                    {showTip && (
-                      <div className="mx-2 mb-1 rounded bg-card border border-aviation/20 px-2 py-1.5 text-[10px] text-muted-foreground leading-relaxed">
-                        {mode === "aviation" && (
-                          <span className="text-aviation font-semibold">Pilot: </span>
-                        )}
-                        {mode === "aviation"
-                          ? lyr.pilotTip
-                          : lyr.sublabel}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {activeWxCt > 0 && (
-              <div className="border-t border-border px-3 py-1.5">
-                <button onClick={onClearOverlays} className="text-[10px] text-muted-foreground hover:text-destructive transition">
-                  Clear all overlays
-                </button>
-              </div>
-            )}
-
-            {(
-              <div className="border-t border-border px-3 py-2 text-[9px] text-muted-foreground leading-relaxed">
-                Google and OpenWeatherMap key-based map tiles are disabled because those providers require credentials in URL parameters.
-              </div>
-            )}
-          </div>
-        )}
+        {tab === "map" && renderBaseMap(true)}
+        {tab === "wx" && renderWeatherOverlays(true)}
       </DraggablePanel>
     </>
   );

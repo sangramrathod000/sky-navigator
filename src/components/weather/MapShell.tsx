@@ -40,6 +40,9 @@ import type { Mode } from "@/lib/weather/types";
 import RouteLayer from "./RouteLayer";
 import type { CustomMarker } from "./FlightPlanPanel";
 import ObstructionLayer from "../ObstructionLayer";
+import ContourLayer from "./ContourLayer";
+import { useMeasurementUnits } from "@/hooks/useMeasurementUnits";
+import { CONTOUR_INTERVAL_OPTIONS_FT, CONTOUR_INTERVAL_OPTIONS_M } from "@/utils/contours";
 import type { Obstacle } from "@/utils/obstacleService";
 import type { ObstructionResult } from "@/utils/obstructionAnalysis";
 import type { ElevationPoint } from "@/utils/elevationService";
@@ -1260,6 +1263,15 @@ export default function MapShell({
   const DEFAULT_CENTER: [number, number] = [INDIA_BOUNDS.centerLat, INDIA_BOUNDS.centerLon];
   const DEFAULT_ZOOM = 5;
 
+  // A manual contour interval is stored as a plain number in the pilot's height unit.
+  // If the unit was switched since, fall back to auto instead of reinterpreting the number.
+  const { units: measurementUnits } = useMeasurementUnits();
+  const contourIntervalOptions: readonly string[] =
+    measurementUnits.height === "m" ? CONTOUR_INTERVAL_OPTIONS_M : CONTOUR_INTERVAL_OPTIONS_FT;
+  const contourInterval = contourIntervalOptions.includes(aviationPrefs.contourInterval)
+    ? aviationPrefs.contourInterval
+    : "auto";
+
   const [initialCenter] = useState<[number, number]>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -2383,6 +2395,11 @@ export default function MapShell({
             allObstacles={allObstacles}
             elevationProfile={elevationProfile}
           />
+        )}
+
+        {/* Terrain contour lines + height labels (works over street, terrain, satellite & hybrid bases) */}
+        {mode === "aviation" && aviationPrefs.showContours && (
+          <ContourLayer interval={contourInterval} labels={aviationPrefs.contourLabels ?? true} />
         )}
 
         {/* Render custom user markers */}
